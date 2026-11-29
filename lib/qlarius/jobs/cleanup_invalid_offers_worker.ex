@@ -6,8 +6,6 @@ defmodule Qlarius.Jobs.CleanupInvalidOffersWorker do
   alias Qlarius.Sponster.{Offer, AdEvent}
   alias Qlarius.Sponster.Campaigns.{Campaign, TargetPopulation}
 
-  @batch_size 1000
-
   @impl Oban.Worker
   def perform(%Oban.Job{}) do
     require Logger
@@ -48,92 +46,45 @@ defmodule Qlarius.Jobs.CleanupInvalidOffersWorker do
   defp cleanup_orphaned_offers do
     require Logger
 
-    offers_to_check =
-      from(o in Offer,
-        left_join: tp in TargetPopulation,
-        on:
-          tp.me_file_id == o.me_file_id and
-            tp.target_band_id == o.target_band_id,
-        where: is_nil(tp.id),
-        select: o.id
+    missing_population =
+      from(tp in TargetPopulation,
+        where:
+          tp.me_file_id == parent_as(:offer).me_file_id and
+            tp.target_band_id == parent_as(:offer).target_band_id
       )
-      |> Repo.all()
-      |> Enum.chunk_every(@batch_size)
 
-    count =
-      Enum.reduce(offers_to_check, 0, fn batch, acc ->
-        {deleted, _} =
-          from(o in Offer,
-            where: o.id in ^batch
-          )
-          |> Repo.delete_all()
-
-        acc + deleted
-      end)
+    {count, _} =
+      from(o in Offer, as: :offer, where: not exists(missing_population))
+      |> Repo.delete_all()
 
     Logger.info("CleanupInvalidOffersWorker: Deleted #{count} orphaned offers")
     count
   end
 
+  # One grouped count of completed ad events. A count per live offer also
+  # queried the pairs that are still under their frequency.
   defp cleanup_completed_media_run_offers do
     require Logger
 
-    offers_to_check =
-      from(o in Offer,
-        distinct: [o.me_file_id, o.media_run_id],
-        join: mr in assoc(o, :media_run),
-        where: not is_nil(mr.frequency),
+    completions =
+      from(ae in AdEvent,
+        where: ae.is_offer_complete == true,
+        group_by: [ae.me_file_id, ae.media_run_id],
         select: %{
-          me_file_id: o.me_file_id,
-          media_run_id: o.media_run_id,
-          frequency: mr.frequency
+          me_file_id: ae.me_file_id,
+          media_run_id: ae.media_run_id,
+          completed_count: count(ae.id)
         }
       )
-      |> Repo.all()
 
-    offer_ids_to_delete =
-      Enum.flat_map(offers_to_check, fn %{
-                                          me_file_id: me_file_id,
-                                          media_run_id: media_run_id,
-                                          frequency: frequency
-                                        } ->
-        completed_count =
-          from(ae in AdEvent,
-            where: ae.me_file_id == ^me_file_id,
-            where: ae.media_run_id == ^media_run_id,
-            where: ae.is_offer_complete == true,
-            select: count(ae.id)
-          )
-          |> Repo.one()
-
-        if completed_count >= frequency do
-          from(o in Offer,
-            where: o.me_file_id == ^me_file_id,
-            where: o.media_run_id == ^media_run_id,
-            select: o.id
-          )
-          |> Repo.all()
-        else
-          []
-        end
-      end)
-
-    count =
-      if offer_ids_to_delete != [] do
-        offer_ids_to_delete
-        |> Enum.chunk_every(@batch_size)
-        |> Enum.reduce(0, fn batch, acc ->
-          {deleted, _} =
-            from(o in Offer,
-              where: o.id in ^batch
-            )
-            |> Repo.delete_all()
-
-          acc + deleted
-        end)
-      else
-        0
-      end
+    {count, _} =
+      from(o in Offer,
+        join: mr in assoc(o, :media_run),
+        join: c in subquery(completions),
+        on: c.me_file_id == o.me_file_id and c.media_run_id == o.media_run_id,
+        where: not is_nil(mr.frequency) and c.completed_count >= mr.frequency
+      )
+      |> Repo.delete_all()
 
     Logger.info("CleanupInvalidOffersWorker: Deleted #{count} offers for completed media runs")
     count
