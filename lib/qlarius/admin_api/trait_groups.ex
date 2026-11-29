@@ -8,6 +8,7 @@ defmodule Qlarius.AdminApi.TraitGroups do
 
   import Ecto.Query
 
+  alias Qlarius.AdminApi.Cosmetic
   alias Qlarius.AdminApi.Idempotent
   alias Qlarius.Repo
   alias Qlarius.Sponster.Campaigns.{AudienceBuilder, TargetBandTraitGroup, TraitGroup}
@@ -61,38 +62,31 @@ defmodule Qlarius.AdminApi.TraitGroups do
   end
 
   def update(group, params, opts) do
-    cond do
-      Map.has_key?(params, "api_ref") && params["api_ref"] != group.api_ref ->
-        {:error, :api_ref_immutable}
-
-      role_change?(group, params) ->
-        {:error, :role_immutable}
-
-      reason = lock_reason(group) ->
-        {:error, reason}
-
-      opts[:dry_run] ->
-        {:ok, %{result: "would_update", record: Repo.preload(group, :traits), differences: %{}}}
-
-      true ->
-        case Traits.update_trait_group(group, Map.take(params, @fields)) do
+    case Cosmetic.change(group, params, opts) do
+      {:ok, %{attrs: attrs, differences: differences, result: result}} when attrs != %{} ->
+        case Traits.update_trait_group(group, attrs) do
           {:ok, group} ->
-            {:ok,
-             %{
-               result: "updated",
-               record:
-                 group
-                 |> Repo.preload(:traits, force: true)
-                 |> List.wrap()
-                 |> with_counts()
-                 |> hd(),
-               differences: %{}
-             }}
+            Cosmetic.audit("trait_group_renamed", group.id, differences)
+            {:ok, %{result: result, record: reload(group), differences: differences}}
 
           {:error, reason} ->
             {:error, reason}
         end
+
+      {:ok, %{differences: differences, result: result}} ->
+        {:ok, %{result: result, record: reload(group), differences: differences}}
+
+      {:error, reason} ->
+        {:error, reason}
     end
+  end
+
+  defp reload(group) do
+    group
+    |> Repo.preload(:traits, force: true)
+    |> List.wrap()
+    |> with_counts()
+    |> hd()
   end
 
   def change_traits(group, params, opts) do

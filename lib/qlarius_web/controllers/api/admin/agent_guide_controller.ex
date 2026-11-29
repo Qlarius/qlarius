@@ -7,7 +7,7 @@ defmodule QlariusWeb.Api.Admin.AgentGuideController do
 
   alias QlariusWeb.Api.Admin.Responder
 
-  @version "2026-11-17.1"
+  @version "2026-11-28.1"
   @guides_dir Path.expand("../../../../../priv/agent_guides", __DIR__)
   @topics ~w(overview creators content_groups traits ad_categories campaigns promo_sequences)
 
@@ -337,6 +337,11 @@ defmodule QlariusWeb.Api.Admin.AgentGuideController do
       purpose: "Create a trait group from existing traits (dry_run supported)"
     },
     %{
+      method: "PATCH",
+      path: "/api/admin/trait_groups/:id",
+      purpose: "Rename a trait group (title and description only, dry_run supported)"
+    },
+    %{
       method: "POST",
       path: "/api/admin/zip_codes/lookup",
       purpose:
@@ -352,6 +357,12 @@ defmodule QlariusWeb.Api.Admin.AgentGuideController do
       method: "POST",
       path: "/api/admin/targets/builds",
       purpose: "Build a target bullseye outward from existing trait groups"
+    },
+    %{
+      method: "PATCH",
+      path: "/api/admin/targets/:id",
+      purpose:
+        "Rename a target (title and description only). Allowed while frozen. dry_run supported"
     },
     %{
       method: "POST",

@@ -79,6 +79,21 @@ defmodule Qlarius.YouData.TraitAudit do
     :ok
   end
 
+  @doc """
+  A title or description change made by an admin token.
+
+  `trait_id` stays empty: the row is a group or target, and `before` / `after`
+  carry that record's id. Dry runs do not call this.
+  """
+  def record_cosmetic(action, before_map, after_map)
+      when is_binary(action) and is_map(before_map) and is_map(after_map) do
+    if label = label() do
+      insert(label, action, nil, nil, before_map, after_map)
+    end
+
+    :ok
+  end
+
   def record_relationship_deleted(%TraitRelationship{} = relationship) do
     if label = label() do
       insert(

@@ -236,7 +236,8 @@ defmodule QlariusWeb.Api.Admin.AntiTraitGroupApiTest do
         |> patch(~p"/api/admin/trait_groups/#{anti["trait_group"]["id"]}", %{role: "include"})
         |> json_response(422)
 
-      assert fixed["error"] == "role_immutable"
+      assert fixed["error"] == "unexpected_fields"
+      assert fixed["message"] =~ "role"
 
       anti_only =
         ctx.conn

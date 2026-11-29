@@ -219,6 +219,41 @@ paths:
         "201": {description: "{result: created, trait_group} with role and parent_trait_id"}
         "200": {description: matched, would_create, would_update, or updated}
         "422": {description: traits_required, traits_not_children, traits_not_found, role_immutable}
+  /api/admin/trait_groups/{id}:
+    parameters:
+      - {in: path, name: id, required: true, schema: {type: integer}}
+    patch:
+      summary: Change a trait group's title and description only. Membership stays on POST /trait_groups/{id}/traits. Allowed while a launched campaign uses the group.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: {type: string, maxLength: 255, description: Trimmed. Required when sent, at most 255 characters}
+                description: {type: string, nullable: true, description: Trimmed. A blank string clears it}
+                dry_run: {type: boolean}
+            examples:
+              rename:
+                value:
+                  title: Burger fans in Phoenix
+                  description: OR of those answers
+                  dry_run: true
+      responses:
+        "200":
+          description: "{result: updated | would_update, trait_group, differences}. differences maps a changed field to {current, requested}. dry_run writes nothing."
+          content:
+            application/json:
+              examples:
+                would_update:
+                  value:
+                    result: would_update
+                    trait_group: {id: 10, title: Burger fans, description: null, trait_ids: [1, 2]}
+                    differences:
+                      title: {current: Burger fans, requested: Burger fans in Phoenix}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {description: unexpected_fields, title_required, title_too_long, cosmetic_fields_required, invalid_description}
   /api/admin/zip_codes/lookup:
     post:
       summary: Resolve many zip codes to trait ids in one query. parent_trait_id is required. Includes every active type, not only STANDARD. At most 2000 zips. Do not loop GET /zip_codes.
@@ -266,6 +301,41 @@ paths:
         "201": {description: Created target. Each band lists trait_group_ids, include_group_ids, anti_group_ids, included, removed, and estimated_reach}
         "200": {description: Dry run or matched. Near-zero reach locally is expected}
         "422": {description: include_group_required (a band would hold only Anti-Trait Groups), trait_in_both_roles, drop_not_in_bullseye, empty_band}
+  /api/admin/targets/{id}:
+    parameters:
+      - {in: path, name: id, required: true, schema: {type: integer}}
+    patch:
+      summary: Change a target's title and description only. Allowed when the target is frozen or attached to a launched campaign. Bands, groups, bids, and frozen state do not change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: {type: string, maxLength: 255}
+                description: {type: string, nullable: true}
+                dry_run: {type: boolean}
+            examples:
+              rename:
+                value:
+                  title: Phoenix taco fans
+                  description: Bullseye copy
+                  dry_run: true
+      responses:
+        "200":
+          description: "{result: updated | would_update, target, differences}. target is the full record, including bands and frozen. dry_run writes nothing."
+          content:
+            application/json:
+              examples:
+                would_update:
+                  value:
+                    result: would_update
+                    target: {id: 4, title: Phoenix, frozen: true, bands: [{id: 9, trait_groups: [10]}]}
+                    differences:
+                      title: {current: Phoenix, requested: Phoenix taco fans}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {description: unexpected_fields, title_required, title_too_long, cosmetic_fields_required, invalid_description}
   /api/admin/targets/{id}/anti_groups:
     parameters:
       - {in: path, name: id, required: true, schema: {type: integer}}

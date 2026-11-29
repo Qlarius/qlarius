@@ -216,10 +216,25 @@ Build groups before targets. A target never creates groups for you.
   An **Anti-Trait Group** (`anti`) removes anyone who holds one of its
   answers from the band it sits on. A band matches people who hold an answer
   from every include group and no answer from any anti group. The role is
-  fixed at creation (`422 role_immutable` on change); make a new group for
-  the other role. Prefer one anti group per topic so rings can drop them
+  fixed at creation. `PATCH` rejects `role` with `422 unexpected_fields`.
+  A create that matches an existing group and sends a different role with
+  `on_existing: update` is `422 role_immutable`. Make a new group for the
+  other role. Prefer one anti group per topic so rings can drop them
   separately; a multi-topic anti group is fine when they always travel
   together.
+- `PATCH /api/admin/trait_groups/:id` changes only `title` and `description`:
+  `{"title": "Burger fans in Phoenix", "description": "OR of those answers",
+  "dry_run": true}`. `title`, when sent, is trimmed and must be present and
+  at most 255 characters. `description` is trimmed; a blank string clears it.
+  Send `title`, `description`, or both. `dry_run: true` returns
+  `result: "would_update"`, the current `trait_group`, and `differences` for
+  the fields that would change (`current` and `requested`) and writes
+  nothing, including no audit row. The same body without `dry_run` returns
+  the full updated group. Any other field (`role`, `trait_ids`,
+  `parent_trait_id`, `marketer_id`, `api_ref`, and anything else) is
+  `422 unexpected_fields`. A launched campaign does not block this rename.
+  The token label and the before/after values are written to the admin audit
+  log (`action: "trait_group_renamed"`).
 - `POST /api/admin/trait_groups/:id/traits` with `{add: [], remove: []}`
   changes membership and re-derives `parent_trait_id`. A group used by a
   launched campaign is `409 frozen_target`. A group that sits on more than
@@ -270,6 +285,12 @@ band id is smallest: bids pay the tightest band the most.
 - `GET /api/admin/targets?marketer_id=&creator_id=&archived=` and
   `GET /api/admin/targets/:id` return bands, labels, frozen, and campaign
   ids. Each band lists `trait_groups`, `include_groups`, and `anti_groups`.
+- `PATCH /api/admin/targets/:id` changes only `title` and `description`,
+  with the same rules as a trait group rename, including `dry_run`. Renaming
+  is allowed when the target is frozen or a launched campaign still uses it:
+  the change is cosmetic. Bands, groups, bids, and `frozen` stay as they
+  are. The audit action is `target_renamed`. Example:
+  `{"title": "Phoenix taco fans", "description": "Bullseye copy", "dry_run": true}`.
 - `POST /api/admin/targets/:id/bands` with `{exclude_trait_group_id}` adds one
   outer band. `DELETE /api/admin/targets/:id/bands/outermost` removes the
   widest band. Both refuse a target a launched campaign still uses.
@@ -516,7 +537,12 @@ in, and ring 2 is everyone in Phoenix. The campaign comes back with
 - `422 invalid`: per-field `errors`, for example a missing `business_name`.
 - `422 confirm_required`: launch needs `confirm: true`.
 - `409 launched`: the campaign has been launched and cannot be deleted.
-- `409 frozen_target`: a launched campaign still uses this target.
+- `409 frozen_target`: a launched campaign still uses this target. A title
+  or description change is not frozen; use `PATCH` on the group or target.
+- `422 unexpected_fields`: a rename sent a field other than `title` or
+  `description`.
+- `422 title_required`, `422 title_too_long` (255 characters),
+  `422 cosmetic_fields_required`, `422 invalid_description`.
 - `409 trait_group_shared`: create a new group instead of editing this one.
 - `422 traits_required`, `422 traits_not_children`, `422 traits_not_found`,
   `422 drop_not_in_bullseye`, `422 empty_band`, `422 zip_query_too_short`,

@@ -8,6 +8,7 @@ defmodule Qlarius.AdminApi.Targets do
 
   import Ecto.Query
 
+  alias Qlarius.AdminApi.Cosmetic
   alias Qlarius.ApiRef
   alias Qlarius.Repo
 
@@ -70,6 +71,30 @@ defmodule Qlarius.AdminApi.Targets do
         true ->
           create(scope, owner, planned, params)
       end
+    end
+  end
+
+  @doc """
+  Change title and description only. A frozen or launched target can still be
+  renamed; bands, groups, bids, and frozen state are left as they are.
+  """
+  def rename(target, params, opts) do
+    case Cosmetic.change(target, params, opts) do
+      {:ok, %{attrs: attrs, differences: differences, result: result}} when attrs != %{} ->
+        case Targets.update_target(target, attrs) do
+          {:ok, target} ->
+            Cosmetic.audit("target_renamed", target.id, differences)
+            {:ok, %{result: result, record: present(target), differences: differences}}
+
+          {:error, reason} ->
+            {:error, reason}
+        end
+
+      {:ok, %{differences: differences, result: result}} ->
+        {:ok, %{result: result, record: present(target), differences: differences}}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 

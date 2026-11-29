@@ -502,6 +502,20 @@ defmodule QlariusWeb.Api.Admin.Responder do
   defp message(:invalid_month), do: {422, "invalid_month", "month must be YYYY-MM"}
   defp message(:title_required), do: {422, "title_required", "title is required"}
 
+  defp message(:title_too_long),
+    do: {422, "title_too_long", "title must be 255 characters or fewer"}
+
+  defp message(:invalid_description),
+    do: {422, "invalid_description", "description must be a string"}
+
+  defp message(:cosmetic_fields_required),
+    do: {422, "cosmetic_fields_required", "Send title, description, or both"}
+
+  defp message({:unexpected_fields, fields}),
+    do:
+      {422, "unexpected_fields",
+       "Only title and description can be changed. Remove: #{Enum.join(fields, ", ")}. Trait membership stays on POST /api/admin/trait_groups/:id/traits."}
+
   defp message(:ad_category_required),
     do: {422, "ad_category_required", "ad_category_row_id is required"}
 

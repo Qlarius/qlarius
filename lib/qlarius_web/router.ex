@@ -613,6 +613,7 @@ defmodule QlariusWeb.Router do
     post "/targets/:id/populate", TargetController, :populate
     get "/targets/:id/population", TargetController, :population
     get "/targets/:id", TargetController, :show
+    patch "/targets/:id", TargetController, :update
     delete "/targets/:id", TargetController, :delete
 
     get "/media_sequences", MediaSequenceController, :index

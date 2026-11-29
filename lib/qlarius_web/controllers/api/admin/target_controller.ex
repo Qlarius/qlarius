@@ -106,6 +106,19 @@ defmodule QlariusWeb.Api.Admin.TargetController do
     end
   end
 
+  def update(conn, %{"id" => id} = params) do
+    with {:ok, target} <- load(id),
+         {:ok, result} <- Targets.rename(target, params, dry_run: Responder.dry_run?(params)) do
+      json(conn, %{
+        result: result.result,
+        target: result.record,
+        differences: result.differences
+      })
+    else
+      {:error, reason} -> Responder.error(conn, reason)
+    end
+  end
+
   def delete(conn, %{"id" => id} = params) do
     with {:ok, target} <- load(id),
          {:ok, result} <- Targets.delete(target, dry_run: Responder.dry_run?(params)) do
