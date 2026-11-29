@@ -122,7 +122,7 @@ defmodule Qlarius.YouData.MeFiles do
         left_join: parent_t in Trait,
         on: t.parent_trait_id == parent_t.id,
         where: mt.me_file_id == ^me_file_id,
-        preload: [trait: [:trait_category, :parent_trait]]
+        preload: [trait: [:trait_category, parent_trait: :trait_category]]
     )
   end
 
@@ -443,14 +443,28 @@ defmodule Qlarius.YouData.MeFiles do
     Repo.all(query)
   end
 
+  # The catalog files a parent under its own category. Children created before
+  # that category moved can still carry the old one, so grouping follows the
+  # parent and uses the tag's own category only when the parent has none.
+  defp grouping_category(%{trait: %{parent_trait: %{trait_category: %{id: id} = category}}})
+       when not is_nil(id),
+       do: category
+
+  defp grouping_category(%{trait: %{trait_category: %{id: id} = category}}) when not is_nil(id),
+    do: category
+
+  defp grouping_category(_), do: nil
+
   defp unique_categories_in_display_order(me_file_tags) do
     me_file_tags
-    |> Enum.reject(fn me_file_tag ->
-      is_nil(me_file_tag.trait) || is_nil(me_file_tag.trait.trait_category)
-    end)
     |> Enum.reduce(%{}, fn me_file_tag, acc ->
-      category = me_file_tag.trait.trait_category
-      Map.put(acc, category.id, {category.id, category.name, category.display_order})
+      case grouping_category(me_file_tag) do
+        nil ->
+          acc
+
+        category ->
+          Map.put(acc, category.id, {category.id, category.name, category.display_order})
+      end
     end)
     |> Map.values()
     |> Enum.sort_by(fn {_id, name, display_order} -> [display_order, name] end)
@@ -464,9 +478,7 @@ defmodule Qlarius.YouData.MeFiles do
         raw_tag_map
         |> Enum.filter(fn me_file_tag ->
           {id, _, _} = category
-
-          !is_nil(me_file_tag.trait) && !is_nil(me_file_tag.trait.trait_category) &&
-            me_file_tag.trait.trait_category.id == id
+          match?(%{id: ^id}, grouping_category(me_file_tag))
         end)
         |> Enum.map(fn me_file_tag ->
           trait = me_file_tag.trait

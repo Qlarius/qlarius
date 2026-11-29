@@ -486,6 +486,7 @@ defmodule Qlarius.YouData.TraitDesign do
       trait_name: child.trait_name,
       display_order: child.display_order,
       is_active: child.is_active,
+      trait_category_id: child.trait_category_id,
       meta_1: child.meta_1,
       meta_2: child.meta_2,
       meta_3: child.meta_3,

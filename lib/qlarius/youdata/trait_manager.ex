@@ -175,6 +175,7 @@ defmodule Qlarius.YouData.TraitManager do
          |> Repo.update() do
       {:ok, trait} ->
         Qlarius.YouData.TraitAudit.record_changes(before, trait, attrs)
+        sync_child_categories(scope, before, trait)
 
         case maybe_ensure_skipped_child(scope, trait, opts) do
           {:ok, inserted} -> {:ok, %{trait | inserted_children: List.wrap(inserted)}}
@@ -184,6 +185,26 @@ defmodule Qlarius.YouData.TraitManager do
       error ->
         error
     end
+  end
+
+  # Children keep the category they were created with unless this copies the
+  # parent's new category onto them. MeFile grouping also prefers the parent.
+  defp sync_child_categories(_scope, %{trait_category_id: id}, %{trait_category_id: id}),
+    do: :ok
+
+  defp sync_child_categories(scope, _before, %Trait{} = parent) do
+    now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+
+    from(t in Trait, where: t.parent_trait_id == ^parent.id)
+    |> Repo.update_all(
+      set: [
+        trait_category_id: parent.trait_category_id,
+        modified_by: scope.true_user.id,
+        modified_date: now
+      ]
+    )
+
+    :ok
   end
 
   def update_child_trait(scope, %Trait{} = trait, attrs) do
