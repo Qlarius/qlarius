@@ -585,8 +585,8 @@ defmodule QlariusWeb.QaiLive do
 
     if session && Session.messages_channel?(session) && Connection.active?(conn) &&
          is_binary(phone) && phone != "" do
-      outbound = Messaging.maybe_prefix_proxy(content, true_user, active_user)
-      _ = Messaging.send_message(phone, outbound)
+      outbound_messages = Messaging.prepare_outbound_messages(content, true_user, active_user)
+      _ = Messaging.send_outbound_messages(phone, outbound_messages)
       Messaging.broadcast_session_updated(session.id)
     end
   end
@@ -827,6 +827,12 @@ defmodule QlariusWeb.QaiLive do
     end
   end
 
+  defp label_for_internal_url("/go/trait/" <> _, _query), do: "Open in MeFile Builder"
+  defp label_for_internal_url("/go/survey/" <> _, _query), do: "Open survey in MeFile Builder"
+  defp label_for_internal_url("/go/warnings", _query), do: "Review red warnings in MeFile"
+  defp label_for_internal_url("/go/review", _query), do: "Review MeFile warnings"
+  defp label_for_internal_url("/go/ads", _query), do: "View Sponster ads"
+  defp label_for_internal_url("/go/mefile", _query), do: "Open MeFile Builder"
   defp label_for_internal_url("/ads", _query), do: "View Sponster ads"
   defp label_for_internal_url("/text/qai", _query), do: "Connect Qai Messages"
   defp label_for_internal_url(_path, _query), do: "Open in Qadabra"

@@ -235,7 +235,7 @@ defmodule Qlarius.Qai.TagPrioritiesTest do
       assert {:switch_context_essentials, ^category_name, ["Education Level"], survey_url} =
                Tools.follow_up_context(me_file.id, activities.id, 2)
 
-      assert survey_url =~ "/me_file_builder?survey_id=#{essentials_survey_id}"
+      assert survey_url =~ "/go/survey/#{essentials_survey_id}"
 
       reply =
         Tools.format_fast_confirmation_reply(
@@ -256,7 +256,7 @@ defmodule Qlarius.Qai.TagPrioritiesTest do
       {tool_text, false} = handler.("get_high_value_tags", %{})
       assert tool_text =~ "HIGH-VALUE UNANSWERED TAGS"
       assert tool_text =~ "Education Level"
-      assert tool_text =~ "/me_file_builder?survey_id=#{essentials_survey_id}"
+      assert tool_text =~ "/go/survey/#{essentials_survey_id}"
 
       {:ok, web_prompt} = Qai.system_prompt(grant)
       assert web_prompt =~ "HIGH-VALUE UNANSWERED TAGS"

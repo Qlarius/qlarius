@@ -688,6 +688,14 @@ defmodule QlariusWeb.Router do
     # Stamp publisher referral on .app, then bounce to qadabra.co/sponster.
     get "/go/sponster", SponsterInfoRedirectController, :go
 
+    # Short Qai Messages handoff links with Open Graph cards for iMessage/SMS.
+    get "/go/trait/:id", QaiLinkController, :trait
+    get "/go/survey/:id", QaiLinkController, :survey
+    get "/go/warnings", QaiLinkController, :warnings
+    get "/go/review", QaiLinkController, :review
+    get "/go/ads", QaiLinkController, :ads
+    get "/go/mefile", QaiLinkController, :mefile
+
     live_session :hi,
       on_mount: [
         {QlariusWeb.UserAuth, :mount_current_scope}

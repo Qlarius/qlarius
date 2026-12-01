@@ -30,6 +30,7 @@ defmodule Qlarius.Qai.Messaging.Adapter do
   @callback send_message(to_number :: phone(), content :: String.t(), opts()) :: send_result()
   @callback send_contact_card(to_number :: phone(), vcard_url :: String.t(), opts()) ::
               send_result()
+  @callback send_typing_indicator(to_number :: phone(), opts()) :: :ok | {:error, term()}
   @callback verify_webhook(conn :: Plug.Conn.t(), raw_body :: binary()) :: :ok | {:error, term()}
   @callback parse_inbound(params :: map()) :: {:ok, inbound_message()} | {:error, term()}
   @callback parse_status(params :: map()) :: {:ok, status_event()} | {:error, term()}

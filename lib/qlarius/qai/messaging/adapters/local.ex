@@ -52,6 +52,9 @@ defmodule Qlarius.Qai.Messaging.Adapters.Local do
   end
 
   @impl true
+  def send_typing_indicator(_to_number, _opts \\ []), do: :ok
+
+  @impl true
   def verify_webhook(_conn, _raw_body) do
     cfg = Application.get_env(:qlarius, :qai_messaging, [])
 

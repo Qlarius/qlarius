@@ -163,8 +163,12 @@ defmodule Qlarius.Qai.TagIntegrity do
 
   def trait_builder_url(trait_id_or_name, url_style \\ :relative)
 
-  def trait_builder_url(trait_id, url_style) when is_integer(trait_id) do
-    format_url("/me_file_builder?trait_id=#{trait_id}", url_style)
+  def trait_builder_url(trait_id, :absolute) when is_integer(trait_id) do
+    public_url("/go/trait/#{trait_id}")
+  end
+
+  def trait_builder_url(trait_id, _url_style) when is_integer(trait_id) do
+    "/me_file_builder?trait_id=#{trait_id}"
   end
 
   def trait_builder_url(trait_name, url_style) when is_binary(trait_name) do
@@ -172,12 +176,23 @@ defmodule Qlarius.Qai.TagIntegrity do
     format_url(path, url_style)
   end
 
-  def survey_builder_url(survey_id, url_style \\ :relative) when is_integer(survey_id) do
-    format_url("/me_file_builder?survey_id=#{survey_id}", url_style)
+  def survey_builder_url(survey_id, url_style \\ :relative)
+
+  def survey_builder_url(survey_id, :absolute) when is_integer(survey_id) do
+    public_url("/go/survey/#{survey_id}")
   end
 
-  def me_file_status_url(status, url_style \\ :relative) when status in [:red, :yellow] do
-    format_url("/me_file?status=#{status}", url_style)
+  def survey_builder_url(survey_id, _url_style) when is_integer(survey_id) do
+    "/me_file_builder?survey_id=#{survey_id}"
+  end
+
+  def me_file_status_url(status, url_style \\ :relative)
+
+  def me_file_status_url(:red, :absolute), do: public_url("/go/warnings")
+  def me_file_status_url(:yellow, :absolute), do: public_url("/go/review")
+
+  def me_file_status_url(status, _url_style) when status in [:red, :yellow] do
+    "/me_file?status=#{status}"
   end
 
   def active_survey_id_for_trait(parent_trait_id) when is_integer(parent_trait_id) do

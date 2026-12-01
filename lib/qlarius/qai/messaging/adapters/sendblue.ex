@@ -8,8 +8,9 @@ defmodule Qlarius.Qai.Messaging.Adapters.Sendblue do
 
   require Logger
 
-  @base_url "https://api.sendblue.co"
+  @base_url "https://api.sendblue.com"
   @send_path "/api/send-message"
+  @typing_path "/api/send-typing-indicator"
 
   @impl true
   def provider_name, do: "sendblue"
@@ -41,6 +42,50 @@ defmodule Qlarius.Qai.Messaging.Adapters.Sendblue do
       |> maybe_put(:status_callback, Keyword.get(opts, :status_callback) || status_callback_url())
 
     post_message(payload, opts)
+  end
+
+  @impl true
+  def send_typing_indicator(to_number, opts \\ []) when is_binary(to_number) do
+    api_key = config(:sendblue_api_key_id)
+    api_secret = config(:sendblue_api_secret)
+
+    if api_key in [nil, ""] or api_secret in [nil, ""] do
+      {:error, :sendblue_not_configured}
+    else
+      # Omit optional `state` / `max_duration_ms` so every Sendblue worker
+      # firmware version accepts it; iMessage clears the "..." indicator
+      # automatically as soon as the reply message is sent.
+      payload =
+        %{number: to_number}
+        |> maybe_put(:from_number, Keyword.get(opts, :from_number) || config(:phone_number))
+
+      req_opts =
+        [
+          url: @base_url <> @typing_path,
+          headers: [
+            {"sb-api-key-id", api_key},
+            {"sb-api-secret-key", api_secret},
+            {"content-type", "application/json"}
+          ],
+          json: payload,
+          receive_timeout: 5_000
+        ]
+        |> Keyword.merge(config(:req_options, []))
+        |> Keyword.merge(Keyword.get(opts, :req_options, []))
+
+      case Req.post(req_opts) do
+        {:ok, %Req.Response{status: status}} when status in 200..299 ->
+          :ok
+
+        {:ok, %Req.Response{status: status, body: body}} ->
+          Logger.debug("Sendblue typing indicator ignored status=#{status} body=#{inspect(body)}")
+          {:error, {:http_error, status, body}}
+
+        {:error, reason} ->
+          Logger.debug("Sendblue typing indicator failed: #{inspect(reason)}")
+          {:error, reason}
+      end
+    end
   end
 
   @impl true

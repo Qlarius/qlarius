@@ -146,7 +146,7 @@ defmodule Qlarius.Qai.TagIntegrityTest do
       assert reply =~ "Tagged Ideal Vacation: Accommodations"
       assert reply =~ "advertisers may skip"
       assert reply =~ "Confirm all"
-      assert reply =~ "/me_file_builder?trait_id=#{parent.id}"
+      assert reply =~ "/go/trait/#{parent.id}"
 
       # Follow-up pending_tag_proposal is queued as confirm_count
       conn_after_commit = Messaging.get_connection_by_me_file(me_file.id)
@@ -254,7 +254,7 @@ defmodule Qlarius.Qai.TagIntegrityTest do
       {warnings_text, false} = handler_unconfirmed.("get_integrity_warnings", %{})
       assert warnings_text =~ "MEFILE INTEGRITY WARNINGS"
       assert warnings_text =~ "Home Ownership"
-      assert warnings_text =~ "/me_file?status=yellow"
+      assert warnings_text =~ "/go/review"
 
       # Must refuse confirm_tag_quality without explicit confirmation
       {err_text, true} =
@@ -311,7 +311,7 @@ defmodule Qlarius.Qai.TagIntegrityTest do
 
       assert msg_prompt =~ "PENDING INTEGRITY CONFIRMATION (TOO MANY TAGS)"
       assert msg_prompt =~ "MEFILE INTEGRITY WARNINGS"
-      assert msg_prompt =~ TagIntegrity.public_url("/me_file?status=red")
+      assert msg_prompt =~ TagIntegrity.public_url("/go/warnings")
       assert msg_prompt =~ "IN-APP HANDOFF"
     end
   end

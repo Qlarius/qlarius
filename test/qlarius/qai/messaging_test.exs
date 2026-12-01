@@ -215,6 +215,11 @@ defmodule Qlarius.Qai.MessagingTest do
                  req_options: [plug: {Req.Test, Sendblue}]
                )
 
+      assert :ok =
+               Sendblue.send_typing_indicator("+15550108888",
+                 req_options: [plug: {Req.Test, Sendblue}]
+               )
+
       assert {:ok,
               %{
                 external_id: "sb_in_1",
@@ -782,8 +787,13 @@ defmodule Qlarius.Qai.MessagingTest do
 
       assert Agent.get(calls, & &1) == 1
 
-      assert List.last(Local.list_messages(phone)).content =~ "daily" or
-               List.last(Local.list_messages(phone)).content =~ "chat limit"
+      outbound_texts = Enum.map(Local.list_messages(phone), & &1.content)
+
+      assert Enum.any?(outbound_texts, fn text ->
+               text =~ "daily" or text =~ "chat limit"
+             end)
+
+      assert Enum.any?(outbound_texts, &(&1 =~ "/go/ads"))
     end
 
     test "confirm_tag refuses writes when user did not send an explicit affirmative reply",
@@ -1179,6 +1189,46 @@ defmodule Qlarius.Qai.MessagingTest do
 
       {:ok, prompt_pref_off} = Qai.messages_system_prompt(grant, connection: conn)
       assert prompt_pref_off =~ "PROACTIVE PINGS STATUS: PAUSED"
+    end
+  end
+
+  describe "prepare_outbound_messages/3 link card splitting" do
+    test "splits schemeless or raw internal Qadabra links into clean prose plus standalone short card bubble" do
+      true_user = %Qlarius.Accounts.User{id: 1, alias: "admin"}
+      proxy_user = %Qlarius.Accounts.User{id: 2, alias: "big-bend-male"}
+
+      raw =
+        "Ha, it is! Might be easiest to knock it out in the app: qadabra.app/me_file_builder?trait_id=1675 — just tap what fits and come back when done."
+
+      assert [bubble_1, bubble_2] =
+               Messaging.prepare_outbound_messages(raw, true_user, proxy_user)
+
+      assert bubble_1 ==
+               "[Proxy: @big-bend-male] Ha, it is! Might be easiest to knock it out in the app — just tap what fits and come back when done."
+
+      assert bubble_2 =~ ~r|^https?://[^/]+/go/trait/1675$|
+      refute bubble_2 =~ "[Proxy:"
+    end
+
+    test "cleans parenthesized URLs and keeps messages without internal URLs as a single bubble" do
+      user = %Qlarius.Accounts.User{id: 1, alias: "alex"}
+
+      assert [b1, b2] =
+               Messaging.prepare_outbound_messages(
+                 "Too many tags — trim in app (https://qadabra.app/me_file?status=red) or reply Confirm all.",
+                 user,
+                 user
+               )
+
+      assert b1 == "Too many tags — trim in app or reply Confirm all."
+      assert b2 =~ ~r|^https?://[^/]+/go/warnings$|
+
+      assert ["Tagged Daily Diet: Balanced in your MeFile."] =
+               Messaging.prepare_outbound_messages(
+                 "Tagged Daily Diet: Balanced in your MeFile.",
+                 user,
+                 user
+               )
     end
   end
 end

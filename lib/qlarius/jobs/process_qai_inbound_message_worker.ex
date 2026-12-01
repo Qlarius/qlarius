@@ -569,6 +569,11 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
         )
 
       :allow ->
+        typing_task =
+          Task.async(fn ->
+            _ = Messaging.send_typing_indicator(from_number)
+          end)
+
         transcript =
           session.id
           |> Sessions.list_recent_messages(10)
@@ -606,6 +611,8 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
                 had_pending_proposal?: had_pending_proposal?
               )
           )
+
+        _ = Task.yield(typing_task, 100) || Task.shutdown(typing_task, :brutal_kill)
 
         {reply_text, model, usage} =
           case reply_result do
@@ -646,10 +653,12 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
          opts
        ) do
     clean_reply_text = strip_proxy_prefix(reply_text)
-    outbound_text = Messaging.maybe_prefix_proxy(clean_reply_text, true_user, active_user)
+
+    outbound_messages =
+      Messaging.prepare_outbound_messages(clean_reply_text, true_user, active_user)
 
     outbound_meta =
-      case Messaging.send_message(from_number, outbound_text) do
+      case Messaging.send_outbound_messages(from_number, outbound_messages) do
         {:ok, meta} -> meta
         {:error, _} -> %{external_id: nil, status: "error"}
       end

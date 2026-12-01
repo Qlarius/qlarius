@@ -314,13 +314,185 @@ defmodule Qlarius.Qai.Messaging do
 
   ## Outbound Dispatch
 
+  @doc """
+  Splits an outbound Messages reply containing internal Qadabra app links into:
+    1. A clean conversational bubble (inline raw URLs stripped, proxy-prefixed
+       when needed).
+    2. Up to 2 standalone short `https://` card bubbles (no proxy prefix or extra
+       text) so Apple Messages / RCS replaces each bubble with a rich link card
+       and hides the raw URL completely.
+
+  Replies with no internal app links are returned as a single-element list.
+  """
+  def prepare_outbound_messages(text, true_user, active_user) when is_binary(text) do
+    {cleaned, urls} = extract_internal_app_links(text)
+
+    text_bubbles =
+      if cleaned != "" do
+        [maybe_prefix_proxy(cleaned, true_user, active_user)]
+      else
+        []
+      end
+
+    text_bubbles ++ Enum.take(urls, 2)
+  end
+
+  def prepare_outbound_messages(other, _true_user, _active_user), do: [to_string(other || "")]
+
+  @doc """
+  Normalizes an internal Qadabra app URL (with or without `https://`) into its
+  short canonical `/go/...` URL where applicable.
+  """
+  def shorten_internal_url(raw_url) when is_binary(raw_url) do
+    trimmed = String.trim(raw_url)
+
+    normalized =
+      if String.starts_with?(trimmed, ["http://", "https://"]),
+        do: trimmed,
+        else: "https://#{trimmed}"
+
+    case URI.parse(normalized) do
+      %URI{host: host, path: path, query: query} when is_binary(host) and is_binary(path) ->
+        short_path = shorten_internal_path(path, query)
+        scheme = Application.get_env(:qlarius, :public_app_scheme, "https")
+        public_host = Application.get_env(:qlarius, :public_app_host, "qadabra.app")
+        "#{scheme}://#{public_host}#{short_path}"
+
+      _ ->
+        normalized
+    end
+  end
+
   def send_message(to_number, content, opts \\ []) do
     adapter().send_message(to_number, content, opts)
+  end
+
+  def send_outbound_messages(to_number, messages, opts \\ []) when is_list(messages) do
+    results =
+      Enum.map(messages, fn msg ->
+        send_message(to_number, msg, opts)
+      end)
+
+    case results do
+      [first | _] -> first
+      [] -> {:ok, %{external_id: nil, status: "skipped"}}
+    end
   end
 
   def send_contact_card(to_number, opts \\ []) do
     url = Keyword.get(opts, :vcard_url) || vcard_url()
     adapter().send_contact_card(to_number, url, opts)
+  end
+
+  def send_typing_indicator(to_number, opts \\ []) do
+    adapter().send_typing_indicator(to_number, opts)
+  end
+
+  defp extract_internal_app_links(text) do
+    regex = internal_app_url_regex()
+
+    raw_matches =
+      Regex.scan(regex, text)
+      |> Enum.map(&hd/1)
+
+    case raw_matches do
+      [] ->
+        {String.trim(text), []}
+
+      matches ->
+        short_urls =
+          matches
+          |> Enum.map(fn raw ->
+            {base, _punct} = split_trailing_url_punctuation(raw)
+            shorten_internal_url(base)
+          end)
+          |> Enum.uniq()
+
+        stripped =
+          Regex.replace(regex, text, fn raw ->
+            {_base, punct} = split_trailing_url_punctuation(raw)
+            punct
+          end)
+          |> clean_stripped_url_prose()
+
+        {stripped, short_urls}
+    end
+  end
+
+  defp internal_app_url_regex do
+    public_host = Application.get_env(:qlarius, :public_app_host, "qadabra.app")
+
+    hosts =
+      ["qadabra.app", public_host]
+      |> Enum.reject(&(&1 in [nil, ""]))
+      |> Enum.uniq()
+      |> Enum.map_join("|", &Regex.escape/1)
+
+    ~r/(?:https?:\/\/)?(?:www\.)?(?:#{hosts})\/[^\s)\]>]*/i
+  end
+
+  defp split_trailing_url_punctuation(url) do
+    case Regex.run(~r/^(.*?)([.,!?;:]+)$/u, url) do
+      [_, base, punct] -> {base, punct}
+      _ -> {url, ""}
+    end
+  end
+
+  defp shorten_internal_path("/me_file_builder", query) do
+    params = URI.decode_query(query || "")
+
+    cond do
+      valid_positive_id?(params["trait_id"]) -> "/go/trait/#{String.trim(params["trait_id"])}"
+      valid_positive_id?(params["survey_id"]) -> "/go/survey/#{String.trim(params["survey_id"])}"
+      is_binary(query) and query != "" -> "/me_file_builder?#{query}"
+      true -> "/go/mefile"
+    end
+  end
+
+  defp shorten_internal_path("/me_file", query) do
+    case URI.decode_query(query || "")["status"] do
+      "red" -> "/go/warnings"
+      "yellow" -> "/go/review"
+      _ when is_binary(query) and query != "" -> "/me_file?#{query}"
+      _ -> "/me_file"
+    end
+  end
+
+  defp shorten_internal_path("/ads", query) when query in [nil, ""], do: "/go/ads"
+
+  defp shorten_internal_path(path, query) do
+    if is_binary(query) and query != "", do: "#{path}?#{query}", else: path
+  end
+
+  defp valid_positive_id?(val) when is_binary(val) do
+    case Integer.parse(String.trim(val)) do
+      {n, ""} when n > 0 -> true
+      _ -> false
+    end
+  end
+
+  defp valid_positive_id?(_), do: false
+
+  defp clean_stripped_url_prose(text) do
+    text
+    # Remove empty parentheses left behind like "( )" or "(.)"
+    |> String.replace(~r/\s*\(\s*[.,;:]?\s*\)/u, "")
+    # Remove dangling "in the app: —" or "here: —" transitions
+    |> String.replace(~r/:\s*(?=[—–-]\s)/u, " ")
+    # Remove dangling trailing colon before end-of-line or period
+    |> String.replace(~r/:\s*\./u, ".")
+    |> String.replace(~r/:\s*$/mu, "")
+    # Collapse repeated spaces on each line and tidy space before punctuation
+    |> String.split("\n")
+    |> Enum.map(fn line ->
+      line
+      |> String.replace(~r/[ \t]{2,}/, " ")
+      |> String.replace(~r/\s+([.,!?;:])/u, "\\1")
+      |> String.trim()
+    end)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.join("\n")
+    |> String.trim()
   end
 
   defp tap_broadcast({:ok, %Connection{} = conn} = result) do
