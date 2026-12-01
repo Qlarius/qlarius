@@ -32,12 +32,31 @@ defmodule Qlarius.Qai.RouterTest do
         send(test_pid, {:request, Jason.decode!(body), conn.req_headers})
 
         stream_sse(conn, [
-          %{"type" => "message_start", "message" => %{"model" => "claude-sonnet-4-6", "usage" => %{"input_tokens" => 40}}},
-          %{"type" => "content_block_start", "index" => 0, "content_block" => %{"type" => "text", "text" => ""}},
-          %{"type" => "content_block_delta", "index" => 0, "delta" => %{"type" => "text_delta", "text" => "Hello"}},
-          %{"type" => "content_block_delta", "index" => 0, "delta" => %{"type" => "text_delta", "text" => " world"}},
+          %{
+            "type" => "message_start",
+            "message" => %{"model" => "claude-sonnet-4-6", "usage" => %{"input_tokens" => 40}}
+          },
+          %{
+            "type" => "content_block_start",
+            "index" => 0,
+            "content_block" => %{"type" => "text", "text" => ""}
+          },
+          %{
+            "type" => "content_block_delta",
+            "index" => 0,
+            "delta" => %{"type" => "text_delta", "text" => "Hello"}
+          },
+          %{
+            "type" => "content_block_delta",
+            "index" => 0,
+            "delta" => %{"type" => "text_delta", "text" => " world"}
+          },
           %{"type" => "content_block_stop", "index" => 0},
-          %{"type" => "message_delta", "delta" => %{"stop_reason" => "end_turn"}, "usage" => %{"output_tokens" => 12}},
+          %{
+            "type" => "message_delta",
+            "delta" => %{"stop_reason" => "end_turn"},
+            "usage" => %{"output_tokens" => 12}
+          },
           %{"type" => "message_stop"}
         ])
       end)
@@ -72,6 +91,7 @@ defmodule Qlarius.Qai.RouterTest do
                  "cache_control" => %{"type" => "ephemeral"}
                }
              ]
+
       assert body["metadata"]["user_id"] == Router.ephemeral_id(42)
       assert {"x-api-key", "test-key"} in headers
       assert {"anthropic-version", "2023-06-01"} in headers
@@ -93,7 +113,10 @@ defmodule Qlarius.Qai.RouterTest do
       Req.Test.stub(Anthropic, fn conn ->
         conn
         |> Plug.Conn.put_resp_content_type("application/json")
-        |> Plug.Conn.send_resp(401, Jason.encode!(%{"error" => %{"type" => "authentication_error"}}))
+        |> Plug.Conn.send_resp(
+          401,
+          Jason.encode!(%{"error" => %{"type" => "authentication_error"}})
+        )
       end)
 
       assert {:error, {:http, 401, %{"error" => %{"type" => "authentication_error"}}}} =
@@ -118,23 +141,69 @@ defmodule Qlarius.Qai.RouterTest do
         events =
           if tool_round? do
             [
-              %{"type" => "message_start", "message" => %{"model" => "m", "usage" => %{"input_tokens" => 10}}},
-              %{"type" => "content_block_start", "index" => 0, "content_block" => %{"type" => "text", "text" => ""}},
-              %{"type" => "content_block_delta", "index" => 0, "delta" => %{"type" => "text_delta", "text" => "Filing that. "}},
+              %{
+                "type" => "message_start",
+                "message" => %{"model" => "m", "usage" => %{"input_tokens" => 10}}
+              },
+              %{
+                "type" => "content_block_start",
+                "index" => 0,
+                "content_block" => %{"type" => "text", "text" => ""}
+              },
+              %{
+                "type" => "content_block_delta",
+                "index" => 0,
+                "delta" => %{"type" => "text_delta", "text" => "Filing that. "}
+              },
               %{"type" => "content_block_stop", "index" => 0},
-              %{"type" => "content_block_start", "index" => 1, "content_block" => %{"type" => "tool_use", "id" => "tu_1", "name" => "suggest_tag"}},
-              %{"type" => "content_block_delta", "index" => 1, "delta" => %{"type" => "input_json_delta", "partial_json" => ~s({"trait":"Pe)}},
-              %{"type" => "content_block_delta", "index" => 1, "delta" => %{"type" => "input_json_delta", "partial_json" => ~s(ts","reason":"got a dog"})}},
+              %{
+                "type" => "content_block_start",
+                "index" => 1,
+                "content_block" => %{
+                  "type" => "tool_use",
+                  "id" => "tu_1",
+                  "name" => "suggest_tag"
+                }
+              },
+              %{
+                "type" => "content_block_delta",
+                "index" => 1,
+                "delta" => %{"type" => "input_json_delta", "partial_json" => ~s({"trait":"Pe)}
+              },
+              %{
+                "type" => "content_block_delta",
+                "index" => 1,
+                "delta" => %{
+                  "type" => "input_json_delta",
+                  "partial_json" => ~s(ts","reason":"got a dog"})
+                }
+              },
               %{"type" => "content_block_stop", "index" => 1},
-              %{"type" => "message_delta", "delta" => %{"stop_reason" => "tool_use"}, "usage" => %{"output_tokens" => 9}},
+              %{
+                "type" => "message_delta",
+                "delta" => %{"stop_reason" => "tool_use"},
+                "usage" => %{"output_tokens" => 9}
+              },
               %{"type" => "message_stop"}
             ]
           else
             [
               %{"type" => "message_start", "message" => %{"model" => "m", "usage" => %{}}},
-              %{"type" => "content_block_start", "index" => 0, "content_block" => %{"type" => "text", "text" => ""}},
-              %{"type" => "content_block_delta", "index" => 0, "delta" => %{"type" => "text_delta", "text" => "Queued for review."}},
-              %{"type" => "message_delta", "delta" => %{"stop_reason" => "end_turn"}, "usage" => %{"output_tokens" => 4}},
+              %{
+                "type" => "content_block_start",
+                "index" => 0,
+                "content_block" => %{"type" => "text", "text" => ""}
+              },
+              %{
+                "type" => "content_block_delta",
+                "index" => 0,
+                "delta" => %{"type" => "text_delta", "text" => "Queued for review."}
+              },
+              %{
+                "type" => "message_delta",
+                "delta" => %{"stop_reason" => "end_turn"},
+                "usage" => %{"output_tokens" => 4}
+              },
               %{"type" => "message_stop"}
             ]
           end
@@ -184,7 +253,11 @@ defmodule Qlarius.Qai.RouterTest do
       Req.Test.stub(Anthropic, fn conn ->
         stream_sse(conn, [
           %{"type" => "message_start", "message" => %{"model" => "m", "usage" => %{}}},
-          %{"type" => "content_block_start", "index" => 0, "content_block" => %{"type" => "tool_use", "id" => "tu_9", "name" => "suggest_tag"}},
+          %{
+            "type" => "content_block_start",
+            "index" => 0,
+            "content_block" => %{"type" => "tool_use", "id" => "tu_9", "name" => "suggest_tag"}
+          },
           %{"type" => "message_delta", "delta" => %{"stop_reason" => "tool_use"}, "usage" => %{}},
           %{"type" => "message_stop"}
         ])
@@ -192,6 +265,234 @@ defmodule Qlarius.Qai.RouterTest do
 
       assert {:ok, %{stop_reason: "tool_use"}} =
                Router.stream_conversation([%{role: "user", content: "hi"}], [], fn _ -> :ok end)
+    end
+
+    test "with final_round_only: true resets intermediate tool narration, strips it from replay, and returns final round only" do
+      {:ok, counter} = Agent.start_link(fn -> 0 end)
+      test_pid = self()
+
+      Req.Test.stub(Anthropic, fn conn ->
+        {:ok, raw, conn} = Plug.Conn.read_body(conn)
+        turn = Agent.get_and_update(counter, fn n -> {n + 1, n + 1} end)
+        send(test_pid, {:turn_request, turn, Jason.decode!(raw)})
+
+        events =
+          if turn == 1 do
+            [
+              %{"type" => "message_start", "message" => %{"model" => "m", "usage" => %{}}},
+              %{
+                "type" => "content_block_start",
+                "index" => 0,
+                "content_block" => %{"type" => "text", "text" => ""}
+              },
+              %{
+                "type" => "content_block_delta",
+                "index" => 0,
+                "delta" => %{"type" => "text_delta", "text" => "Let me check options first!"}
+              },
+              %{
+                "type" => "content_block_start",
+                "index" => 1,
+                "content_block" => %{
+                  "type" => "tool_use",
+                  "id" => "tu_1",
+                  "name" => "get_trait_options"
+                }
+              },
+              %{
+                "type" => "content_block_delta",
+                "index" => 1,
+                "delta" => %{"type" => "input_json_delta", "partial_json" => ~s({"trait":"Pets"})}
+              },
+              %{
+                "type" => "message_delta",
+                "delta" => %{"stop_reason" => "tool_use"},
+                "usage" => %{}
+              },
+              %{"type" => "message_stop"}
+            ]
+          else
+            [
+              %{"type" => "message_start", "message" => %{"model" => "m", "usage" => %{}}},
+              %{
+                "type" => "content_block_start",
+                "index" => 0,
+                "content_block" => %{"type" => "text", "text" => ""}
+              },
+              %{
+                "type" => "content_block_delta",
+                "index" => 0,
+                "delta" => %{"type" => "text_delta", "text" => "Shall I tag Pets as Dog?"}
+              },
+              %{
+                "type" => "message_delta",
+                "delta" => %{"stop_reason" => "end_turn"},
+                "usage" => %{}
+              },
+              %{"type" => "message_stop"}
+            ]
+          end
+
+        stream_sse(conn, events)
+      end)
+
+      assert {:ok, result} =
+               Router.stream_conversation(
+                 [%{role: "user", content: "add dog"}],
+                 [
+                   final_round_only: true,
+                   tools: [%{name: "get_trait_options", description: "d", input_schema: %{}}],
+                   tool_handler: fn _name, _input -> {"Valid: Dog", false} end
+                 ],
+                 fn event -> send(test_pid, {:stream_event, event}) end
+               )
+
+      assert result.content == "Shall I tag Pets as Dog?"
+      assert_received {:stream_event, :reset}
+
+      assert_received {:turn_request, 2, body}
+
+      assert [
+               %{"role" => "user"},
+               %{"role" => "assistant", "content" => [%{"type" => "tool_use", "id" => "tu_1"}]},
+               %{"role" => "user"}
+             ] = body["messages"]
+    end
+
+    test "complete_conversation strips discarded intermediate text from tool-round replay" do
+      {:ok, counter} = Agent.start_link(fn -> 0 end)
+      test_pid = self()
+
+      Req.Test.stub(Anthropic, fn conn ->
+        {:ok, raw, conn} = Plug.Conn.read_body(conn)
+        turn = Agent.get_and_update(counter, fn n -> {n + 1, n + 1} end)
+        send(test_pid, {:complete_turn, turn, Jason.decode!(raw)})
+
+        if turn == 1 do
+          Req.Test.json(conn, %{
+            "content" => [
+              %{"type" => "text", "text" => "- Goofy\n- Dry"},
+              %{
+                "type" => "tool_use",
+                "id" => "tu_1",
+                "name" => "get_trait_options",
+                "input" => %{"trait" => "Sense of Humor"}
+              }
+            ],
+            "model" => "m",
+            "stop_reason" => "tool_use",
+            "usage" => %{}
+          })
+        else
+          Req.Test.json(conn, %{
+            "content" => [%{"type" => "text", "text" => "- Goofy\n- Dry\n\nWhich ones fit you?"}],
+            "model" => "m",
+            "stop_reason" => "end_turn",
+            "usage" => %{}
+          })
+        end
+      end)
+
+      assert {:ok, result} =
+               Router.complete_conversation(
+                 [%{role: "user", content: "show in bullet points?"}],
+                 tools: [%{name: "get_trait_options", description: "d", input_schema: %{}}],
+                 tool_handler: fn _name, _input -> {"Valid: Goofy, Dry", false} end
+               )
+
+      assert result.content == "- Goofy\n- Dry\n\nWhich ones fit you?"
+
+      assert_received {:complete_turn, 2, body}
+
+      assert [
+               %{"role" => "user"},
+               %{"role" => "assistant", "content" => [%{"type" => "tool_use", "id" => "tu_1"}]},
+               %{"role" => "user"}
+             ] = body["messages"]
+    end
+
+    test "inserts paragraph break between tool rounds when boundary whitespace is absent" do
+      {:ok, counter} = Agent.start_link(fn -> 0 end)
+      test_pid = self()
+
+      Req.Test.stub(Anthropic, fn conn ->
+        turn = Agent.get_and_update(counter, fn n -> {n + 1, n + 1} end)
+
+        events =
+          if turn == 1 do
+            [
+              %{"type" => "message_start", "message" => %{"model" => "m", "usage" => %{}}},
+              %{
+                "type" => "content_block_start",
+                "index" => 0,
+                "content_block" => %{"type" => "text", "text" => ""}
+              },
+              %{
+                "type" => "content_block_delta",
+                "index" => 0,
+                "delta" => %{"type" => "text_delta", "text" => "Checking taxonomy."}
+              },
+              %{
+                "type" => "content_block_start",
+                "index" => 1,
+                "content_block" => %{
+                  "type" => "tool_use",
+                  "id" => "tu_1",
+                  "name" => "search_traits"
+                }
+              },
+              %{
+                "type" => "content_block_delta",
+                "index" => 1,
+                "delta" => %{
+                  "type" => "input_json_delta",
+                  "partial_json" => ~s({"query":"vacation"})
+                }
+              },
+              %{
+                "type" => "message_delta",
+                "delta" => %{"stop_reason" => "tool_use"},
+                "usage" => %{}
+              },
+              %{"type" => "message_stop"}
+            ]
+          else
+            [
+              %{"type" => "message_start", "message" => %{"model" => "m", "usage" => %{}}},
+              %{
+                "type" => "content_block_start",
+                "index" => 0,
+                "content_block" => %{"type" => "text", "text" => ""}
+              },
+              %{
+                "type" => "content_block_delta",
+                "index" => 0,
+                "delta" => %{"type" => "text_delta", "text" => "Found it."}
+              },
+              %{
+                "type" => "message_delta",
+                "delta" => %{"stop_reason" => "end_turn"},
+                "usage" => %{}
+              },
+              %{"type" => "message_stop"}
+            ]
+          end
+
+        stream_sse(conn, events)
+      end)
+
+      assert {:ok, result} =
+               Router.stream_conversation(
+                 [%{role: "user", content: "what about activities?"}],
+                 [
+                   tools: [%{name: "search_traits", description: "d", input_schema: %{}}],
+                   tool_handler: fn _name, _input -> {"Ideal Vacation: Activities", false} end
+                 ],
+                 fn event -> send(test_pid, {:delta_event, event}) end
+               )
+
+      assert result.content == "Checking taxonomy.\n\nFound it."
+      assert_received {:delta_event, {:delta, "\n\n"}}
     end
   end
 
@@ -216,6 +517,64 @@ defmodule Qlarius.Qai.RouterTest do
       assert_received {:request, body}
       assert body["model"] == Router.model_for(:cheap)
       assert body["max_tokens"] == 64
+      assert [%{"role" => "user", "content" => prompt}] = body["messages"]
+      assert prompt =~ "<conversation>"
+      assert prompt =~ "User: help me plan a trip"
+    end
+
+    test "rejects conversational refusals and falls back to a clean derived title on turn 1" do
+      Req.Test.stub(Anthropic, fn conn ->
+        Req.Test.json(conn, %{
+          "content" => [
+            %{
+              "type" => "text",
+              "text" =>
+                "I don't have access to your vacation preferences. I don't retain information between chats."
+            }
+          ],
+          "model" => "claude-haiku-4-5",
+          "stop_reason" => "end_turn",
+          "usage" => %{"output_tokens" => 18}
+        })
+      end)
+
+      assert {:ok, "Vacation Preferences"} =
+               Router.generate_title([
+                 %{role: "user", content: "What are my vacation preferences?"},
+                 %{role: "assistant", content: "Here are your vacation preferences..."}
+               ])
+    end
+
+    test "returns :keep when refining an existing title that still fits or on refusal" do
+      test_pid = self()
+
+      Req.Test.stub(Anthropic, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_pid, {:request, Jason.decode!(body)})
+
+        Req.Test.json(conn, %{
+          "content" => [%{"type" => "text", "text" => "KEEP"}],
+          "model" => "claude-haiku-4-5",
+          "stop_reason" => "end_turn",
+          "usage" => %{"output_tokens" => 1}
+        })
+      end)
+
+      messages =
+        for i <- 1..10 do
+          role = if rem(i, 2) == 1, do: "user", else: "assistant"
+          %{role: role, content: "Turn #{i} about Japan trip"}
+        end
+
+      assert {:ok, :keep} = Router.generate_title(messages, current_title: "Japan Trip Planning")
+
+      assert_received {:request, body}
+      [%{"content" => prompt}] = body["messages"]
+      assert prompt =~ "Current title: Japan Trip Planning"
+      assert prompt =~ "Turn 1 about Japan trip"
+      assert prompt =~ "..."
+      assert prompt =~ "Turn 10 about Japan trip"
+      refute prompt =~ "Turn 3 about Japan trip"
     end
   end
 

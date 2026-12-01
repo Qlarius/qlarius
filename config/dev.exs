@@ -216,3 +216,11 @@ config :qlarius, :auth_sheet,
   extension_exchange_enabled: true
 
 config :qlarius, :in_app_browser_escape, enabled: true, auto_attempt: false
+
+# Qai headless Messages concierge (uses Local simulator adapter in dev by default;
+# set QAI_MESSAGING_ADAPTER=sendblue with SENDBLUE_* env vars to test live).
+config :qlarius, :qai_messaging,
+  adapter: Qlarius.Qai.Messaging.Adapters.Local,
+  allow_local_webhooks: true,
+  phone_number: "+15550100724",
+  daily_proactive_limit: 180

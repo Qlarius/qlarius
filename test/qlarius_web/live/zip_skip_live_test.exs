@@ -92,7 +92,9 @@ defmodule QlariusWeb.ZipSkipLiveTest do
     assert html =~ "zip-code-input"
     refute html =~ "value=\"#{ctx.skip.id}\""
 
-    view |> element("#trait-card-#{ctx.work.id} button[phx-click='skip_parent_trait']") |> render_click()
+    view
+    |> element("#trait-card-#{ctx.work.id} button[phx-click='skip_parent_trait']")
+    |> render_click()
 
     me_file_id = Repo.preload(ctx.user, :me_file).me_file.id
 

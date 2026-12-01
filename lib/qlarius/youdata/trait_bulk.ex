@@ -43,10 +43,18 @@ defmodule Qlarius.YouData.TraitBulk do
   defp rule_item(scope, item) when is_map(item) do
     case Repo.get(Trait, int(item["trait_id"])) do
       nil ->
-        %{status: "error", trait_id: int(item["trait_id"]), errors: %{"trait_id" => ["not found"]}}
+        %{
+          status: "error",
+          trait_id: int(item["trait_id"]),
+          errors: %{"trait_id" => ["not found"]}
+        }
 
       %Trait{parent_trait_id: parent} when not is_nil(parent) ->
-        %{status: "error", trait_id: int(item["trait_id"]), errors: %{"trait_id" => ["not a parent"]}}
+        %{
+          status: "error",
+          trait_id: int(item["trait_id"]),
+          errors: %{"trait_id" => ["not a parent"]}
+        }
 
       %Trait{} = trait ->
         attrs = rule_attrs(item)
@@ -75,7 +83,9 @@ defmodule Qlarius.YouData.TraitBulk do
         end
 
       case result do
-        {:ok, updated} -> %{status: "updated", trait_id: updated.id, search_terms: updated.search_terms}
+        {:ok, updated} ->
+          %{status: "updated", trait_id: updated.id, search_terms: updated.search_terms}
+
         {:error, %Ecto.Changeset{} = changeset} ->
           %{status: "error", trait_id: trait.id, errors: errors_of(changeset)}
       end
@@ -96,15 +106,30 @@ defmodule Qlarius.YouData.TraitBulk do
 
       is_integer(child_id) ->
         case Repo.get(Trait, child_id) do
-          %Trait{parent_trait_id: ^trait_id} = child -> {:ok, child}
-          %Trait{} -> {:error, %{status: "error", trait_id: child_id, errors: %{"child_id" => ["not a child of trait_id"]}}}
-          nil -> {:error, %{status: "error", trait_id: child_id, errors: %{"child_id" => ["not found"]}}}
+          %Trait{parent_trait_id: ^trait_id} = child ->
+            {:ok, child}
+
+          %Trait{} ->
+            {:error,
+             %{
+               status: "error",
+               trait_id: child_id,
+               errors: %{"child_id" => ["not a child of trait_id"]}
+             }}
+
+          nil ->
+            {:error,
+             %{status: "error", trait_id: child_id, errors: %{"child_id" => ["not found"]}}}
         end
 
       true ->
         case Repo.get(Trait, trait_id) do
-          %Trait{} = trait -> {:ok, trait}
-          nil -> {:error, %{status: "error", trait_id: trait_id, errors: %{"trait_id" => ["not found"]}}}
+          %Trait{} = trait ->
+            {:ok, trait}
+
+          nil ->
+            {:error,
+             %{status: "error", trait_id: trait_id, errors: %{"trait_id" => ["not found"]}}}
         end
     end
   end

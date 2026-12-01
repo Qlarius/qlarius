@@ -39,12 +39,12 @@ defmodule Qlarius.ContentSharing.ShareInvitation do
     belongs_to :content_piece, ContentPiece
     belongs_to :content_group, ContentGroup
     belongs_to :tiqit_class, TiqitClass
-  belongs_to :redeemed_by_user, User
-  belongs_to :redeemed_by_me_file, MeFile
-  belongs_to :parent_share_invitation, __MODULE__
+    belongs_to :redeemed_by_user, User
+    belongs_to :redeemed_by_me_file, MeFile
+    belongs_to :parent_share_invitation, __MODULE__
 
-  has_one :will_call_tiqit, WillCallTiqit
-  has_many :share_forks, __MODULE__, foreign_key: :parent_share_invitation_id
+    has_one :will_call_tiqit, WillCallTiqit
+    has_many :share_forks, __MODULE__, foreign_key: :parent_share_invitation_id
 
     timestamps(type: :utc_datetime)
   end

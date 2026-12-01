@@ -72,7 +72,11 @@ defmodule Qlarius.Jobs.DeactivateEndedCampaignsWorkerTest do
     stopped_at = hours_ago(5)
 
     stopped =
-      campaign!(ctx, launched_at: hours_ago(48), end_date: hours_ago(1), deactivated_at: stopped_at)
+      campaign!(ctx,
+        launched_at: hours_ago(48),
+        end_date: hours_ago(1),
+        deactivated_at: stopped_at
+      )
 
     running_offer = offer!(ctx, running)
 

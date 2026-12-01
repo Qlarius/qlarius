@@ -57,7 +57,10 @@ defmodule QlariusWeb.Components.NudgeStrip do
 
   defp nudge_art(%{nudge: %{graphic: graphic}} = assigns) when is_binary(graphic) do
     ~H"""
-    <span class={["nudge-card__art", @nudge.graphic_dark && "nudge-card__art--paired"]} aria-hidden="true">
+    <span
+      class={["nudge-card__art", @nudge.graphic_dark && "nudge-card__art--paired"]}
+      aria-hidden="true"
+    >
       <img src={@nudge.graphic} alt="" class="nudge-card__art-light" />
       <img :if={@nudge.graphic_dark} src={@nudge.graphic_dark} alt="" class="nudge-card__art-dark" />
     </span>

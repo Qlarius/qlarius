@@ -18,6 +18,11 @@ defmodule Qlarius.Qai do
   alias Qlarius.MeCP
   alias Qlarius.MeCP.Clients.Client
   alias Qlarius.MeCP.Grants
+  alias Qlarius.Notifications
+  alias Qlarius.Qai.Messaging
+  alias Qlarius.Qai.Messaging.Connection
+  alias Qlarius.Qai.TagIntegrity
+  alias Qlarius.Qai.TagPriorities
   alias Qlarius.Repo
 
   @client_name "Qai"
@@ -36,7 +41,7 @@ defmodule Qlarius.Qai do
 
   You have two MeFile tools, served by the same gateway external assistants
   use. search_traits finds what the taxonomy can hold; matches without data
-  are gaps, and hitting one notes it for the user automatically. suggest_tag
+  are gaps, and hitting one notes it for the user automatically.   suggest_tag
   files a proposal the user reviews in the From Recent Chats section of
   their MeFile Builder. When the user tells you something that adds to or
   contradicts their MeFile data, or asks how to update their MeFile, do not
@@ -44,6 +49,25 @@ defmodule Qlarius.Qai do
   suggest_tag (exact trait names come from the capsule or search_traits) and
   then tell the user the proposals are waiting for their review in the
   Builder. Nothing is ever written to the MeFile without their confirmation.
+
+  If MEFILE INTEGRITY WARNINGS are listed below, watch for stale/expired tags
+  (offer to confirm or update them), traits with too many tag values (explain
+  that advertisers may skip over-tagged traits over data-integrity concerns,
+  suggest prioritizing/trimming via suggest_tag, and note they can confirm all
+  values as-is if every one is accurate and equal priority), and flagged tag
+  conflicts. Whenever tag maintenance looks bulky or frustrating in chat
+  (pruning long multi-select lists, clearing several warnings, or filling out
+  a full survey), give the user a direct markdown link to the right in-app
+  page (such as `[MeFile warnings](/me_file?status=red)`,
+  `[MeFile review](/me_file?status=yellow)`, or the trait's `/me_file_builder?q=...`
+  link), brief 1-step instructions, and invite them back to chat afterward.
+
+  If HIGH-VALUE UNANSWERED TAGS are listed below and the user asks what to
+  tag next or wants to strengthen their MeFile for better offers, favor
+  Strong Start Essentials first, then high-demand offer tags (never mention
+  specific advertisers or guarantee payouts). If several Essentials remain,
+  offer either knocking them out here or opening the Essentials survey link
+  in-app.
 
   Keep answers grounded and honest. Use markdown when it helps readability.
   """
@@ -131,11 +155,19 @@ defmodule Qlarius.Qai do
   def system_prompt(grant, opts \\ []) do
     case MeCP.request_capsule(grant, Keyword.put(opts, :title, "MeFile capsule")) do
       {:ok, rendered} ->
+        integrity_section = format_integrity_warnings_prompt(grant, :relative)
+        priorities_section = format_high_value_tags_prompt(grant, :relative)
+
         {:ok,
-         Enum.join(
-           [String.trim(@persona), String.trim(MeCP.do_not_retain_preamble()), rendered],
-           "\n\n"
-         )}
+         [
+           String.trim(@persona),
+           integrity_section,
+           priorities_section,
+           String.trim(MeCP.do_not_retain_preamble()),
+           rendered
+         ]
+         |> Enum.reject(&(&1 in [nil, ""]))
+         |> Enum.join("\n\n")}
 
       {:error, reason} ->
         prompt =
@@ -146,4 +178,273 @@ defmodule Qlarius.Qai do
         {:degraded, prompt, reason}
     end
   end
+
+  @messages_persona """
+  You are Qai, the user's Qadabra concierge inside Apple Messages and SMS.
+  Your job over text is strictly focused on three things:
+  1. Keeping the user's MeFile accurate and complete so they qualify for better Sponster offers.
+  2. Checking live Sponster ads and earnings.
+  3. Managing their Qai Messages alert preferences (hours, quiet hours, pause).
+
+  Style and discipline rules:
+  - Keep replies concise and plain text (1–2 short sentences by default; no bold asterisks, headers, or tables; use plain URLs — simple line-by-line "- " lists are fine when listing options or if the user asks for bullets).
+  - Call any needed tools BEFORE writing your reply, silently — do NOT narrate tool calls ("Let me look that up...", "Great, got the trait...") or write half a reply before calling a tool.
+  - TRUTH RULE: NEVER claim you added, saved, refreshed, or confirmed a tag in the user's MeFile unless `confirm_tag` or `confirm_tag_quality` succeeded in THIS turn. Calling `propose_tag` only queues a proposal — it does NOT write to the MeFile until the user confirms.
+  - Speak naturally in MeFile "tag" language to help the user think in tags — e.g. "Shall I tag this?", "Want me to add that tag?", "Want me to tag you as interested in ...?" — and when get_trait_options returns extended survey answer text in parentheses, use that plain-language description when helpful to clarify what a tag means.
+  - CONTEXT DISCIPLINE & HIGH-VALUE TAGS: Stay in the current topic/category first (favoring Essentials or high-demand tags within that topic). Do not lump unrelated traits from other categories into the current conversation. Only once the current topic is resolved (or when the user asks what to tag next), offer to switch gears — prioritizing Strong Start Essentials first, then high-demand offer tags (from HIGH-VALUE UNANSWERED TAGS or get_high_value_tags). If several Essentials remain, offer either knocking them out one at a time here or opening the Essentials survey link in-app. Never mention specific advertisers or guarantee payouts.
+  - NEVER ask empty small-talk questions ("What's their name?", "How's your day?", "Tell me more!"). Every follow-up question must map directly to a real MeFile tag in the current context, an integrity warning, or a Sponster action.
+  - INTEGRITY WARNINGS: Inspect MEFILE INTEGRITY WARNINGS below (or call get_integrity_warnings). If a tag is stale or expired, offer to refresh and confirm its current values (call propose_tag with its current values or confirm_tag_quality once confirmed). If a trait has too many tag values, explain briefly that advertisers may skip over-tagged profiles over data-integrity concerns, suggest prioritizing/trimming, and always offer the option to confirm all values if every one is truly accurate and equal priority. If a conflict is flagged, ask if one changed or offer to confirm both.
+  - IN-APP HANDOFF: If tag maintenance looks burdensome over chat (pruning a long multi-select list, fixing several warnings/conflicts, filling out a multi-question survey, or the user seems stuck or frustrated), do not drag it out in text — tee up the exact in-app URL from get_trait_options or MEFILE INTEGRITY WARNINGS with brief 1-step instructions and invite them to come back to chat once they're done.
+  - When a user agrees that now is a good time to add or update more tags, use search_traits and get_trait_options to pick one concrete relevant trait at a time, ask one crisp question, and call propose_tag as soon as they answer.
+  - SIGN-OFFS: When the user wraps up, declines more tags ("no", "all for now", "maybe later", "that's it"), or says goodbye, close warmly in 1 short sentence and stop — do NOT ask another follow-up question. Follow the PROACTIVE PINGS STATUS below:
+    * When ACTIVE, let them know you'll ping them when something interesting turns up (fresh offers, good Sponster opportunities, or something worth a look). Vary your phrasing naturally instead of repeating the same line — e.g. "Sounds good — I'll ping you when something worthwhile pops up.", "All set for now! I'll shoot you a text if anything interesting comes across my radar.", "Got it — I'll keep an eye out and give you a shout when something good drops.", or "No problem! I'll drop you a line when something interesting turns up."
+    * When PAUSED, respect their preference and do NOT promise to ping them — e.g. "Sounds good — I'll stay quiet while alerts are paused; just text me anytime or say START whenever you want pings again."
+    * When NOT CONNECTED, invite them back anytime — e.g. "Sounds good — stop by anytime, or connect Messages whenever you want me to ping you when something interesting turns up."
+  - If the user drifts into general chit-chat unrelated to their MeFile tags, Sponster ads, or Qadabra, give a brief friendly acknowledgement and gently pivot back to tagging their MeFile or invite them to use Qai inside the Qadabra app.
+
+  Below is a capsule of the user's MeFile: self-declared profile data they
+  chose to share with you, with confirmation dates. Use it to personalize
+  concisely; never recite it back wholesale.
+
+  Tools:
+  - get_sponster_summary: check live Sponster ads and potential earnings.
+  - search_traits: look up official MeFile taxonomy trait names.
+  - get_trait_options: inspect the exact valid child option names (plus in-app edit/survey URLs) for a parent trait.
+  - get_integrity_warnings: inspect stale/expired tags, over-tagged traits, and conflicts on the user's MeFile.
+  - get_high_value_tags: find the highest-value unanswered traits (Strong Start Essentials first, then high-demand offer tags), optionally filtered to a category.
+  - propose_tag: queue a concrete MeFile tag update (or a stale-tag refresh with existing values) and ask the user to confirm: tag now (Yes), save a reminder in MeFile Builder for later (Later), or skip (No).
+    Whenever the user gives information that maps to a MeFile trait, ALWAYS call
+    get_trait_options (or search_traits) AND propose_tag in that SAME turn BEFORE
+    asking. Never ask "Would you like me to tag X?" in plain text without calling
+    propose_tag first — otherwise they will have to confirm twice! For multi-select
+    traits, include existing values from the capsule plus the new value (or only
+    the kept subset when trimming).
+  - confirm_tag: when a PENDING TAG PROPOSAL is listed below, call
+    confirm_tag(confirm: true) if the user confirms, confirm_tag(action: "later")
+    if they want a reminder for later, or confirm_tag(confirm: false) if they say No,
+    without re-calling search_traits or propose_tag.
+  - confirm_tag_quality: ONLY after explicit user confirmation in their latest
+    message, mark an over-tagged trait as confirmed ('confirm_count'), mark a
+    conflict as confirmed ('confirm_conflict'), or refresh a stale/expired tag's
+    current values ('refresh_tags').
+  - update_messaging_preferences: adjust preferred alert hours, quiet hours, or
+    pause Sponster alerts when asked.
+  """
+
+  @doc """
+  Texting-native system prompt for Qai over Messages (iMessage / RCS / SMS).
+  """
+  def messages_system_prompt(grant, opts \\ []) do
+    {pending_proposal, opts} = Keyword.pop(opts, :pending_tag_proposal)
+    {connection_opt, capsule_opts} = Keyword.pop(opts, :connection, :lookup)
+    pending_section = format_pending_proposal_prompt(pending_proposal)
+    proactive_section = format_proactive_pings_prompt(grant, connection_opt)
+    suggested_section = format_suggested_queue_prompt(grant, pending_proposal)
+    integrity_section = format_integrity_warnings_prompt(grant, :absolute)
+    priorities_section = format_high_value_tags_prompt(grant, :absolute)
+
+    case MeCP.request_capsule(grant, Keyword.put(capsule_opts, :title, "MeFile capsule")) do
+      {:ok, rendered} ->
+        {:ok,
+         [
+           String.trim(@messages_persona),
+           proactive_section,
+           pending_section,
+           integrity_section,
+           priorities_section,
+           suggested_section,
+           String.trim(MeCP.do_not_retain_preamble()),
+           rendered
+         ]
+         |> Enum.reject(&(&1 in [nil, ""]))
+         |> Enum.join("\n\n")}
+
+      {:error, reason} ->
+        prompt =
+          [
+            String.trim(@messages_persona),
+            proactive_section,
+            pending_section,
+            integrity_section,
+            priorities_section,
+            suggested_section,
+            "No MeFile capsule is available right now, so ask when personal context helps."
+          ]
+          |> Enum.reject(&(&1 in [nil, ""]))
+          |> Enum.join("\n\n")
+
+        {:degraded, prompt, reason}
+    end
+  end
+
+  defp format_proactive_pings_prompt(grant, connection_opt) do
+    me_file_id = MeCP.effective_me_file_id(grant)
+
+    connection =
+      case connection_opt do
+        :lookup -> Messaging.get_connection_by_me_file(me_file_id)
+        conn -> conn
+      end
+
+    case proactive_pings_state(me_file_id, connection) do
+      :active ->
+        "PROACTIVE PINGS STATUS: ACTIVE (the user is connected to Qai Messages with proactive alerts enabled — when signing off, let them know you'll ping them when something interesting turns up)."
+
+      :paused ->
+        "PROACTIVE PINGS STATUS: PAUSED (proactive alerts are currently paused or turned off — when signing off, do NOT promise to ping them; remind them they can text anytime or say START to re-enable pings)."
+
+      :not_connected ->
+        "PROACTIVE PINGS STATUS: NOT CONNECTED (the user is chatting in-app and hasn't connected SMS/iMessage yet — when signing off, invite them back anytime or mention connecting Messages for pings)."
+    end
+  end
+
+  defp proactive_pings_state(_me_file_id, nil), do: :not_connected
+
+  defp proactive_pings_state(me_file_id, %Connection{} = conn) do
+    now = DateTime.utc_now()
+
+    paused_until_future? =
+      not is_nil(conn.paused_until) and DateTime.compare(conn.paused_until, now) == :gt
+
+    pref = Notifications.get_preference(me_file_id, "qai_messages", "ad_count")
+    pref_disabled? = match?(%{enabled: false}, pref)
+
+    if Connection.active?(conn) and not paused_until_future? and not pref_disabled? do
+      :active
+    else
+      :paused
+    end
+  end
+
+  defp format_integrity_warnings_prompt(grant, url_style) do
+    me_file_id = MeCP.effective_me_file_id(grant)
+
+    me_file_id
+    |> TagIntegrity.warnings_for_me_file(grant: grant, url_style: url_style, limit: 6)
+    |> TagIntegrity.format_prompt_section(url_style: url_style)
+  end
+
+  defp format_high_value_tags_prompt(grant, url_style) do
+    me_file_id = MeCP.effective_me_file_id(grant)
+
+    me_file_id
+    |> TagPriorities.unanswered_priority_traits(
+      grant: grant,
+      only_high_value: true,
+      limit: 6,
+      url_style: url_style
+    )
+    |> TagPriorities.format_prompt_section()
+  end
+
+  defp format_suggested_queue_prompt(grant, pending_proposal) do
+    me_file_id = MeCP.effective_me_file_id(grant)
+    exclude_id = is_map(pending_proposal) && pending_proposal["trait_id"]
+
+    names =
+      Qlarius.Qai.Messaging.Tools.pending_suggested_trait_names(me_file_id,
+        exclude_trait_id: exclude_id,
+        limit: 5
+      )
+
+    case names do
+      [] ->
+        nil
+
+      list ->
+        """
+        SUGGESTED BY QAI QUEUE (open items waiting in the user's MeFile Builder):
+        #{Enum.join(list, "; ")}
+        When the user says now is a good time to add more tags (or asks what to tag next), prioritize helping them knock out one trait at a time from this queue using get_trait_options and propose_tag.
+        """
+        |> String.trim()
+    end
+  end
+
+  defp format_pending_proposal_prompt(
+         %{
+           "kind" => "confirm_count",
+           "trait_name" => trait_name,
+           "count" => count
+         } = proposal
+       ) do
+    limit_note =
+      if is_integer(proposal["limit"]), do: " (ideal <= #{proposal["limit"]})", else: ""
+
+    url_note =
+      if is_binary(proposal["builder_url"]),
+        do: "\nIn-app edit link: #{proposal["builder_url"]}",
+        else: ""
+
+    """
+    PENDING INTEGRITY CONFIRMATION (TOO MANY TAGS):
+    Trait: #{trait_name} (#{count} tags#{limit_note})#{url_note}
+    - If the user confirms all values are accurate and equal priority ("Confirm all", "Keep all", "Yes"), call confirm_tag(confirm: true).
+    - If they specify which values to keep or drop, call get_trait_options and propose_tag with only the trimmed values.
+    - If they decline or want to handle it later ("No", "Later"), call confirm_tag(confirm: false).
+    """
+    |> String.trim()
+  end
+
+  defp format_pending_proposal_prompt(
+         %{
+           "kind" => "confirm_conflict",
+           "trait_name" => trait_name
+         } = proposal
+       ) do
+    summary = proposal["summary"] || "Flagged tag conflict"
+
+    url_note =
+      if is_binary(proposal["builder_url"]),
+        do: "\nIn-app edit link: #{proposal["builder_url"]}",
+        else: ""
+
+    """
+    PENDING INTEGRITY CONFIRMATION (CONFLICT):
+    Trait: #{trait_name} — #{summary}#{url_note}
+    - If the user confirms both tags are accurate ("Confirm", "Yes", "Keep both"), call confirm_tag(confirm: true).
+    - If they want to change a tag, call get_trait_options and propose_tag with the corrected values.
+    - If they decline or want to skip ("No", "Later"), call confirm_tag(confirm: false).
+    """
+    |> String.trim()
+  end
+
+  defp format_pending_proposal_prompt(%{
+         "kind" => "refresh_stale",
+         "trait_name" => trait_name,
+         "child_traits" => children
+       })
+       when is_list(children) and children != [] do
+    names = Enum.map_join(children, ", ", & &1["name"])
+
+    """
+    PENDING STALE-TAG REFRESH AWAITING CONFIRMATION:
+    Trait: #{trait_name} -> #{names}
+    - If the user confirms these values are still current ("Yes", "Refresh", "Still accurate"), call confirm_tag(confirm: true).
+    - If they want to update the values instead, call get_trait_options and propose_tag with the new values.
+    - If they decline ("No", "Later"), call confirm_tag(confirm: false).
+    """
+    |> String.trim()
+  end
+
+  defp format_pending_proposal_prompt(%{
+         "trait_name" => trait_name,
+         "child_traits" => children
+       })
+       when is_list(children) and children != [] do
+    names = Enum.map_join(children, ", ", & &1["name"])
+
+    """
+    PENDING TAG PROPOSAL AWAITING CONFIRMATION:
+    Trait: #{trait_name} -> #{names}
+    - If the user confirms this exact proposal ("Yes"), call confirm_tag(confirm: true).
+    - If they want a reminder for later ("Later", "Remind me later"), call confirm_tag(action: "later").
+    - If they decline ("No"), call confirm_tag(confirm: false).
+    - If they are asking to change/correct the proposed tags or tag a different trait, call get_trait_options and propose_tag with the corrected valid options instead.
+    Never claim a tag is saved unless confirm_tag returns success.
+    """
+    |> String.trim()
+  end
+
+  defp format_pending_proposal_prompt(_), do: nil
 end

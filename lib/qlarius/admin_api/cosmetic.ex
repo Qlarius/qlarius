@@ -85,7 +85,9 @@ defmodule Qlarius.AdminApi.Cosmetic do
 
   defp title(value) when is_binary(value) do
     case String.trim(value) do
-      "" -> {:error, :title_required}
+      "" ->
+        {:error, :title_required}
+
       title ->
         if String.length(title) > @max_title, do: {:error, :title_too_long}, else: {:ok, title}
     end

@@ -370,13 +370,15 @@ defmodule QlariusWeb.MeFileBuilderLive do
     {:ok, socket, temporary_assigns: [survey_to_open: nil]}
   end
 
-  # ?survey_id= opens a survey, ?q= fills the search, and ?suggestion= opens
-  # that suggestion's tag editor (links from Qai land here).
+  # ?survey_id= opens a survey, ?q= fills the search, ?trait_id= opens that
+  # trait's editor directly, and ?suggestion= opens a suggestion's editor
+  # (links from Qai land here).
   def handle_params(params, _url, socket) do
     socket =
       socket
       |> maybe_open_survey(parse_id(params["survey_id"]))
       |> maybe_search(params["q"])
+      |> maybe_open_trait(parse_id(params["trait_id"]))
       |> maybe_open_suggestion(parse_id(params["suggestion"]))
 
     {:noreply, socket}
@@ -398,6 +400,15 @@ defmodule QlariusWeb.MeFileBuilderLive do
   end
 
   defp maybe_search(socket, _q), do: socket
+
+  defp maybe_open_trait(socket, nil), do: socket
+
+  defp maybe_open_trait(socket, trait_id) do
+    case Qlarius.Repo.get(Qlarius.YouData.Traits.Trait, trait_id) do
+      %{parent_trait_id: nil, is_active: true} -> open_trait_editor(socket, trait_id)
+      _ -> socket
+    end
+  end
 
   defp maybe_open_suggestion(socket, nil), do: socket
   defp maybe_open_suggestion(socket, suggestion_id), do: open_suggestion(socket, suggestion_id)
@@ -1134,8 +1145,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
     >
       <div class="mefile-category__head">
         <h2>
-          Matched Tags
-          <span class="builder-results__query">Filtered on "{@trait_search}".</span>
+          Matched Tags <span class="builder-results__query">Filtered on "{@trait_search}".</span>
         </h2>
       </div>
       <.surface_panel :if={@tag_display_mode == "list"} padding={false} class="youdata-card">

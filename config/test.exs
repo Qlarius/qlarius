@@ -60,6 +60,16 @@ config :qlarius, :qai,
   anthropic_api_key: "test-key",
   req_options: [plug: {Req.Test, Qlarius.Qai.Anthropic}]
 
+config :qlarius, :qai_messaging,
+  adapter: Qlarius.Qai.Messaging.Adapters.Local,
+  allow_local_webhooks: true,
+  phone_number: "+15550100724",
+  sendblue_api_key_id: "test-sb-key",
+  sendblue_api_secret: "test-sb-secret",
+  sendblue_webhook_secret: "test-sb-webhook-secret",
+  daily_proactive_limit: 180,
+  req_options: [plug: {Req.Test, Qlarius.Qai.Messaging.Adapters.Sendblue}, retry: false]
+
 # Feed and image downloads for content imports go through a Req.Test stub.
 config :qlarius, :content_import,
   req_options: [plug: {Req.Test, Qlarius.Tiqit.Arcade.ImportHttp}, retry: false]

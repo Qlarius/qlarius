@@ -18,7 +18,9 @@
   just lure clicks away from the page.
 --%>
   <Layouts.maybe_mobile wrap={@base_path == "" and not @inline?} {assigns}>
-    <:slide_over_content :if={@play_frame == :side_panel and not is_nil(@selected_piece) and not is_nil(@tiqit)}>
+    <:slide_over_content :if={
+      @play_frame == :side_panel and not is_nil(@selected_piece) and not is_nil(@tiqit)
+    }>
       <.player_side_panel_frame
         piece={@selected_piece}
         group={@group}
@@ -55,9 +57,7 @@
               balance={@balance}
               tiqit_up_group_credit={@tiqit_up_group_credit}
               tiqit_up_catalog_credit={@tiqit_up_catalog_credit}
-              active_tiqit_classes={
-                Arcade.active_tiqit_classes(@current_scope, @selected_piece)
-              }
+              active_tiqit_classes={Arcade.active_tiqit_classes(@current_scope, @selected_piece)}
             />
           <% else %>
             <.content_shelf
@@ -101,7 +101,8 @@
                   <.icon name="hero-gift" class="mr-2 h-5 w-5 shrink-0" /> Confirm gift •
                   <span class="font-bold tabular-amount">
                     {format_usd(
-                      assigns[:selected_tiqit_class_adjusted_price] || @selected_tiqit_class.price,
+                      assigns[:selected_tiqit_class_adjusted_price] ||
+                        @selected_tiqit_class.price,
                       zero_free: true
                     )}
                   </span>
@@ -118,7 +119,8 @@
                   <.icon name="hero-check" class="mr-2 h-5 w-5 shrink-0" /> Confirm •
                   <span class="font-bold tabular-amount">
                     {format_usd(
-                      assigns[:selected_tiqit_class_adjusted_price] || @selected_tiqit_class.price,
+                      assigns[:selected_tiqit_class_adjusted_price] ||
+                        @selected_tiqit_class.price,
                       zero_free: true
                     )}
                   </span>
@@ -130,9 +132,12 @@
               <div class="alert bg-widget-100 border border-widget-300 mt-2 py-2 justify-center">
                 <span class="text-sm flex items-center gap-1">
                   <.icon name="hero-sparkles-solid" class="h-4 w-4 text-widget-700" />
-                  TiqitUp discount of {format_usd(@selected_tiqit_class_credit)} applied. (
-                  {@selected_tiqit_class_active_count} active
-                  {if @selected_tiqit_class_active_count == 1, do: "tiqit", else: "tiqits"})
+                  TiqitUp discount of {format_usd(@selected_tiqit_class_credit)} applied. ( {@selected_tiqit_class_active_count} active {if @selected_tiqit_class_active_count ==
+                                                                                                                                              1,
+                                                                                                                                            do:
+                                                                                                                                              "tiqit",
+                                                                                                                                            else:
+                                                                                                                                              "tiqits"})
                 </span>
               </div>
             <% end %>
@@ -174,174 +179,172 @@
         on_cancel={JS.push("close-share-gift-modal")}
       >
         <.body>
-          <div class={
-            [
-              "mx-auto flex w-full flex-col items-center",
-              modal_content_stack(),
-              @share_gift_result && "max-w-lg",
-              !@share_gift_result && @share_gift_mode == "share" && "max-w-[400px]"
-            ]
-          }>
-          <.pill_join_selector
-            :if={is_nil(@share_gift_result)}
-            id="share-gift-mode-selector"
-            label="Share or gift"
-            size="large"
-            class="pill-join-selector--widget mx-auto w-fit min-w-max outline-none"
-            tabindex="-1"
-            phx-mounted={JS.focus(to: "#share-gift-mode-selector")}
-          >
-            <.pill_join_item
-              active={@share_gift_mode == "share"}
-              phx-click="share-gift-set-mode"
-              phx-value-mode="share"
+          <div class={[
+            "mx-auto flex w-full flex-col items-center",
+            modal_content_stack(),
+            @share_gift_result && "max-w-lg",
+            !@share_gift_result && @share_gift_mode == "share" && "max-w-[400px]"
+          ]}>
+            <.pill_join_selector
+              :if={is_nil(@share_gift_result)}
+              id="share-gift-mode-selector"
+              label="Share or gift"
+              size="large"
+              class="pill-join-selector--widget mx-auto w-fit min-w-max outline-none"
+              tabindex="-1"
+              phx-mounted={JS.focus(to: "#share-gift-mode-selector")}
             >
-              <.icon name="hero-arrow-up-on-square" class="mr-1 h-5 w-5" /> Share
-            </.pill_join_item>
-            <.pill_join_item
-              active={@share_gift_mode == "gift"}
-              phx-click="share-gift-set-mode"
-              phx-value-mode="gift"
-            >
-              <.icon name="hero-gift" class="mr-1 h-5 w-5" /> Gift
-            </.pill_join_item>
-          </.pill_join_selector>
-
-          <%= if @share_gift_result do %>
-            <div class="mb-2 w-full">
-              <.brand_logo />
-            </div>
-            <div class="flex w-full flex-col items-stretch gap-5 text-center">
-              <%= if @share_gift_result.type == "gift" do %>
-                <.title class="px-1">
-                  Gift purchase successful. Send this info via text or email:
-                </.title>
-              <% else %>
-                <.lede class="font-medium text-base-content/80 px-1">
-                  Your share link is ready. Send this to your friend:
-                </.lede>
-              <% end %>
-              <.invitation_textarea id="share-gift-message" value={@share_gift_result.message} />
-              <%= if @share_gift_result.pin do %>
-                <.lede>
-                  Claim PIN:
-                  <span class="text-base font-bold tracking-widest">{@share_gift_result.pin}</span>
-                </.lede>
-              <% end %>
-              <.primary_button
-                id="copy-share-gift"
-                phx-hook="CopyToClipboard"
-                data-target="share-gift-message"
-                data-confirmation="copy-share-gift-confirmation"
-                data-copied-label="Copied!"
+              <.pill_join_item
+                active={@share_gift_mode == "share"}
+                phx-click="share-gift-set-mode"
+                phx-value-mode="share"
               >
-                <.icon name="hero-clipboard-document" class="mr-2 h-5 w-5 shrink-0" />
-                <span data-copy-label>Copy invitation</span>
-              </.primary_button>
-              <p
-                id="copy-share-gift-confirmation"
-                class="hidden text-sm font-medium text-success"
-                aria-live="polite"
-                role="status"
+                <.icon name="hero-arrow-up-on-square" class="mr-1 h-5 w-5" /> Share
+              </.pill_join_item>
+              <.pill_join_item
+                active={@share_gift_mode == "gift"}
+                phx-click="share-gift-set-mode"
+                phx-value-mode="gift"
               >
-                Copied to clipboard!
-              </p>
-            </div>
-          <% else %>
-            <% share_header_scope =
-              if @share_gift_mode == "share" && @share_gift_share_target == "content_group",
-                do: :group,
-                else: :piece %>
-            <.content_shelf
-              image_url={purchase_image_url(share_header_scope, @selected_piece, @group)}
-              title={
-                if share_header_scope == :piece,
-                  do: @selected_piece.title,
-                  else: @group.title
-              }
-              subtitle={
-                if share_header_scope == :piece,
-                  do: @group.title,
-                  else: @group.catalog.name
-              }
-            />
+                <.icon name="hero-gift" class="mr-1 h-5 w-5" /> Gift
+              </.pill_join_item>
+            </.pill_join_selector>
 
-            <%= if @share_gift_mode == "share" do %>
-              <div class="mx-auto grid w-full max-w-md grid-cols-2 gap-2">
-                <label
-                  :if={@selected_piece}
-                  class={[
-                    "label cursor-pointer justify-start gap-3 rounded-lg border px-3 py-2",
-                    @share_gift_share_target == "content_piece" &&
-                      "border-widget-700 bg-widget-100 text-widget-900",
-                    @share_gift_share_target != "content_piece" &&
-                      "border-base-300"
-                  ]}
+            <%= if @share_gift_result do %>
+              <div class="mb-2 w-full">
+                <.brand_logo />
+              </div>
+              <div class="flex w-full flex-col items-stretch gap-5 text-center">
+                <%= if @share_gift_result.type == "gift" do %>
+                  <.title class="px-1">
+                    Gift purchase successful. Send this info via text or email:
+                  </.title>
+                <% else %>
+                  <.lede class="font-medium text-base-content/80 px-1">
+                    Your share link is ready. Send this to your friend:
+                  </.lede>
+                <% end %>
+                <.invitation_textarea id="share-gift-message" value={@share_gift_result.message} />
+                <%= if @share_gift_result.pin do %>
+                  <.lede>
+                    Claim PIN:
+                    <span class="text-base font-bold tracking-widest">
+                      {@share_gift_result.pin}
+                    </span>
+                  </.lede>
+                <% end %>
+                <.primary_button
+                  id="copy-share-gift"
+                  phx-hook="CopyToClipboard"
+                  data-target="share-gift-message"
+                  data-confirmation="copy-share-gift-confirmation"
+                  data-copied-label="Copied!"
                 >
-                  <input
-                    type="radio"
-                    name="share-target"
-                    class="radio radio-sm"
-                    checked={@share_gift_share_target == "content_piece"}
-                    phx-click="share-gift-set-target"
-                    phx-value-target="content_piece"
-                  />
-                  <span class="label-text text-sm">
-                    This {to_string(@group.catalog.piece_type)}
-                  </span>
-                </label>
-                <label
-                  class={[
+                  <.icon name="hero-clipboard-document" class="mr-2 h-5 w-5 shrink-0" />
+                  <span data-copy-label>Copy invitation</span>
+                </.primary_button>
+                <p
+                  id="copy-share-gift-confirmation"
+                  class="hidden text-sm font-medium text-success"
+                  aria-live="polite"
+                  role="status"
+                >
+                  Copied to clipboard!
+                </p>
+              </div>
+            <% else %>
+              <% share_header_scope =
+                if @share_gift_mode == "share" && @share_gift_share_target == "content_group",
+                  do: :group,
+                  else: :piece %>
+              <.content_shelf
+                image_url={purchase_image_url(share_header_scope, @selected_piece, @group)}
+                title={
+                  if share_header_scope == :piece,
+                    do: @selected_piece.title,
+                    else: @group.title
+                }
+                subtitle={
+                  if share_header_scope == :piece,
+                    do: @group.title,
+                    else: @group.catalog.name
+                }
+              />
+
+              <%= if @share_gift_mode == "share" do %>
+                <div class="mx-auto grid w-full max-w-md grid-cols-2 gap-2">
+                  <label
+                    :if={@selected_piece}
+                    class={[
+                      "label cursor-pointer justify-start gap-3 rounded-lg border px-3 py-2",
+                      @share_gift_share_target == "content_piece" &&
+                        "border-widget-700 bg-widget-100 text-widget-900",
+                      @share_gift_share_target != "content_piece" &&
+                        "border-base-300"
+                    ]}
+                  >
+                    <input
+                      type="radio"
+                      name="share-target"
+                      class="radio radio-sm"
+                      checked={@share_gift_share_target == "content_piece"}
+                      phx-click="share-gift-set-target"
+                      phx-value-target="content_piece"
+                    />
+                    <span class="label-text text-sm">
+                      This {to_string(@group.catalog.piece_type)}
+                    </span>
+                  </label>
+                  <label class={[
                     "label cursor-pointer items-start justify-start gap-3 rounded-lg border px-3 py-2",
                     @share_gift_share_target == "content_group" &&
                       "border-widget-700 bg-widget-100 text-widget-900",
                     @share_gift_share_target != "content_group" &&
                       "border-base-300"
-                  ]}
-                >
-                  <input
-                    type="radio"
-                    name="share-target"
-                    class="radio radio-sm"
-                    checked={@share_gift_share_target == "content_group"}
-                    phx-click="share-gift-set-target"
-                    phx-value-target="content_group"
-                  />
-                  <span class="label-text text-sm leading-snug">
-                    <span class="block">Full {to_string(@group.catalog.group_type)}</span>
-                    <span class="block text-xs text-base-content/50">
-                      {group_piece_count_label(@group)}
+                  ]}>
+                    <input
+                      type="radio"
+                      name="share-target"
+                      class="radio radio-sm"
+                      checked={@share_gift_share_target == "content_group"}
+                      phx-click="share-gift-set-target"
+                      phx-value-target="content_group"
+                    />
+                    <span class="label-text text-sm leading-snug">
+                      <span class="block">Full {to_string(@group.catalog.group_type)}</span>
+                      <span class="block text-xs text-base-content/50">
+                        {group_piece_count_label(@group)}
+                      </span>
                     </span>
-                  </span>
-                </label>
-              </div>
-              <.lede class="max-w-[360px]">
-                Simple share. No purchase.<br/>(Or switch to Gift mode above.)
-              </.lede>
-              <.primary_button phx-click="create-share">
-                <.icon name="hero-link" class="mr-2 h-5 w-5 shrink-0" /> Create share link
-              </.primary_button>
-            <% else %>
-              <.lede class="max-w-[420px]">
-                Buy it for them.<br/>Pick a tiqit to purchase and share as a gift.
-              </.lede>
-              <.tiqit_class_grid
-                piece={@selected_piece}
-                group={@group}
-                balance={@balance}
-                apply_tiqit_up?={false}
-              />
+                  </label>
+                </div>
+                <.lede class="max-w-[360px]">
+                  Simple share. No purchase.<br />(Or switch to Gift mode above.)
+                </.lede>
+                <.primary_button phx-click="create-share">
+                  <.icon name="hero-link" class="mr-2 h-5 w-5 shrink-0" /> Create share link
+                </.primary_button>
+              <% else %>
+                <.lede class="max-w-[420px]">
+                  Buy it for them.<br />Pick a tiqit to purchase and share as a gift.
+                </.lede>
+                <.tiqit_class_grid
+                  piece={@selected_piece}
+                  group={@group}
+                  balance={@balance}
+                  apply_tiqit_up?={false}
+                />
+              <% end %>
             <% end %>
-          <% end %>
 
-          <.footnote>
-            You get referral credit for new joins!
-            <.link navigate="/referrals" class="link">See referral details.</.link>
-          </.footnote>
+            <.footnote>
+              You get referral credit for new joins!
+              <.link navigate="/referrals" class="link">See referral details.</.link>
+            </.footnote>
 
-          <div :if={is_nil(@share_gift_result)} class="flex justify-center">
-            <img src="/images/TIQIT_logo_color_square.svg" alt="Tiqit" class="h-8 w-auto" />
-          </div>
+            <div :if={is_nil(@share_gift_result)} class="flex justify-center">
+              <img src="/images/TIQIT_logo_color_square.svg" alt="Tiqit" class="h-8 w-auto" />
+            </div>
           </div>
         </.body>
       </.modal>
@@ -381,22 +384,22 @@
             Couldn't load this series. Try refreshing.
           </div>
         <% else %>
-      <%!-- Page heading + hierarchy nav (in-app only; embeds use show_title bar below). --%>
-      <.arqade_breadcrumbs
-        :if={not @inline? and @base_path != "/widgets"}
-        base_path={@base_path}
-        title={@group.title}
-        title_class="text-2xl font-bold text-base-content truncate min-w-0"
-        class="shrink-0 mb-2"
-        crumbs={Paths.group_crumbs(@base_path, @group)}
-        current={@group.title}
-      />
-      <.gift_welcome_card
-        :if={@show_gift_welcome and @current_scope}
-        title={(@selected_piece && @selected_piece.title) || @group.title}
-        current_scope={@current_scope}
-      />
-      <%!--
+          <%!-- Page heading + hierarchy nav (in-app only; embeds use show_title bar below). --%>
+          <.arqade_breadcrumbs
+            :if={not @inline? and @base_path != "/widgets"}
+            base_path={@base_path}
+            title={@group.title}
+            title_class="text-2xl font-bold text-base-content truncate min-w-0"
+            class="shrink-0 mb-2"
+            crumbs={Paths.group_crumbs(@base_path, @group)}
+            current={@group.title}
+          />
+          <.gift_welcome_card
+            :if={@show_gift_welcome and @current_scope}
+            title={(@selected_piece && @selected_piece.title) || @group.title}
+            current_scope={@current_scope}
+          />
+          <%!--
   Inline embeds (rendered by QlinkPage.Show via live_render/3) paint
   the arqade as a rounded "card". This wrapper owns the rounded clip
   so the embed chrome reads as a card without trapping `position: fixed`
@@ -404,195 +407,207 @@
   this wrapper so iOS Safari does not clip the fixed overlay to the
   card box.
 --%>
-    <%= if Enum.any?(@pieces) do %>
-      <div
-        data-arqade-group-root
-        data-arqade-inline-card={if(@embed_card?, do: "true")}
-        data-arqade-in-app-group={if(@in_app_group?, do: "true")}
-        data-arqade-tiqit-arqade={if(@full_viewport_embed?, do: "true")}
-        class={[
-          "w-full relative z-0 isolate",
-          @embed_card? &&
-            "rounded-2xl border border-neutral/50 overflow-hidden bg-base-100 min-h-0 flex flex-col flex-1",
-          @in_app_group? &&
-            "flex flex-col flex-1 min-h-0 w-full max-w-full min-w-0 overflow-hidden bg-base-100"
-        ]}
-      >
-        <div class={[
-          "w-full flex flex-col relative min-h-0 min-w-0 max-w-full",
-          cond do
-            @embed_card? || @full_viewport_embed? -> "h-full max-h-full flex-1 overflow-hidden"
-            @in_app_group? -> "w-full flex flex-col flex-1 min-h-0 overflow-hidden"
-            true -> "h-screen"
-          end
-        ]}>
-          <%= if @group.show_open_in_tab && (@base_path == "/widgets" || @embed_card?) do %>
-            <%= if @embed_card? && @arqade_expand_parent? do %>
-              <button
-                type="button"
-                id="open-in-tab-btn"
-                phx-click="toggle-arqade-fullpane"
-                class="absolute top-2 right-2 z-[60] btn btn-ghost btn-sm btn-circle bg-base-200/80 hover:bg-base-300 text-base-content/60 hover:text-base-content"
-                title="Expand arqade full screen"
-              >
-                <.icon name="hero-arrow-top-right-on-square" class="w-5 h-5" />
-              </button>
-            <% else %>
-              <a
-                id="open-in-tab-btn"
-                href={
-                  cond do
-                    @base_path == "/widgets" -> "#{@base_path}/arqade/group/#{@group.id}"
-                    authed?(@current_scope) -> ~p"/arqade/group/#{@group.id}"
-                    true -> "/widgets/arqade/group/#{@group.id}"
-                  end
-                }
-                target="_blank"
-                rel="noopener noreferrer"
-                class="absolute top-2 right-2 z-[60] btn btn-ghost btn-sm btn-circle bg-base-200/80 hover:bg-base-300 text-base-content/60 hover:text-base-content"
-                title="Open in new tab (full screen)"
-                phx-hook="HideOpenInTabWhenFullscreen"
-              >
-                <.icon name="hero-arrow-top-right-on-square" class="w-5 h-5" />
-              </a>
-            <% end %>
-          <% end %>
-          <%= if @show_title and (@inline? or @embed_card? or @base_path == "/widgets") do %>
-            <div class="grow-0 bg-base-200 text-base-content px-4 py-3 border-b border-base-300">
-              <h1 class="font-bold text-xl">{@group.title}</h1>
-            </div>
-          <% end %>
-
-          <%= if @tiqit_up_nudge do %>
-            <div class="bg-accent/10 border-b border-accent/30 px-4 py-2 flex items-center justify-between">
-              <div class="flex items-center gap-2 text-sm">
-                <.icon name="hero-arrow-trending-up" class="w-5 h-5 text-accent" />
-                <span class="font-semibold text-accent">Tiqit Up discount available!</span>
-                <span class="text-base-content/70">
-                  Check out your
-                  <button
-                    type="button"
-                    phx-click="browse-tiqit-options"
-                    class="link link-primary font-medium align-baseline"
-                  >
-                    Purchase Options
-                  </button>.
-                </span>
-              </div>
-              <button
-                class="btn btn-ghost btn-xs"
-                phx-click="dismiss-tiqit-up-nudge"
-              >
-                <.icon name="hero-x-mark" class="w-4 h-4" />
-              </button>
-            </div>
-          <% end %>
-
-          <div
-            data-arqade-split="true"
-            class={[
-              "flex-1 bg-base-100 text-base-content min-w-0 max-w-full flex flex-col md:!flex-row md:items-stretch",
-              (@embed_card? || @base_path == "/widgets") && "min-h-0 overflow-hidden",
-              @in_app_group? && "min-h-0 flex-1 max-md:overflow-hidden md:overflow-hidden"
-            ]}
-          >
-            <%!-- In-app mobile: split height + list scroll via app.css (5rem nav). Qlink + md+ unchanged. --%>
+          <%= if Enum.any?(@pieces) do %>
             <div
-              data-arqade-selected-pane="true"
+              data-arqade-group-root
+              data-arqade-inline-card={if(@embed_card?, do: "true")}
+              data-arqade-in-app-group={if(@in_app_group?, do: "true")}
+              data-arqade-tiqit-arqade={if(@full_viewport_embed?, do: "true")}
               class={[
-                "relative w-full flex flex-col",
+                "w-full relative z-0 isolate",
                 @embed_card? &&
-                  "z-[1] min-h-0 flex-1 p-5 md:w-1/2 max-w-full self-stretch overflow-x-hidden overflow-y-auto",
-                !@embed_card? && "shrink-0 md:!w-1/2 md:p-5",
-                @full_viewport_embed? &&
-                  "z-[40] min-h-0 max-md:shrink-0 max-md:flex-none flex flex-col overflow-x-hidden md:min-h-0 md:flex-1 md:self-stretch md:overflow-y-auto bg-base-100",
-                !@embed_card? && !@full_viewport_embed? &&
-                  "z-[40] min-h-0 flex-none overflow-x-hidden md:min-h-0 md:flex-1 md:self-stretch md:overflow-y-auto"
+                  "rounded-2xl border border-neutral/50 overflow-hidden bg-base-100 min-h-0 flex flex-col flex-1",
+                @in_app_group? &&
+                  "flex flex-col flex-1 min-h-0 w-full max-w-full min-w-0 overflow-hidden bg-base-100"
               ]}
             >
-              <.selected_piece_panel>
-              <div
-                data-arqade-selected-hero-scroll
-                class={[
-                "relative z-[35] min-h-0 shrink-0 overflow-x-hidden min-w-0",
+              <div class={[
+                "w-full flex flex-col relative min-h-0 min-w-0 max-w-full",
                 cond do
-                  @embed_card? -> "overflow-visible md:max-h-none md:flex-none md:w-full"
-                  @in_app_group? -> "max-md:overflow-visible md:overflow-visible md:max-h-none"
-                  true -> "overflow-y-auto max-h-[min(70vh,32rem)] md:max-h-none"
+                  @embed_card? || @full_viewport_embed? ->
+                    "h-full max-h-full flex-1 overflow-hidden"
+
+                  @in_app_group? ->
+                    "w-full flex flex-col flex-1 min-h-0 overflow-hidden"
+
+                  true ->
+                    "h-screen"
                 end
               ]}>
+                <%= if @group.show_open_in_tab && (@base_path == "/widgets" || @embed_card?) do %>
+                  <%= if @embed_card? && @arqade_expand_parent? do %>
+                    <button
+                      type="button"
+                      id="open-in-tab-btn"
+                      phx-click="toggle-arqade-fullpane"
+                      class="absolute top-2 right-2 z-[60] btn btn-ghost btn-sm btn-circle bg-base-200/80 hover:bg-base-300 text-base-content/60 hover:text-base-content"
+                      title="Expand arqade full screen"
+                    >
+                      <.icon name="hero-arrow-top-right-on-square" class="w-5 h-5" />
+                    </button>
+                  <% else %>
+                    <a
+                      id="open-in-tab-btn"
+                      href={
+                        cond do
+                          @base_path == "/widgets" -> "#{@base_path}/arqade/group/#{@group.id}"
+                          authed?(@current_scope) -> ~p"/arqade/group/#{@group.id}"
+                          true -> "/widgets/arqade/group/#{@group.id}"
+                        end
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="absolute top-2 right-2 z-[60] btn btn-ghost btn-sm btn-circle bg-base-200/80 hover:bg-base-300 text-base-content/60 hover:text-base-content"
+                      title="Open in new tab (full screen)"
+                      phx-hook="HideOpenInTabWhenFullscreen"
+                    >
+                      <.icon name="hero-arrow-top-right-on-square" class="w-5 h-5" />
+                    </a>
+                  <% end %>
+                <% end %>
+                <%= if @show_title and (@inline? or @embed_card? or @base_path == "/widgets") do %>
+                  <div class="grow-0 bg-base-200 text-base-content px-4 py-3 border-b border-base-300">
+                    <h1 class="font-bold text-xl">{@group.title}</h1>
+                  </div>
+                <% end %>
+
+                <%= if @tiqit_up_nudge do %>
+                  <div class="bg-accent/10 border-b border-accent/30 px-4 py-2 flex items-center justify-between">
+                    <div class="flex items-center gap-2 text-sm">
+                      <.icon name="hero-arrow-trending-up" class="w-5 h-5 text-accent" />
+                      <span class="font-semibold text-accent">Tiqit Up discount available!</span>
+                      <span class="text-base-content/70">
+                        Check out your <button
+                          type="button"
+                          phx-click="browse-tiqit-options"
+                          class="link link-primary font-medium align-baseline"
+                        >
+                    Purchase Options
+                  </button>.
+                      </span>
+                    </div>
+                    <button
+                      class="btn btn-ghost btn-xs"
+                      phx-click="dismiss-tiqit-up-nudge"
+                    >
+                      <.icon name="hero-x-mark" class="w-4 h-4" />
+                    </button>
+                  </div>
+                <% end %>
+
                 <div
-                  data-arqade-hero-block={
-                    cond do
-                      @show_qlink_footer? -> "inline"
-                      @in_app_group? -> "in-app"
-                      true -> nil
-                    end
-                  }
+                  data-arqade-split="true"
                   class={[
-                    "bg-base-100 rounded-lg min-w-0",
-                    @full_viewport_embed? && "p-4 max-md:px-3 max-md:pt-3 max-md:pb-1 md:!p-0",
-                    !@embed_card? && !@full_viewport_embed? && @show_qlink_footer? &&
-                      "p-4 max-md:px-3 max-md:pt-3 max-md:pb-1 md:!p-0",
-                    !@embed_card? && !@full_viewport_embed? && !@show_qlink_footer? && "p-4 md:!p-0"
+                    "flex-1 bg-base-100 text-base-content min-w-0 max-w-full flex flex-col md:!flex-row md:items-stretch",
+                    (@embed_card? || @base_path == "/widgets") && "min-h-0 overflow-hidden",
+                    @in_app_group? && "min-h-0 flex-1 max-md:overflow-hidden md:overflow-hidden"
                   ]}
                 >
-                  <%!--
+                  <%!-- In-app mobile: split height + list scroll via app.css (5rem nav). Qlink + md+ unchanged. --%>
+                  <div
+                    data-arqade-selected-pane="true"
+                    class={[
+                      "relative w-full flex flex-col",
+                      @embed_card? &&
+                        "z-[1] min-h-0 flex-1 p-5 md:w-1/2 max-w-full self-stretch overflow-x-hidden overflow-y-auto",
+                      !@embed_card? && "shrink-0 md:!w-1/2 md:p-5",
+                      @full_viewport_embed? &&
+                        "z-[40] min-h-0 max-md:shrink-0 max-md:flex-none flex flex-col overflow-x-hidden md:min-h-0 md:flex-1 md:self-stretch md:overflow-y-auto bg-base-100",
+                      !@embed_card? && !@full_viewport_embed? &&
+                        "z-[40] min-h-0 flex-none overflow-x-hidden md:min-h-0 md:flex-1 md:self-stretch md:overflow-y-auto"
+                    ]}
+                  >
+                    <.selected_piece_panel>
+                      <div
+                        data-arqade-selected-hero-scroll
+                        class={[
+                          "relative z-[35] min-h-0 shrink-0 overflow-x-hidden min-w-0",
+                          cond do
+                            @embed_card? ->
+                              "overflow-visible md:max-h-none md:flex-none md:w-full"
+
+                            @in_app_group? ->
+                              "max-md:overflow-visible md:overflow-visible md:max-h-none"
+
+                            true ->
+                              "overflow-y-auto max-h-[min(70vh,32rem)] md:max-h-none"
+                          end
+                        ]}
+                      >
+                        <div
+                          data-arqade-hero-block={
+                            cond do
+                              @show_qlink_footer? -> "inline"
+                              @in_app_group? -> "in-app"
+                              true -> nil
+                            end
+                          }
+                          class={[
+                            "bg-base-100 rounded-lg min-w-0",
+                            @full_viewport_embed? &&
+                              "p-4 max-md:px-3 max-md:pt-3 max-md:pb-1 md:!p-0",
+                            !@embed_card? && !@full_viewport_embed? && @show_qlink_footer? &&
+                              "p-4 max-md:px-3 max-md:pt-3 max-md:pb-1 md:!p-0",
+                            !@embed_card? && !@full_viewport_embed? && !@show_qlink_footer? &&
+                              "p-4 md:!p-0"
+                          ]}
+                        >
+                          <%!--
             Hero thumb width must track the *column* (embed card), not the viewport:
             `sm:/md:/lg:` max-widths looked fine full-screen but starved title text when
             the widget lived in a narrow host (e.g. qlink). `clamp()` ties size to % of
             this flex row while capping absolute growth.
           --%>
-                  <%!--
+                          <%!--
             Compact row below md; roomy stacked hero at md+ (2-column split).
             Same on the standalone widget, in-app arqade, tiqit arqade, and
             qlink embed.
           --%>
-                  <% selected_gift_pending? =
-                    selected_gift_pending?(
-                      @gift_scope,
-                      @gift_piece_id,
-                      @selected_piece.id,
-                      @valid_tiqit_piece_ids
-                    ) %>
-                  <.selected_piece_hero
-                    piece={@selected_piece}
-                    group={@group}
-                    gift_pending?={selected_gift_pending?}
-                    reserve_corner?={
-                      @group.show_open_in_tab && (@base_path == "/widgets" || @embed_card?) &&
-                        !(@show_title and (@inline? or @embed_card? or @base_path == "/widgets"))
-                    }
-                    variant={:responsive}
-                  />
-                </div>
-              </div>
+                          <% selected_gift_pending? =
+                            selected_gift_pending?(
+                              @gift_scope,
+                              @gift_piece_id,
+                              @selected_piece.id,
+                              @valid_tiqit_piece_ids
+                            ) %>
+                          <.selected_piece_hero
+                            piece={@selected_piece}
+                            group={@group}
+                            gift_pending?={selected_gift_pending?}
+                            reserve_corner?={
+                              @group.show_open_in_tab &&
+                                (@base_path == "/widgets" || @embed_card?) &&
+                                !(@show_title and
+                                    (@inline? or @embed_card? or @base_path == "/widgets"))
+                            }
+                            variant={:responsive}
+                          />
+                        </div>
+                      </div>
 
-              <%!-- Side gutter matches the hero block above (16px, or 12px in Qlink / full-screen embeds) --%>
-              <div
-                data-arqade-cta-block={
-                  cond do
-                    @show_qlink_footer? -> "inline"
-                    @in_app_group? -> "in-app"
-                    true -> nil
-                  end
-                }
-                class={[
-                  "relative z-[30] shrink-0 min-w-0 overflow-x-hidden pb-0",
-                  !@embed_card? && (@full_viewport_embed? || @show_qlink_footer?) &&
-                    "px-3 md:!px-0",
-                  !@embed_card? && !(@full_viewport_embed? || @show_qlink_footer?) &&
-                    "px-4 md:!px-0"
-                ]}
-              >
-                <div
-                  class={[
-                    "flex flex-col justify-start gap-1.5 align-middle text-center",
-                    @show_qlink_footer? && "mt-2 max-md:mt-1 md:mt-4",
-                    !@show_qlink_footer? && "mt-4"
-                  ]}
-                >
-                  <%!--
+                      <%!-- Side gutter matches the hero block above (16px, or 12px in Qlink / full-screen embeds) --%>
+                      <div
+                        data-arqade-cta-block={
+                          cond do
+                            @show_qlink_footer? -> "inline"
+                            @in_app_group? -> "in-app"
+                            true -> nil
+                          end
+                        }
+                        class={[
+                          "relative z-[30] shrink-0 min-w-0 overflow-x-hidden pb-0",
+                          !@embed_card? && (@full_viewport_embed? || @show_qlink_footer?) &&
+                            "px-3 md:!px-0",
+                          !@embed_card? && !(@full_viewport_embed? || @show_qlink_footer?) &&
+                            "px-4 md:!px-0"
+                        ]}
+                      >
+                        <div class={[
+                          "flex flex-col justify-start gap-1.5 align-middle text-center",
+                          @show_qlink_footer? && "mt-2 max-md:mt-1 md:mt-4",
+                          !@show_qlink_footer? && "mt-4"
+                        ]}>
+                          <%!--
               CTA states (View anywhere, Act only when authed):
                 1. Authed viewer with a valid tiqit: Play + countdown.
                 2. Everyone else (authed w/o tiqit OR anonymous):
@@ -606,217 +621,236 @@
                    for anon. The ellipsis control opens the full tiqit grid
                    for everyone.
             --%>
-                  <div
-                    data-arqade-cta-skeleton="true"
-                    class="mb-3 hidden"
-                    aria-hidden="true"
-                  >
-                    <div class="flex w-full flex-row items-center gap-1.5">
-                      <div class="skeleton h-14 flex-1 rounded-full"></div>
-                      <div class="skeleton h-14 w-14 shrink-0 rounded-full"></div>
-                    </div>
-                  </div>
-                  <div data-arqade-cta-ready="true">
-                    <%= cond do %>
-                      <% @tiqit -> %>
-                        <div class="flex w-full flex-col items-stretch gap-3">
-                          <div class="mb-3 flex w-full flex-row items-center gap-2">
-                            <button
-                              type="button"
-                              phx-click="play-piece"
-                              phx-target={@embed_phx_id && "#" <> @embed_phx_id}
-                              class="btn-sponster-play btn-lg min-h-14 flex-1 rounded-full whitespace-nowrap"
-                            >
-                              <.icon name="hero-play" class="h-6 w-6 mr-1" /> Play
-                            </button>
-                            <.arcade_more_options_popover
-                              piece={@selected_piece}
-                              current_scope={@current_scope}
+                          <div
+                            data-arqade-cta-skeleton="true"
+                            class="mb-3 hidden"
+                            aria-hidden="true"
+                          >
+                            <div class="flex w-full flex-row items-center gap-1.5">
+                              <div class="skeleton h-14 flex-1 rounded-full"></div>
+                              <div class="skeleton h-14 w-14 shrink-0 rounded-full"></div>
+                            </div>
+                          </div>
+                          <div data-arqade-cta-ready="true">
+                            <%= cond do %>
+                              <% @tiqit -> %>
+                                <div class="flex w-full flex-col items-stretch gap-3">
+                                  <div class="mb-3 flex w-full flex-row items-center gap-2">
+                                    <button
+                                      type="button"
+                                      phx-click="play-piece"
+                                      phx-target={@embed_phx_id && "#" <> @embed_phx_id}
+                                      class="btn-sponster-play btn-lg min-h-14 flex-1 rounded-full whitespace-nowrap"
+                                    >
+                                      <.icon name="hero-play" class="h-6 w-6 mr-1" /> Play
+                                    </button>
+                                    <.arcade_more_options_popover
+                                      piece={@selected_piece}
+                                      current_scope={@current_scope}
+                                    />
+                                  </div>
+                                  <QlariusWeb.Components.TiqitExpirationCountdown.badge
+                                    expires_at={@tiqit.expires_at}
+                                    class="badge-outline mx-auto badge-xs px-2 py-3 rounded-lg"
+                                  />
+                                </div>
+                              <% selected_gift_pending? -> %>
+                                <div
+                                  data-arqade-buy-row={
+                                    if(@in_app_group? && !@show_qlink_footer?, do: "true")
+                                  }
+                                  class="mb-3 flex w-full flex-row items-center gap-2"
+                                >
+                                  <button
+                                    type="button"
+                                    phx-click="accept-gift"
+                                    class="btn-widget btn-widget-solid btn-lg min-h-14 flex-1 rounded-full whitespace-nowrap"
+                                  >
+                                    <.icon name="hero-gift" class="h-6 w-6 mr-1" /> Accept Gift
+                                  </button>
+                                </div>
+                              <% true -> %>
+                                <% default_tc = @default_tiqit_class %>
+                                <% is_authed = authed?(@current_scope) %>
+                                <% can_afford =
+                                  is_authed && Decimal.compare(@balance, default_tc.price) != :lt %>
+                                <% btn_enabled = !is_authed || can_afford %>
+                                <div
+                                  data-arqade-buy-row={
+                                    if(@in_app_group? && !@show_qlink_footer?, do: "true")
+                                  }
+                                  class="mb-3 flex w-full flex-row items-center gap-2"
+                                >
+                                  <button
+                                    phx-click="select-tiqit-class"
+                                    phx-value-tiqit-class-id={default_tc.id}
+                                    disabled={is_authed && !can_afford}
+                                    class={"btn-widget btn-widget-solid btn-lg min-h-14 flex-1 rounded-full whitespace-nowrap #{if btn_enabled, do: "", else: "btn-disabled"}"}
+                                  >
+                                    {if Decimal.eq?(default_tc.price, 0), do: "Get", else: "Buy"} •
+                                    <span class="font-bold tabular-amount">
+                                      {format_usd(default_tc.price, zero_free: true)}
+                                    </span>
+                                  </button>
+                                  <.arcade_more_options_popover
+                                    piece={@selected_piece}
+                                    current_scope={@current_scope}
+                                  />
+                                </div>
+                                <div
+                                  :if={is_authed && !can_afford}
+                                  class={[
+                                    "text-sm text-warning text-center",
+                                    @in_app_group? && !@show_qlink_footer? && "hidden"
+                                  ]}
+                                >
+                                  Not enough funds — top up below.
+                                </div>
+                            <% end %>
+                          </div>
+                          <div
+                            :if={@show_qlink_footer?}
+                            id="arqade-cta-wallet"
+                            class={(@tiqit || selected_gift_pending?) && "hidden"}
+                          >
+                            <.wallet_strip_or_connect
+                              id="wallet-balance-arcade-main"
+                              scope={@current_scope}
+                              balance={@current_scope && @current_scope.wallet_balance}
+                              offered_amount={@offered_amount}
+                              ads_count={@current_scope && @current_scope.ads_count}
+                              daily_gift_available?={@daily_gift_available?}
+                              parent_phx_id={@parent_phx_id}
+                              on_click={
+                                if QlariusWeb.Widgets.Arcade.ArcadeLive.auth_sheet_enabled?(
+                                     assigns
+                                   ),
+                                   do: Phoenix.LiveView.JS.push("open_auth_sheet"),
+                                   else: nil
+                              }
                             />
                           </div>
-                          <QlariusWeb.Components.TiqitExpirationCountdown.badge
-                            expires_at={@tiqit.expires_at}
-                            class="badge-outline mx-auto badge-xs px-2 py-3 rounded-lg"
+                        </div>
+                        <div
+                          :if={@show_qlink_footer?}
+                          id="arqade-cta-tiqit-logo"
+                          data-arqade-tiqit-logo-row="inline"
+                          phx-update="ignore"
+                          class="flex flex-row justify-center items-center mt-2 mb-3 max-md:mb-4 max-md:!hidden"
+                        >
+                          <img
+                            src="/images/Tiqit_logo_color_horiz.svg"
+                            alt="Tiqit"
+                            class="h-6 w-auto"
                           />
                         </div>
-                      <% selected_gift_pending? -> %>
-                        <div
-                          data-arqade-buy-row={if(@in_app_group? && !@show_qlink_footer?, do: "true")}
-                          class="mb-3 flex w-full flex-row items-center gap-2"
-                        >
+                      </div>
+                    </.selected_piece_panel>
+                  </div>
+
+                  <%!-- Episodes list - fills remaining height in fixed embed; scrolls inside --%>
+                  <div
+                    data-arqade-episodes-column="true"
+                    class={[
+                      "relative w-full min-h-0 flex flex-col border-t md:!border-t-0 md:border-l border-base-300 md:!w-1/2",
+                      @embed_card? && "z-0 min-h-0 flex-1 overflow-hidden p-5 md:flex-1",
+                      @in_app_group? &&
+                        "z-10 flex min-h-0 min-w-0 flex-col overflow-hidden px-4 pt-2 pb-0 max-md:min-h-0 md:!p-5 md:flex-1",
+                      @base_path == "/widgets" &&
+                        "z-10 min-h-0 flex-1 overflow-hidden p-4 md:min-h-0 md:flex-1 md:!p-5"
+                    ]}
+                  >
+                    <% visible_pieces =
+                      filter_pieces(
+                        @pieces,
+                        @episode_search,
+                        @show_owned_only?,
+                        @valid_tiqit_piece_ids
+                      ) %>
+                    <% search_active? = @episode_search != "" %>
+                    <% filter_active? = search_active? or @show_owned_only? %>
+                    <% has_owned? = MapSet.size(@valid_tiqit_piece_ids) > 0 %>
+                    <%!-- List header: title + search on one row; search grows to fill remaining width. --%>
+                    <div class="flex items-center gap-2 sm:gap-3 mb-2 flex-shrink-0 min-w-0">
+                      <h2 class="text-sm sm:text-lg font-semibold text-base-content leading-tight shrink-0 whitespace-nowrap">
+                        {Catalog.type_label(@group.catalog.piece_type, length(@pieces))}{" "}
+                        <span class="text-xs sm:text-base font-medium text-base-content/55">
+                          <%= if filter_active? do %>
+                            ({length(visible_pieces)}/{length(@pieces)})
+                          <% else %>
+                            ({length(@pieces)})
+                          <% end %>
+                        </span>
+                      </h2>
+                      <%!-- Episode search: daisyUI `input` flex row — icon replaces placeholder on the left. --%>
+                      <form
+                        id={"episode-search-form-#{@group.id}"}
+                        phx-change="search-episodes"
+                        phx-hook="EpisodeSearchField"
+                        class="flex-1 min-w-0"
+                      >
+                        <label class="input input-bordered flex h-8 min-h-8 w-full items-center gap-1.5 px-2 sm:h-9 sm:min-h-9 sm:gap-2 sm:px-2.5">
+                          <.icon
+                            name="hero-magnifying-glass"
+                            class="w-3.5 h-3.5 shrink-0 text-base-content/50 sm:w-4 sm:h-4 pointer-events-none"
+                          />
+                          <input
+                            id="episode-search-input"
+                            data-episode-search-input
+                            type="text"
+                            name="q"
+                            value={@episode_search}
+                            aria-label={"Search #{to_string(@group.catalog.piece_type)}s"}
+                            class="min-w-0 w-full grow border-0 bg-transparent p-0 h-full text-xs shadow-none focus:outline-none focus:ring-0 sm:text-sm"
+                            autocomplete="off"
+                            phx-debounce="200"
+                          />
                           <button
                             type="button"
-                            phx-click="accept-gift"
-                            class="btn-widget btn-widget-solid btn-lg min-h-14 flex-1 rounded-full whitespace-nowrap"
+                            data-episode-search-clear
+                            phx-click="clear-episode-search"
+                            class="btn btn-ghost btn-xs btn-circle hidden h-6 w-6 min-h-0 shrink-0 sm:h-7 sm:w-7"
+                            aria-label="Clear search"
+                            title="Clear search"
                           >
-                            <.icon name="hero-gift" class="h-6 w-6 mr-1" /> Accept Gift
+                            <.icon
+                              name="hero-x-circle"
+                              class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-base-content/70"
+                            />
                           </button>
-                        </div>
-                      <% true -> %>
-                        <% default_tc = @default_tiqit_class %>
-                        <% is_authed = authed?(@current_scope) %>
-                        <% can_afford =
-                          is_authed && Decimal.compare(@balance, default_tc.price) != :lt %>
-                        <% btn_enabled = !is_authed || can_afford %>
-                        <div
-                          data-arqade-buy-row={if(@in_app_group? && !@show_qlink_footer?, do: "true")}
-                          class="mb-3 flex w-full flex-row items-center gap-2"
-                        >
-                          <button
-                            phx-click="select-tiqit-class"
-                            phx-value-tiqit-class-id={default_tc.id}
-                            disabled={is_authed && !can_afford}
-                            class={"btn-widget btn-widget-solid btn-lg min-h-14 flex-1 rounded-full whitespace-nowrap #{if btn_enabled, do: "", else: "btn-disabled"}"}
-                          >
-                            {if Decimal.eq?(default_tc.price, 0), do: "Get", else: "Buy"} •
-                            <span class="font-bold tabular-amount">
-                              {format_usd(default_tc.price, zero_free: true)}
-                            </span>
-                          </button>
-                          <.arcade_more_options_popover
-                            piece={@selected_piece}
-                            current_scope={@current_scope}
-                          />
-                        </div>
-                        <div
-                          :if={is_authed && !can_afford}
-                          class={[
-                            "text-sm text-warning text-center",
-                            @in_app_group? && !@show_qlink_footer? && "hidden"
-                          ]}
-                        >
-                          Not enough funds — top up below.
-                        </div>
-                    <% end %>
-                  </div>
-                  <div
-                    :if={@show_qlink_footer?}
-                    id="arqade-cta-wallet"
-                    class={(@tiqit || selected_gift_pending?) && "hidden"}
-                  >
-                    <.wallet_strip_or_connect
-                      id="wallet-balance-arcade-main"
-                      scope={@current_scope}
-                      balance={@current_scope && @current_scope.wallet_balance}
-                      offered_amount={@offered_amount}
-                      ads_count={@current_scope && @current_scope.ads_count}
-                      daily_gift_available?={@daily_gift_available?}
-                      parent_phx_id={@parent_phx_id}
-                      on_click={
-                        if QlariusWeb.Widgets.Arcade.ArcadeLive.auth_sheet_enabled?(assigns),
-                          do: Phoenix.LiveView.JS.push("open_auth_sheet"),
-                          else: nil
-                      }
-                    />
-                  </div>
-                </div>
-                <div
-                  :if={@show_qlink_footer?}
-                  id="arqade-cta-tiqit-logo"
-                  data-arqade-tiqit-logo-row="inline"
-                  phx-update="ignore"
-                  class="flex flex-row justify-center items-center mt-2 mb-3 max-md:mb-4 max-md:!hidden"
-                >
-                  <img src="/images/Tiqit_logo_color_horiz.svg" alt="Tiqit" class="h-6 w-auto" />
-                </div>
-              </div>
-              </.selected_piece_panel>
-            </div>
-
-            <%!-- Episodes list - fills remaining height in fixed embed; scrolls inside --%>
-            <div
-              data-arqade-episodes-column="true"
-              class={[
-                "relative w-full min-h-0 flex flex-col border-t md:!border-t-0 md:border-l border-base-300 md:!w-1/2",
-                @embed_card? && "z-0 min-h-0 flex-1 overflow-hidden p-5 md:flex-1",
-                @in_app_group? &&
-                  "z-10 flex min-h-0 min-w-0 flex-col overflow-hidden px-4 pt-2 pb-0 max-md:min-h-0 md:!p-5 md:flex-1",
-                @base_path == "/widgets" && "z-10 min-h-0 flex-1 overflow-hidden p-4 md:min-h-0 md:flex-1 md:!p-5"
-              ]}
-            >
-              <% visible_pieces =
-                filter_pieces(@pieces, @episode_search, @show_owned_only?, @valid_tiqit_piece_ids) %>
-              <% search_active? = @episode_search != "" %>
-              <% filter_active? = search_active? or @show_owned_only? %>
-              <% has_owned? = MapSet.size(@valid_tiqit_piece_ids) > 0 %>
-              <%!-- List header: title + search on one row; search grows to fill remaining width. --%>
-              <div class="flex items-center gap-2 sm:gap-3 mb-2 flex-shrink-0 min-w-0">
-                <h2 class="text-sm sm:text-lg font-semibold text-base-content leading-tight shrink-0 whitespace-nowrap">
-                  {Catalog.type_label(@group.catalog.piece_type, length(@pieces))}{" "}
-                  <span class="text-xs sm:text-base font-medium text-base-content/55">
-                    <%= if filter_active? do %>
-                      ({length(visible_pieces)}/{length(@pieces)})
-                    <% else %>
-                      ({length(@pieces)})
-                    <% end %>
-                  </span>
-                </h2>
-                <%!-- Episode search: daisyUI `input` flex row — icon replaces placeholder on the left. --%>
-                <form
-                  id={"episode-search-form-#{@group.id}"}
-                  phx-change="search-episodes"
-                  phx-hook="EpisodeSearchField"
-                  class="flex-1 min-w-0"
-                >
-                  <label class="input input-bordered flex h-8 min-h-8 w-full items-center gap-1.5 px-2 sm:h-9 sm:min-h-9 sm:gap-2 sm:px-2.5">
-                    <.icon
-                      name="hero-magnifying-glass"
-                      class="w-3.5 h-3.5 shrink-0 text-base-content/50 sm:w-4 sm:h-4 pointer-events-none"
-                    />
-                    <input
-                      id="episode-search-input"
-                      data-episode-search-input
-                      type="text"
-                      name="q"
-                      value={@episode_search}
-                      aria-label={"Search #{to_string(@group.catalog.piece_type)}s"}
-                      class="min-w-0 w-full grow border-0 bg-transparent p-0 h-full text-xs shadow-none focus:outline-none focus:ring-0 sm:text-sm"
-                      autocomplete="off"
-                      phx-debounce="200"
-                    />
-                    <button
-                      type="button"
-                      data-episode-search-clear
-                      phx-click="clear-episode-search"
-                      class="btn btn-ghost btn-xs btn-circle hidden h-6 w-6 min-h-0 shrink-0 sm:h-7 sm:w-7"
-                      aria-label="Clear search"
-                      title="Clear search"
+                        </label>
+                      </form>
+                    </div>
+                    <p
+                      :if={@gift_header_label && gift_scope_pending?(@gift_scope)}
+                      class="mb-2 flex shrink-0 items-center gap-1.5 text-xs font-medium text-gifted sm:text-sm"
                     >
-                      <.icon name="hero-x-circle" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-base-content/70" />
-                    </button>
-                  </label>
-                </form>
-              </div>
-              <p
-                :if={@gift_header_label && gift_scope_pending?(@gift_scope)}
-                class="mb-2 flex shrink-0 items-center gap-1.5 text-xs font-medium text-gifted sm:text-sm"
-              >
-                <.icon name="hero-gift" class="h-4 w-4 shrink-0" />
-                {@gift_header_label}
-              </p>
-              <%!-- Owned-only filter — hidden when the user has no valid tiqits in scope. --%>
-              <%= if has_owned? do %>
-                <label class="flex items-center gap-2 mb-3 flex-shrink-0 cursor-pointer text-xs text-base-content/70 select-none">
-                  <input
-                    type="checkbox"
-                    class="checkbox checkbox-sm"
-                    checked={@show_owned_only?}
-                    phx-click="toggle-owned-only"
-                  /> Active
-                </label>
-              <% end %>
-              <div
-                id="arqade-episodes-scroll"
-                phx-hook="ArqadeEpisodesScroll"
-                class={[
-                  "space-y-2 min-h-0",
-                  @in_app_group? && "flex-1 min-h-0 overflow-y-auto",
-                  @embed_card? && "flex-1 min-h-0 overflow-y-auto pb-4 max-md:min-h-0",
-                  @base_path == "/widgets" && !@inline? && "overflow-y-auto pb-4",
-                  @base_path != "" && @base_path != "/widgets" && "pb-2"
-                ]}
-              >
-                <%!--
+                      <.icon name="hero-gift" class="h-4 w-4 shrink-0" />
+                      {@gift_header_label}
+                    </p>
+                    <%!-- Owned-only filter — hidden when the user has no valid tiqits in scope. --%>
+                    <%= if has_owned? do %>
+                      <label class="flex items-center gap-2 mb-3 flex-shrink-0 cursor-pointer text-xs text-base-content/70 select-none">
+                        <input
+                          type="checkbox"
+                          class="checkbox checkbox-sm"
+                          checked={@show_owned_only?}
+                          phx-click="toggle-owned-only"
+                        /> Active
+                      </label>
+                    <% end %>
+                    <div
+                      id="arqade-episodes-scroll"
+                      phx-hook="ArqadeEpisodesScroll"
+                      class={[
+                        "space-y-2 min-h-0",
+                        @in_app_group? && "flex-1 min-h-0 overflow-y-auto",
+                        @embed_card? && "flex-1 min-h-0 overflow-y-auto pb-4 max-md:min-h-0",
+                        @base_path == "/widgets" && !@inline? && "overflow-y-auto pb-4",
+                        @base_path != "" && @base_path != "/widgets" && "pb-2"
+                      ]}
+                    >
+                      <%!--
             Piece selection always goes through the `select-content`
             event (not a URL `patch=`) so this template works
             uniformly in:
@@ -827,124 +861,132 @@
             Initial piece deep-linking via `?content_id=N` is still
             honored at mount (see `maybe_init_selected_piece/4`).
           --%>
-                <%= if filter_active? and visible_pieces == [] do %>
-                  <p class="text-sm text-base-content/60 px-3 py-6 text-center">
-                    <%= cond do %>
-                      <% search_active? and @show_owned_only? -> %>
-                        No purchased {to_string(@group.catalog.piece_type)}s match "{@episode_search}".
-                      <% search_active? -> %>
-                        No {to_string(@group.catalog.piece_type)}s match "{@episode_search}".
-                      <% true -> %>
-                        No purchased {to_string(@group.catalog.piece_type)}s yet.
-                    <% end %>
-                  </p>
-                <% end %>
-                <button
-                  :for={piece <- visible_pieces}
-                  type="button"
-                  data-arqade-piece-id={piece.id}
-                  data-arqade-selected={to_string(piece.id == @selected_piece.id)}
-                  data-arqade-title={piece.title}
-                  data-arqade-image={content_image_url(piece, @group)}
-                  data-arqade-duration={piece.duration}
-                  data-arqade-episode={ContentPiece.episode_label(piece) || ""}
-                  phx-click="select-content"
-                  phx-value-content-id={piece.id}
-                  class={"arqade-episode-row w-full text-left appearance-none rounded-lg p-3 flex gap-3 items-stretch min-w-0 border-2 border-solid cursor-pointer
+                      <%= if filter_active? and visible_pieces == [] do %>
+                        <p class="text-sm text-base-content/60 px-3 py-6 text-center">
+                          <%= cond do %>
+                            <% search_active? and @show_owned_only? -> %>
+                              No purchased {to_string(@group.catalog.piece_type)}s match "{@episode_search}".
+                            <% search_active? -> %>
+                              No {to_string(@group.catalog.piece_type)}s match "{@episode_search}".
+                            <% true -> %>
+                              No purchased {to_string(@group.catalog.piece_type)}s yet.
+                          <% end %>
+                        </p>
+                      <% end %>
+                      <button
+                        :for={piece <- visible_pieces}
+                        type="button"
+                        data-arqade-piece-id={piece.id}
+                        data-arqade-selected={to_string(piece.id == @selected_piece.id)}
+                        data-arqade-title={piece.title}
+                        data-arqade-image={content_image_url(piece, @group)}
+                        data-arqade-duration={piece.duration}
+                        data-arqade-episode={ContentPiece.episode_label(piece) || ""}
+                        phx-click="select-content"
+                        phx-value-content-id={piece.id}
+                        class={"arqade-episode-row w-full text-left appearance-none rounded-lg p-3 flex gap-3 items-stretch min-w-0 border-2 border-solid cursor-pointer
             #{if gift_piece_highlight?(piece.id, @gift_piece_id, @valid_tiqit_piece_ids), do: "ring-2 ring-primary ring-offset-1", else: ""}"}
-                >
-                  <%= if @group.show_piece_thumbnails do %>
-                    <%!-- Thumb width tracks the list row (embed), not viewport sm/md.
+                      >
+                        <%= if @group.show_piece_thumbnails do %>
+                          <%!-- Thumb width tracks the list row (embed), not viewport sm/md.
                           Image shape mirrors the selected-piece image: full image,
                           own aspect ratio, no crop. --%>
-                    <div class="shrink-0 self-start w-[clamp(3.25rem,23%,5rem)] max-w-[36%]">
-                      <img
-                        src={content_image_url(piece, @group)}
-                        alt={piece.title}
-                        loading="lazy"
-                        decoding="async"
-                        class="block w-full h-auto rounded-lg object-contain"
-                      />
-                    </div>
-                  <% end %>
-                  <div class="min-w-0 flex-1 flex flex-col gap-0">
-                    <div class="flex flex-row gap-2 items-start justify-between min-w-0">
-                      <div class="min-w-0 flex-1 flex flex-col gap-0.5">
-                        <p class="text-sm font-semibold leading-tight line-clamp-2 text-base-content [overflow-wrap:anywhere]">
-                          {piece.title}
-                        </p>
-                        <span
-                          :if={gift_piece_highlight?(piece.id, @gift_piece_id, @valid_tiqit_piece_ids)}
-                          class="badge badge-gifted mt-0.5 h-auto w-fit gap-1.5 py-1.5 text-sm"
-                        >
-                          <.icon name="hero-gift" class="h-4 w-4" /> Gifted to you
-                        </span>
-                        <div class="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs text-base-content/60 leading-none">
-                          <%= if label = ContentPiece.episode_label(piece) do %>
-                            <span class="font-semibold text-base-content/70">{label}</span>
-                          <% end %>
-                          <span class="flex items-center gap-1">
-                            <.icon name="hero-clock" class="w-3 h-3 shrink-0" />{piece.duration}
-                          </span>
-                          <%= if label = piece_published_date_label(piece) do %>
-                            <span class="flex items-center gap-1">
-                              <.icon name="hero-calendar" class="w-3 h-3 shrink-0" />{label}
-                            </span>
-                          <% end %>
-                        </div>
-                      </div>
-                      <% piece_has_tiqit? = MapSet.member?(@valid_tiqit_piece_ids, piece.id) %>
-                      <span class={"shrink-0 #{if piece_has_tiqit?, do: "badge-sponster-playable", else: "badge-arqade-episode-cell"}"}>
-                        <%= if piece_has_tiqit? do %>
-                          <%!-- Plain bold stroke check (Hero outline reads thin at this size). --%>
-                          <svg
-                            class="h-4 w-4 shrink-0 text-current"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            xmlns="http://www.w3.org/2000/svg"
-                            aria-hidden="true"
-                          >
-                            <path
-                              d="M6 12.5 L10.5 17 L18 7"
-                              stroke="currentColor"
-                              stroke-width="2.75"
-                              stroke-linecap="round"
-                              stroke-linejoin="round"
+                          <div class="shrink-0 self-start w-[clamp(3.25rem,23%,5rem)] max-w-[36%]">
+                            <img
+                              src={content_image_url(piece, @group)}
+                              alt={piece.title}
+                              loading="lazy"
+                              decoding="async"
+                              class="block w-full h-auto rounded-lg object-contain"
                             />
-                          </svg>
-                        <% else %>
-                          <%= if gift_piece_included?(
+                          </div>
+                        <% end %>
+                        <div class="min-w-0 flex-1 flex flex-col gap-0">
+                          <div class="flex flex-row gap-2 items-start justify-between min-w-0">
+                            <div class="min-w-0 flex-1 flex flex-col gap-0.5">
+                              <p class="text-sm font-semibold leading-tight line-clamp-2 text-base-content [overflow-wrap:anywhere]">
+                                {piece.title}
+                              </p>
+                              <span
+                                :if={
+                                  gift_piece_highlight?(
+                                    piece.id,
+                                    @gift_piece_id,
+                                    @valid_tiqit_piece_ids
+                                  )
+                                }
+                                class="badge badge-gifted mt-0.5 h-auto w-fit gap-1.5 py-1.5 text-sm"
+                              >
+                                <.icon name="hero-gift" class="h-4 w-4" /> Gifted to you
+                              </span>
+                              <div class="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs text-base-content/60 leading-none">
+                                <%= if label = ContentPiece.episode_label(piece) do %>
+                                  <span class="font-semibold text-base-content/70">{label}</span>
+                                <% end %>
+                                <span class="flex items-center gap-1">
+                                  <.icon name="hero-clock" class="w-3 h-3 shrink-0" />{piece.duration}
+                                </span>
+                                <%= if label = piece_published_date_label(piece) do %>
+                                  <span class="flex items-center gap-1">
+                                    <.icon name="hero-calendar" class="w-3 h-3 shrink-0" />{label}
+                                  </span>
+                                <% end %>
+                              </div>
+                            </div>
+                            <% piece_has_tiqit? = MapSet.member?(@valid_tiqit_piece_ids, piece.id) %>
+                            <span class={"shrink-0 #{if piece_has_tiqit?, do: "badge-sponster-playable", else: "badge-arqade-episode-cell"}"}>
+                              <%= if piece_has_tiqit? do %>
+                                <%!-- Plain bold stroke check (Hero outline reads thin at this size). --%>
+                                <svg
+                                  class="h-4 w-4 shrink-0 text-current"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  xmlns="http://www.w3.org/2000/svg"
+                                  aria-hidden="true"
+                                >
+                                  <path
+                                    d="M6 12.5 L10.5 17 L18 7"
+                                    stroke="currentColor"
+                                    stroke-width="2.75"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                  />
+                                </svg>
+                              <% else %>
+                                <%= if gift_piece_included?(
                                  piece.id,
                                  @gift_scope,
                                  @gift_piece_id,
                                  @valid_tiqit_piece_ids
                                ) do %>
-                            <span title="Included in your gift">
-                              <.icon name="hero-gift" class="h-4 w-4 shrink-0 text-gifted" />
+                                  <span title="Included in your gift">
+                                    <.icon name="hero-gift" class="h-4 w-4 shrink-0 text-gifted" />
+                                  </span>
+                                <% else %>
+                                  {ContentPiece.default_tiqit_class(piece).price
+                                  |> format_usd(zero_free: true)}
+                                <% end %>
+                              <% end %>
                             </span>
-                          <% else %>
-                            {ContentPiece.default_tiqit_class(piece).price
-                            |> format_usd(zero_free: true)}
+                          </div>
+                          <%= if @group.show_piece_descriptions && piece.description do %>
+                            <p
+                              data-arqade-row-description
+                              class="text-xs text-base-content/60 line-clamp-2 mt-0 pt-0 leading-snug whitespace-normal [overflow-wrap:anywhere]"
+                            >
+                              {piece_list_description(piece.description)}
+                            </p>
                           <% end %>
-                        <% end %>
-                      </span>
+                        </div>
+                      </button>
                     </div>
-                    <%= if @group.show_piece_descriptions && piece.description do %>
-                      <p
-                        data-arqade-row-description
-                        class="text-xs text-base-content/60 line-clamp-2 mt-0 pt-0 leading-snug whitespace-normal [overflow-wrap:anywhere]"
-                      >{piece_list_description(piece.description)}</p>
-                    <% end %>
                   </div>
-                </button>
+                </div>
               </div>
             </div>
-          </div>
-        </div>
-      </div>
-    <% else %>
-      Unable to render this content group as it has no valid Tiqit classes
-    <% end %>
+          <% else %>
+            Unable to render this content group as it has no valid Tiqit classes
+          <% end %>
         <% end %>
       <% end %>
     </div>

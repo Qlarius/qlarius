@@ -96,6 +96,7 @@ defmodule Qlarius.Qlink.LinkInBio.ParseHelpers do
   end
 
   defp blank_to_nil(nil), do: nil
+
   defp blank_to_nil(value) when is_binary(value) do
     case String.trim(value) do
       "" -> nil

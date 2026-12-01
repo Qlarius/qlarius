@@ -5,12 +5,19 @@ defmodule Qlarius.YouData.MeFiles do
   alias Qlarius.Repo
   alias Qlarius.YouData.Surveys.SurveyQuestion
   alias Qlarius.YouData.QualityConfirmations
+
   def me_file_for_user(user_id) do
     Repo.one(from mf in MeFile, where: mf.user_id == ^user_id)
   end
 
   def update_tag_display_mode(%MeFile{} = me_file, mode) when mode in ~w(tag list) do
     MeFile.update_tag_display_mode(me_file, mode)
+  end
+
+  def update_qai_preferences(%MeFile{} = me_file, attrs) do
+    me_file
+    |> MeFile.qai_preferences_changeset(attrs)
+    |> Repo.update()
   end
 
   def is_initialized?(%MeFile{} = me_file) do

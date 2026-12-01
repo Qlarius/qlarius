@@ -127,8 +127,16 @@ defmodule Qlarius.Qai.Economics do
       |> Enum.sort()
 
     case costs do
-      [] -> %{count: 0, p50: 0.0, p90: 0.0, max: 0.0}
-      _ -> %{count: length(costs), p50: percentile(costs, 0.50), p90: percentile(costs, 0.90), max: List.last(costs)}
+      [] ->
+        %{count: 0, p50: 0.0, p90: 0.0, max: 0.0}
+
+      _ ->
+        %{
+          count: length(costs),
+          p50: percentile(costs, 0.50),
+          p90: percentile(costs, 0.90),
+          max: List.last(costs)
+        }
     end
   end
 

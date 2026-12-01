@@ -1,0 +1,1715 @@
+defmodule Qlarius.Qai.Messaging.Tools do
+  @moduledoc """
+  Tool definitions and in-process handlers for Qai's headless Messages surface:
+  MeCP taxonomy search, in-thread MeFile tag propose/confirm, live Sponster
+  offer summaries, and conversational notification preference updates.
+  """
+
+  import Ecto.Query
+
+  alias Qlarius.MeCP
+  alias Qlarius.MeCP.AccessLog
+  alias Qlarius.MeCP.Suggestions
+  alias Qlarius.Notifications
+  alias Qlarius.Qai.Messaging
+  alias Qlarius.Qai.Messaging.Connection
+  alias Qlarius.Qai.TagIntegrity
+  alias Qlarius.Qai.TagPriorities
+  alias Qlarius.Repo
+  alias Qlarius.Sponster.Campaigns.CampaignFilters
+  alias Qlarius.Sponster.{Offer, Offers}
+  alias Qlarius.YouData.MeFiles
+  alias Qlarius.YouData.QualityConfirmations
+  alias Qlarius.YouData.Surveys.{SurveyAnswer, SurveyQuestion}
+  alias Qlarius.YouData.Traits.Trait
+  alias Qlarius.YouData.TraitSearch
+
+  def definitions do
+    search_tool = MeCP.Tools.anthropic_definitions(["search_traits"])
+
+    search_tool ++
+      [
+        %{
+          name: "get_trait_options",
+          description:
+            "Fetch the survey question and exact valid tag options (plus extended survey answer text when available) for a parent MeFile trait before asking the user or proposing a tag.",
+          input_schema: %{
+            type: "object",
+            properties: %{
+              trait: %{
+                type: "string",
+                description: "Exact parent trait name from search_traits or the MeFile capsule."
+              }
+            },
+            required: ["trait"]
+          }
+        },
+        %{
+          name: "propose_tag",
+          description:
+            "Propose a MeFile tag update for the user to confirm in this Messages thread. Always pass exact valid option names (use get_trait_options if unsure; if any value is unmatched, this tool returns the valid options list so you can immediately retry in the same turn). For multi-select traits, include existing values you want to keep alongside new values. Always call propose_tag BEFORE asking the user to reply Yes.",
+          input_schema: %{
+            type: "object",
+            properties: %{
+              trait: %{
+                type: "string",
+                description: "Exact parent trait name from search_traits or the MeFile capsule."
+              },
+              values: %{
+                type: "array",
+                items: %{type: "string"},
+                description: "Exact child trait option name(s) to set for this trait."
+              },
+              reason: %{
+                type: "string",
+                description: "Short note explaining why this tag was proposed."
+              }
+            },
+            required: ["trait", "values"]
+          }
+        },
+        %{
+          name: "confirm_tag",
+          description:
+            "Resolve the currently pending MeFile tag proposal: set confirm=true to tag now after explicit user confirmation (Yes), action='later' to save a reminder in MeFile Builder for later (Later), or confirm=false to dismiss without tagging (No).",
+          input_schema: %{
+            type: "object",
+            properties: %{
+              confirm: %{
+                type: "boolean",
+                description: "Set true when the user confirmed tagging now; false to skip."
+              },
+              action: %{
+                type: "string",
+                enum: ["now", "later", "skip"],
+                description:
+                  "Optional explicit resolution: 'now' (save tag immediately), 'later' (keep reminder in MeFile Builder), or 'skip' (dismiss without tagging)."
+              }
+            }
+          }
+        },
+        %{
+          name: "get_integrity_warnings",
+          description:
+            "Inspect active MeFile tag integrity warnings (stale or expired tags due for refresh, traits with too many tag values, conflicting tags, or missing companion traits), including exact in-app links for editing.",
+          input_schema: %{
+            type: "object",
+            properties: %{
+              trait: %{
+                type: "string",
+                description:
+                  "Optional exact parent trait name to inspect warnings for a single trait. Omit to inspect all active warnings."
+              }
+            }
+          }
+        },
+        %{
+          name: "confirm_tag_quality",
+          description:
+            "Resolve a MeFile tag integrity warning ONLY after the user explicitly confirms in their latest message: 'confirm_count' marks an over-tagged trait's values as all accurate and equal priority; 'confirm_conflict' marks a flagged conflict as accurate; 'refresh_tags' re-saves a stale or expired trait's current values to mark them fresh.",
+          input_schema: %{
+            type: "object",
+            properties: %{
+              action: %{
+                type: "string",
+                enum: ["confirm_count", "confirm_conflict", "refresh_tags"],
+                description: "The integrity confirmation or refresh action to apply."
+              },
+              trait: %{
+                type: "string",
+                description:
+                  "Exact parent trait name from the MeFile capsule or integrity warnings."
+              },
+              relationship_ids: %{
+                type: "array",
+                items: %{type: "integer"},
+                description:
+                  "Optional relationship IDs for 'confirm_conflict' (defaults to all active conflicts on the trait)."
+              }
+            },
+            required: ["action", "trait"]
+          }
+        },
+        %{
+          name: "get_high_value_tags",
+          description:
+            "Find the highest-value unanswered MeFile traits to suggest next, prioritizing Strong Start Essentials first and then traits actively targeted by live Sponster offers (plus a direct Essentials survey link when applicable).",
+          input_schema: %{
+            type: "object",
+            properties: %{
+              category: %{
+                type: "string",
+                description:
+                  "Optional trait category name to focus on high-value traits within one topic."
+              }
+            }
+          }
+        },
+        %{
+          name: "get_sponster_summary",
+          description:
+            "Fetch the user's current live Sponster ad count, total potential payout, top offer amount, and /ads link.",
+          input_schema: %{
+            type: "object",
+            properties: %{}
+          }
+        },
+        %{
+          name: "update_messaging_preferences",
+          description:
+            "Update the user's Qai Messages alert preferences when they ask to change alert hours, quiet hours, or pause/mute Sponster alerts.",
+          input_schema: %{
+            type: "object",
+            properties: %{
+              enabled: %{type: "boolean", description: "Enable or disable Sponster ad texts."},
+              preferred_hours: %{
+                type: "array",
+                items: %{type: "integer"},
+                description: "List of preferred local hours (0-23), e.g. [9, 18] or [19]."
+              },
+              quiet_hours_start: %{
+                type: "integer",
+                description: "Quiet hours start hour (0-23), e.g. 22."
+              },
+              quiet_hours_end: %{
+                type: "integer",
+                description: "Quiet hours end hour (0-23), e.g. 7."
+              },
+              pause_days: %{
+                type: "integer",
+                description: "Optional number of days to pause proactive alerts (1-30)."
+              }
+            }
+          }
+        }
+      ]
+  end
+
+  def handler(user, me_file, grant, %Connection{} = connection, opts \\ []) do
+    latest_user_message = Keyword.get(opts, :latest_user_message, "")
+    had_pending_proposal? = Keyword.get(opts, :had_pending_proposal?, false)
+
+    fn name, input ->
+      input = input || %{}
+
+      case name do
+        "search_traits" ->
+          if grant do
+            envelope = MeCP.Tools.call(grant, "search_traits", input)
+            {MeCP.Tools.result_text(envelope), MeCP.Tools.error?(envelope)}
+          else
+            {"MeCP grant is not active.", true}
+          end
+
+        "get_trait_options" ->
+          handle_get_trait_options(input)
+
+        "propose_tag" ->
+          handle_propose_tag(me_file, grant, connection, input)
+
+        "confirm_tag" ->
+          handle_confirm_tag(
+            user,
+            me_file,
+            grant,
+            connection,
+            input,
+            latest_user_message,
+            had_pending_proposal?
+          )
+
+        "get_integrity_warnings" ->
+          handle_get_integrity_warnings(me_file, grant, input)
+
+        "confirm_tag_quality" ->
+          handle_confirm_tag_quality(
+            user,
+            me_file,
+            grant,
+            connection,
+            input,
+            latest_user_message
+          )
+
+        "get_high_value_tags" ->
+          handle_get_high_value_tags(me_file, grant, input)
+
+        "get_sponster_summary" ->
+          handle_sponster_summary(me_file)
+
+        "update_messaging_preferences" ->
+          handle_update_preferences(me_file, connection, input)
+
+        other ->
+          {"Unknown tool: #{other}", true}
+      end
+    end
+  end
+
+  def sponster_summary(me_file) do
+    now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+
+    active_offers =
+      from(o in Offer,
+        join: c in assoc(o, :campaign),
+        as: :campaign,
+        where: o.me_file_id == ^me_file.id and o.is_current == true,
+        order_by: [desc: o.offer_amt]
+      )
+      |> CampaignFilters.live_now(now)
+      |> Repo.all()
+
+    ad_count = length(active_offers)
+    total_value = Offers.total_active_offer_amount(me_file) || Decimal.new(0)
+    top_offer = List.first(active_offers)
+
+    %{
+      ad_count: ad_count,
+      total_value: Decimal.to_string(Decimal.round(total_value, 2)),
+      top_offer_amt:
+        if(top_offer && top_offer.offer_amt,
+          do: Decimal.to_string(Decimal.round(top_offer.offer_amt, 2)),
+          else: "0.00"
+        ),
+      ads_url: public_url("/ads")
+    }
+  end
+
+  defp handle_get_trait_options(input) do
+    trait_name = Map.get(input, "trait", "")
+
+    case resolve_parent_trait(trait_name) do
+      {:ok, parent} ->
+        question = survey_question_text(parent.id)
+        options = format_valid_options(parent)
+        builder_url = TagIntegrity.trait_builder_url(parent.id, :absolute)
+        survey_id = TagIntegrity.active_survey_id_for_trait(parent.id)
+
+        lines =
+          [
+            "Trait: #{parent.trait_name}",
+            if(question, do: "Survey question: #{question}"),
+            "Valid tag options: #{options}",
+            "Edit in app: #{builder_url}",
+            if(survey_id,
+              do: "Full survey in app: #{TagIntegrity.survey_builder_url(survey_id, :absolute)}"
+            )
+          ]
+          |> Enum.reject(&is_nil/1)
+
+        {Enum.join(lines, "\n"), false}
+
+      {:error, reason} ->
+        {"Could not resolve trait #{trait_name}: #{inspect(reason)}. Use search_traits to find the exact trait name.",
+         true}
+    end
+  end
+
+  defp handle_get_integrity_warnings(me_file, grant, input) do
+    trait_name = Map.get(input, "trait")
+
+    opts =
+      [grant: grant, url_style: :absolute, limit: 10]
+      |> then(fn base ->
+        case trait_name do
+          name when is_binary(name) and name != "" ->
+            case resolve_parent_trait(name) do
+              {:ok, parent} -> Keyword.put(base, :trait_id, parent.id)
+              _ -> base
+            end
+
+          _ ->
+            base
+        end
+      end)
+
+    warnings = TagIntegrity.warnings_for_me_file(me_file.id, opts)
+
+    case TagIntegrity.format_prompt_section(warnings, url_style: :absolute) do
+      nil ->
+        {"No active MeFile integrity warnings found. All tagged traits look clean.", false}
+
+      rendered ->
+        {rendered, false}
+    end
+  end
+
+  defp handle_get_high_value_tags(me_file, grant, input) do
+    category_id =
+      case Map.get(input, "category") do
+        name when is_binary(name) and name != "" ->
+          trimmed = String.trim(name)
+
+          Repo.one(
+            from c in Qlarius.YouData.Traits.TraitCategory,
+              where: fragment("lower(?) = lower(?)", c.name, ^trimmed),
+              select: c.id,
+              limit: 1
+          )
+
+        _ ->
+          nil
+      end
+
+    data =
+      TagPriorities.unanswered_priority_traits(me_file.id,
+        grant: grant,
+        category_id: category_id,
+        only_high_value: true,
+        limit: 8,
+        url_style: :absolute
+      )
+
+    case TagPriorities.format_prompt_section(data) do
+      nil ->
+        {"All Strong Start Essentials and high-demand offer tags are already filled in.", false}
+
+      rendered ->
+        {rendered, false}
+    end
+  end
+
+  defp handle_confirm_tag_quality(user, me_file, grant, connection, input, latest_user_message) do
+    action = Map.get(input, "action")
+    trait_name = Map.get(input, "trait", "")
+
+    if not quality_confirmation?(latest_user_message) do
+      {"The user's latest message did not explicitly confirm this integrity action. Ask them to confirm first (e.g. 'Confirm all' or 'Yes, refresh it').",
+       true}
+    else
+      case resolve_parent_trait(trait_name) do
+        {:error, reason} ->
+          {"Could not resolve trait #{trait_name}: #{inspect(reason)}.", true}
+
+        {:ok, parent} ->
+          apply_tag_quality_action(action, user, me_file, grant, connection, parent, input)
+      end
+    end
+  end
+
+  defp apply_tag_quality_action(
+         "confirm_count",
+         _user,
+         me_file,
+         grant,
+         connection,
+         parent,
+         _input
+       ) do
+    case QualityConfirmations.confirm(me_file.id, "count", parent.id) do
+      :ok ->
+        record_quality_access_event(grant, "confirm_count", parent.id)
+        maybe_clear_matching_pending_proposal(connection, parent.id)
+
+        {"Confirmed all current tag values for #{parent.trait_name} as accurate and equal priority.",
+         false}
+
+      :error ->
+        {"Could not confirm tag count for #{parent.trait_name}.", true}
+    end
+  end
+
+  defp apply_tag_quality_action(
+         "confirm_conflict",
+         _user,
+         me_file,
+         grant,
+         connection,
+         parent,
+         input
+       ) do
+    rel_ids =
+      case Map.get(input, "relationship_ids") do
+        ids when is_list(ids) and ids != [] ->
+          Enum.filter(ids, &is_integer/1)
+
+        _ ->
+          me_file.id
+          |> TagIntegrity.warnings_for_me_file(trait_id: parent.id, grant: grant, limit: :all)
+          |> Enum.filter(&(&1.check == :conflict))
+          |> Enum.flat_map(& &1.relationship_ids)
+          |> Enum.uniq()
+      end
+
+    if rel_ids == [] do
+      {"No active conflict warning found for #{parent.trait_name}.", true}
+    else
+      results = Enum.map(rel_ids, &QualityConfirmations.confirm(me_file.id, "conflict", &1))
+
+      if :ok in results do
+        record_quality_access_event(grant, "confirm_conflict", parent.id)
+        maybe_clear_matching_pending_proposal(connection, parent.id)
+
+        {"Confirmed the flagged combination for #{parent.trait_name} as accurate in the user's MeFile.",
+         false}
+      else
+        {"Could not confirm conflict for #{parent.trait_name}.", true}
+      end
+    end
+  end
+
+  defp apply_tag_quality_action("refresh_tags", user, me_file, grant, connection, parent, _input) do
+    current_children =
+      from(mt in Qlarius.YouData.MeFiles.MeFileTag,
+        join: t in Trait,
+        on: t.id == mt.trait_id,
+        where: mt.me_file_id == ^me_file.id and t.parent_trait_id == ^parent.id,
+        order_by: [asc: t.display_order, asc: t.trait_name],
+        select: {t.id, t.trait_name}
+      )
+      |> Repo.all()
+
+    if current_children == [] do
+      {"No existing tags found to refresh for #{parent.trait_name}.", true}
+    else
+      child_ids = Enum.map(current_children, &elem(&1, 0))
+      id_to_name = Map.new(current_children)
+
+      MeFiles.create_replace_mefile_tags(
+        me_file.id,
+        parent.id,
+        child_ids,
+        user.id,
+        id_to_name
+      )
+
+      MeFiles.set_tags_source_context(me_file.id, parent.id, "qai_messages_confirmed")
+      record_quality_access_event(grant, "refresh_tags", parent.id)
+      maybe_clear_matching_pending_proposal(connection, parent.id)
+
+      names = Enum.map_join(current_children, ", ", &elem(&1, 1))
+
+      {"Refreshed and confirmed #{parent.trait_name}: #{names} as current in the user's MeFile.",
+       false}
+    end
+  end
+
+  defp apply_tag_quality_action(other, _user, _me_file, _grant, _connection, _parent, _input) do
+    {"Unsupported quality action #{inspect(other)}. Use confirm_count, confirm_conflict, or refresh_tags.",
+     true}
+  end
+
+  defp record_quality_access_event(nil, _action, _parent_id), do: :ok
+
+  defp record_quality_access_event(grant, action, parent_id) do
+    _ =
+      AccessLog.record!(
+        grant,
+        "suggestion",
+        "qai_messages:#{action}:#{parent_id}",
+        %{
+          "action" => action,
+          "channel" => "messages",
+          "parent_trait_id" => parent_id
+        }
+      )
+
+    :ok
+  end
+
+  defp maybe_clear_matching_pending_proposal(connection, parent_id) do
+    fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
+
+    case fresh_conn.pending_tag_proposal do
+      %{"trait_id" => ^parent_id} ->
+        _ = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: nil})
+        :ok
+
+      _ ->
+        :ok
+    end
+  end
+
+  defp handle_propose_tag(_me_file, nil, _connection, _input) do
+    {"Qai does not have an active MeCP grant to propose MeFile tags.", true}
+  end
+
+  defp handle_propose_tag(me_file, grant, connection, input) do
+    trait_name = Map.get(input, "trait", "")
+    proposed_values = List.wrap(Map.get(input, "values", []))
+    reason = Map.get(input, "reason")
+
+    case resolve_parent_trait(trait_name) do
+      {:error, err_reason} ->
+        {"Could not resolve trait #{trait_name}: #{inspect(err_reason)}. Use search_traits to find the exact trait name.",
+         true}
+
+      {:ok, parent} ->
+        answer_texts = survey_answer_texts_by_trait_id(parent.child_traits)
+
+        {matched, unmatched} =
+          match_values_with_answers(parent.child_traits, proposed_values, answer_texts)
+
+        options_list = format_valid_options(parent, answer_texts)
+        unchanged? = same_as_existing_tags?(me_file.id, parent.id, matched)
+        stale_refresh? = unchanged? and TagIntegrity.stale_or_expired?(me_file.id, parent.id)
+
+        cond do
+          unmatched != [] ->
+            {"Could not match tag value(s) [#{Enum.join(unmatched, ", ")}] for #{parent.trait_name}. Valid tag options are: #{options_list}. Pick the closest valid tag option(s) and call propose_tag again.",
+             true}
+
+          matched == [] ->
+            {"No valid tag options were supplied for #{parent.trait_name}. Valid tag options are: #{options_list}.",
+             true}
+
+          unchanged? and not stale_refresh? ->
+            names = Enum.map_join(matched, ", ", & &1.trait_name)
+
+            {"MeFile already has those exact tags (#{names}) for #{parent.trait_name}. Valid tag options are: #{options_list}. Choose a different or additional valid tag option to propose an actual update.",
+             true}
+
+          stale_refresh? ->
+            proposal = %{
+              "kind" => "refresh_stale",
+              "trait_id" => parent.id,
+              "trait_name" => parent.trait_name,
+              "child_traits" => Enum.map(matched, &%{"id" => &1.id, "name" => &1.trait_name}),
+              "proposed_at" =>
+                DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+            }
+
+            fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
+            {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: proposal})
+
+            names = Enum.map_join(matched, ", ", & &1.trait_name)
+
+            {"Queued stale-tag refresh for #{parent.trait_name}: #{names}. Ask the user to reply Yes to refresh and confirm these values are still current, or tell you what changed.",
+             false}
+
+          true ->
+            proposed_names = Enum.map(matched, & &1.trait_name)
+
+            suggestion_id =
+              upsert_pending_tag_suggestion(me_file.id, grant, parent.id, proposed_names, reason)
+
+            proposal = %{
+              "kind" => "tag_update",
+              "trait_id" => parent.id,
+              "trait_name" => parent.trait_name,
+              "child_traits" => Enum.map(matched, &%{"id" => &1.id, "name" => &1.trait_name}),
+              "suggestion_id" => suggestion_id,
+              "proposed_at" =>
+                DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+            }
+
+            fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
+            {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: proposal})
+
+            names = Enum.map_join(matched, ", ", & &1.trait_name)
+
+            {"Queued tag proposal for #{parent.trait_name}: #{names}. Ask the user to reply Yes to tag now, Later to save a reminder in MeFile Builder, or No to skip.",
+             false}
+        end
+    end
+  end
+
+  defp upsert_pending_tag_suggestion(me_file_id, grant, parent_id, proposed_names, reason) do
+    case Suggestions.create_suggestion(grant, parent_id, %{
+           proposed_values: proposed_names,
+           reason: reason
+         }) do
+      {:ok, %{id: id}} ->
+        id
+
+      {:ok, :already_suggested} ->
+        case Repo.one(
+               from(s in Qlarius.MeCP.Suggestions.TagSuggestion,
+                 where:
+                   s.me_file_id == ^me_file_id and s.trait_id == ^parent_id and
+                     s.status == "pending",
+                 order_by: [desc: s.id],
+                 limit: 1
+               )
+             ) do
+          nil ->
+            nil
+
+          existing ->
+            attrs =
+              %{proposed_values: proposed_names}
+              |> then(fn m ->
+                if is_binary(reason) and reason != "", do: Map.put(m, :reason, reason), else: m
+              end)
+
+            {:ok, updated} =
+              existing
+              |> Ecto.Changeset.change(attrs)
+              |> Repo.update()
+
+            updated.id
+        end
+
+      _ ->
+        nil
+    end
+  end
+
+  defp format_valid_options(parent, answer_texts \\ nil) do
+    children =
+      parent.child_traits
+      |> Enum.filter(&(&1.is_active != false and &1.is_skipped_tag != true))
+      |> Enum.sort_by(&{&1.display_order || 999_999, &1.id})
+      |> Enum.take(40)
+
+    answer_texts = answer_texts || survey_answer_texts_by_trait_id(children)
+
+    Enum.map_join(children, "; ", fn child ->
+      case Map.get(answer_texts, child.id) do
+        ext when is_binary(ext) ->
+          if normalize_label(ext) != normalize_label(child.trait_name) do
+            "#{child.trait_name} (#{ext})"
+          else
+            child.trait_name
+          end
+
+        _ ->
+          child.trait_name
+      end
+    end)
+  end
+
+  defp match_values_with_answers(child_traits, proposed_values, answer_texts) do
+    {matched, unmatched} = TraitSearch.match_values(child_traits, proposed_values)
+
+    if unmatched == [] or map_size(answer_texts) == 0 do
+      {matched, unmatched}
+    else
+      by_answer_text =
+        Enum.reduce(child_traits, %{}, fn child, acc ->
+          case Map.get(answer_texts, child.id) do
+            ext when is_binary(ext) -> Map.put_new(acc, normalize_label(ext), child)
+            _ -> acc
+          end
+        end)
+
+      {extra_matched, still_unmatched} =
+        Enum.reduce(unmatched, {[], []}, fn val, {ok, bad} ->
+          case Map.get(by_answer_text, normalize_label(val)) do
+            %Trait{} = child -> {[child | ok], bad}
+            nil -> {ok, [val | bad]}
+          end
+        end)
+
+      all_matched = Enum.uniq_by(matched ++ Enum.reverse(extra_matched), & &1.id)
+      {all_matched, Enum.reverse(still_unmatched)}
+    end
+  end
+
+  defp survey_question_text(parent_trait_id) do
+    from(sq in SurveyQuestion,
+      where: sq.trait_id == ^parent_trait_id and not is_nil(sq.text),
+      order_by: [asc: sq.id],
+      limit: 1,
+      select: sq.text
+    )
+    |> Repo.one()
+    |> clean_survey_text()
+  end
+
+  defp survey_answer_texts_by_trait_id([]), do: %{}
+
+  defp survey_answer_texts_by_trait_id(children) do
+    ids = Enum.map(children, & &1.id)
+
+    from(sa in SurveyAnswer,
+      where: sa.trait_id in ^ids and not is_nil(sa.text),
+      order_by: [asc: sa.id],
+      select: {sa.trait_id, sa.text}
+    )
+    |> Repo.all()
+    |> Enum.reduce(%{}, fn {trait_id, raw_text}, acc ->
+      case clean_survey_text(raw_text) do
+        nil -> acc
+        cleaned -> Map.put_new(acc, trait_id, cleaned)
+      end
+    end)
+  end
+
+  defp clean_survey_text(nil), do: nil
+
+  defp clean_survey_text(text) when is_binary(text) do
+    cleaned =
+      text
+      |> String.replace(~r/<[^>]+>/, " ")
+      |> String.replace(~r/\s+/, " ")
+      |> String.trim()
+
+    if cleaned == "", do: nil, else: cleaned
+  end
+
+  defp normalize_label(text) when is_binary(text) do
+    text
+    |> String.trim()
+    |> String.downcase()
+    |> String.replace(~r/\s+/, " ")
+  end
+
+  defp normalize_label(_), do: ""
+
+  defp same_as_existing_tags?(me_file_id, parent_id, matched) do
+    existing_ids =
+      from(mt in Qlarius.YouData.MeFiles.MeFileTag,
+        join: t in Trait,
+        on: t.id == mt.trait_id,
+        where: mt.me_file_id == ^me_file_id and t.parent_trait_id == ^parent_id,
+        select: mt.trait_id
+      )
+      |> Repo.all()
+      |> MapSet.new()
+
+    proposed_ids = MapSet.new(matched, & &1.id)
+    MapSet.equal?(existing_ids, proposed_ids)
+  end
+
+  @affirmative_phrases MapSet.new([
+                         "y",
+                         "yes",
+                         "yep",
+                         "yeah",
+                         "yup",
+                         "ya",
+                         "sure",
+                         "ok",
+                         "okay",
+                         "k",
+                         "confirm",
+                         "confirmed",
+                         "save",
+                         "save it",
+                         "add it",
+                         "do it",
+                         "go ahead",
+                         "sounds good",
+                         "please",
+                         "yes please",
+                         "yep please",
+                         "yeah please",
+                         "sure thing",
+                         "absolutely",
+                         "definitely"
+                       ])
+
+  @later_phrases MapSet.new([
+                   "later",
+                   "later please",
+                   "remind",
+                   "remind me",
+                   "remind me later",
+                   "save for later",
+                   "not now",
+                   "not right now",
+                   "maybe later",
+                   "note",
+                   "make a note",
+                   "queue",
+                   "queue it",
+                   "builder"
+                 ])
+
+  @negative_phrases MapSet.new([
+                      "n",
+                      "no",
+                      "nope",
+                      "nah",
+                      "cancel",
+                      "skip",
+                      "pass",
+                      "nevermind",
+                      "never mind",
+                      "no thanks",
+                      "no thank you",
+                      "dont",
+                      "don t",
+                      "do not"
+                    ])
+
+  @affirmative_leads MapSet.new(~w(y yes yep yeah yup ya sure ok okay k confirm confirmed))
+
+  @affirmative_modifiers MapSet.new(
+                           ~w(please add tag save confirm do go ahead it that this now me for sure thing thanks thank you refresh keep all them accurate)
+                         )
+
+  @quality_confirm_phrases MapSet.new([
+                             "confirm",
+                             "confirm all",
+                             "confirm all of them",
+                             "confirm them",
+                             "confirm them all",
+                             "confirm both",
+                             "confirm as is",
+                             "keep all",
+                             "keep all of them",
+                             "keep them",
+                             "keep them all",
+                             "keep both",
+                             "all accurate",
+                             "all are accurate",
+                             "they are all accurate",
+                             "theyre all accurate",
+                             "they re all accurate",
+                             "all of them are accurate",
+                             "all equal",
+                             "all equal priority",
+                             "still accurate",
+                             "refresh",
+                             "refresh it",
+                             "refresh them",
+                             "yes refresh",
+                             "yes refresh it",
+                             "yes keep all",
+                             "yes confirm all",
+                             "yes confirm both"
+                           ])
+
+  def affirmative_confirmation?(text) when is_binary(text) do
+    if String.contains?(text, "?") do
+      false
+    else
+      normalized = normalize_confirmation_phrase(text)
+      words = String.split(normalized, " ", trim: true)
+
+      cond do
+        MapSet.member?(@affirmative_phrases, normalized) ->
+          true
+
+        length(words) in 2..6 ->
+          [first | rest] = words
+
+          MapSet.member?(@affirmative_leads, first) and
+            Enum.all?(rest, &MapSet.member?(@affirmative_modifiers, &1))
+
+        true ->
+          false
+      end
+    end
+  end
+
+  def affirmative_confirmation?(_), do: false
+
+  def quality_confirmation?(text) when is_binary(text) do
+    if String.contains?(text, "?") do
+      false
+    else
+      normalized = normalize_confirmation_phrase(text)
+
+      affirmative_confirmation?(text) or
+        MapSet.member?(@quality_confirm_phrases, normalized)
+    end
+  end
+
+  def quality_confirmation?(_), do: false
+
+  def pending_proposal_kind(%{"kind" => kind})
+      when kind in ["tag_update", "refresh_stale", "confirm_count", "confirm_conflict"],
+      do: kind
+
+  def pending_proposal_kind(%{"trait_id" => _}), do: "tag_update"
+  def pending_proposal_kind(_), do: nil
+
+  def confirms_pending_proposal?(proposal, text) do
+    case pending_proposal_kind(proposal) do
+      kind when kind in ["confirm_count", "confirm_conflict", "refresh_stale"] ->
+        quality_confirmation?(text)
+
+      "tag_update" ->
+        affirmative_confirmation?(text)
+
+      _ ->
+        false
+    end
+  end
+
+  def format_fast_confirmation_reply(%{kind: kind} = result, _me_file_id)
+      when kind in [:confirm_count, :confirm_conflict, :refresh_stale] do
+    confirmation_reply(result)
+  end
+
+  def format_fast_confirmation_reply(
+        %{parent_id: parent_id, integrity_warning: warning} = result,
+        me_file_id
+      ) do
+    followup =
+      if is_nil(warning),
+        do: follow_up_context(me_file_id, parent_trait_id_or(parent_id), 2),
+        else: nil
+
+    confirmation_reply(Map.put(result, :followup, followup))
+  end
+
+  defp parent_trait_id_or(id) when is_integer(id), do: id
+  defp parent_trait_id_or(_), do: nil
+
+  def later_confirmation?(text) when is_binary(text) do
+    MapSet.member?(@later_phrases, normalize_confirmation_phrase(text))
+  end
+
+  def later_confirmation?(_), do: false
+
+  def negative_confirmation?(text) when is_binary(text) do
+    MapSet.member?(@negative_phrases, normalize_confirmation_phrase(text))
+  end
+
+  def negative_confirmation?(_), do: false
+
+  def confirmation_reply(%{kind: :confirm_count, trait_name: trait_name, count: count}) do
+    "Confirmed — I marked all #{count} #{trait_name} tags as accurate and equal priority in your MeFile."
+  end
+
+  def confirmation_reply(%{kind: :confirm_conflict, trait_name: trait_name}) do
+    "Confirmed — I marked your #{trait_name} combination as verified in your MeFile."
+  end
+
+  def confirmation_reply(%{
+        kind: :refresh_stale,
+        trait_name: trait_name,
+        names: names,
+        integrity_warning: warning
+      }) do
+    base = "Refreshed #{trait_name}: #{names} as current in your MeFile."
+    append_integrity_followup(base, warning, nil)
+  end
+
+  def confirmation_reply(%{
+        trait_name: trait_name,
+        names: names,
+        integrity_warning: warning,
+        followup: followup
+      }) do
+    base = "Tagged #{trait_name}: #{names} in your MeFile."
+    append_integrity_followup(base, warning, followup)
+  end
+
+  def confirmation_reply(%{
+        trait_name: trait_name,
+        names: names,
+        integrity_warning: warning,
+        related: related
+      }) do
+    base = "Tagged #{trait_name}: #{names} in your MeFile."
+
+    followup =
+      case related do
+        [] -> {:switch_context_open, nil}
+        list when is_list(list) -> {:same_context, nil, list}
+        _ -> nil
+      end
+
+    append_integrity_followup(base, warning, followup)
+  end
+
+  def confirmation_reply(trait_name, names, []) do
+    "Tagged #{trait_name}: #{names} in your MeFile. Looks like you're all set in this area — up for switching gears to another part of your MeFile, or good for now?"
+  end
+
+  def confirmation_reply(trait_name, names, related) do
+    related_list = Enum.join(related, " or ")
+
+    "Tagged #{trait_name}: #{names} in your MeFile. Want to tag #{related_list} next while we're on this topic?"
+  end
+
+  defp append_integrity_followup(base, %{check: :count, confirmable?: true} = w, _followup) do
+    limit_text =
+      if is_integer(w.count_limit),
+        do: "ideal is #{w.count_limit} or fewer",
+        else: "fewer is usually stronger"
+
+    "#{base} Heads up — that's #{w.value_count} tags (#{limit_text}), so some advertisers may skip it over data-integrity concerns. Reply with your top picks to trim it down, reply 'Confirm all' if all #{w.value_count} are accurate and equal priority, or trim easily in the app: #{w.builder_url}"
+  end
+
+  defp append_integrity_followup(base, %{check: :conflict, confirmable?: true} = w, _followup) do
+    "#{base} Heads up — #{w.text} Let me know if one changed, reply 'Confirm' if both are accurate, or adjust in the app: #{w.builder_url}"
+  end
+
+  defp append_integrity_followup(base, nil, {:same_context, category_name, traits})
+       when is_list(traits) and traits != [] do
+    trait_list = Enum.join(traits, " or ")
+
+    if is_binary(category_name) and category_name != "" do
+      "#{base} While we're on #{category_name}, want to tag #{trait_list} next?"
+    else
+      "#{base} Want to tag #{trait_list} next while we're on this topic?"
+    end
+  end
+
+  defp append_integrity_followup(
+         base,
+         nil,
+         {:switch_context_essentials, category_name, traits, _url}
+       )
+       when is_list(traits) and traits != [] do
+    trait_list = Enum.join(traits, " or ")
+
+    area =
+      if is_binary(category_name) and category_name != "",
+        do: "on #{category_name}",
+        else: "in this area"
+
+    "#{base} Looks like you're all set #{area} — up for knocking out a high-value Essentials tag like #{trait_list} next, or good for now?"
+  end
+
+  defp append_integrity_followup(base, nil, {:switch_context_suggestions, category_name, traits})
+       when is_list(traits) and traits != [] do
+    trait_list = Enum.join(traits, " or ")
+
+    area =
+      if is_binary(category_name) and category_name != "",
+        do: "on #{category_name}",
+        else: "in this area"
+
+    "#{base} Looks like you're all set #{area} — up for switching gears to #{trait_list} next, or good for now?"
+  end
+
+  defp append_integrity_followup(base, nil, {:switch_context_integrity, category_name, warning}) do
+    area =
+      if is_binary(category_name) and category_name != "",
+        do: "on #{category_name}",
+        else: "in this area"
+
+    "#{base} Looks like you're all set #{area} — up for switching gears to review your #{warning.trait_name} tags next, or good for now?"
+  end
+
+  defp append_integrity_followup(base, nil, {:switch_context_high_value, category_name, traits})
+       when is_list(traits) and traits != [] do
+    trait_list = Enum.join(traits, " or ")
+
+    area =
+      if is_binary(category_name) and category_name != "",
+        do: "on #{category_name}",
+        else: "in this area"
+
+    "#{base} Looks like you're all set #{area} — up for switching gears to a high-value tag like #{trait_list} next, or good for now?"
+  end
+
+  defp append_integrity_followup(base, nil, {:switch_context_open, category_name}) do
+    area =
+      if is_binary(category_name) and category_name != "",
+        do: "on #{category_name}",
+        else: "in this area"
+
+    "#{base} Looks like you're all set #{area} — up for switching gears to another part of your MeFile (like shopping needs or recent life events), or good for now?"
+  end
+
+  defp append_integrity_followup(base, nil, nil) do
+    "#{base} Want to review any other tags while you're here?"
+  end
+
+  def later_reply(trait_name, names) when is_binary(names) and names != "" do
+    "Got it — I saved a reminder in MeFile Builder → Suggested by Qai to tag #{trait_name}: #{names} whenever you're ready."
+  end
+
+  def later_reply(trait_name, _names) do
+    "Got it — you can review #{trait_name} anytime in the app: #{TagIntegrity.trait_builder_url(trait_name, :absolute)}"
+  end
+
+  def skip_reply do
+    "No problem — I skipped that tag."
+  end
+
+  defp normalize_confirmation_phrase(text) do
+    text
+    |> String.trim()
+    |> String.downcase()
+    |> String.replace(~r/[^\w\s]/u, " ")
+    |> String.replace(~r/\s+/, " ")
+    |> String.trim()
+  end
+
+  @doc """
+  Commits the connection's currently pending tag or quality proposal to the
+  MeFile, records the MeCP access event, and either clears `pending_tag_proposal`
+  or queues a post-update integrity confirmation if the saved trait now triggers
+  a confirmable count or conflict warning.
+  Used by both the zero-LLM fast paths and the `confirm_tag` tool.
+  """
+  def commit_pending_tag_proposal(user, me_file, grant, connection) do
+    fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
+
+    case fresh_conn.pending_tag_proposal do
+      %{
+        "kind" => "confirm_count",
+        "trait_id" => parent_id,
+        "trait_name" => trait_name
+      } = proposal ->
+        case QualityConfirmations.confirm(me_file.id, "count", parent_id) do
+          :ok ->
+            record_quality_access_event(grant, "confirm_count", parent_id)
+            {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: nil})
+
+            {:ok,
+             %{
+               kind: :confirm_count,
+               parent_id: parent_id,
+               trait_name: trait_name,
+               count: proposal["count"] || 0
+             }}
+
+          :error ->
+            {:error, :quality_confirm_failed}
+        end
+
+      %{
+        "kind" => "confirm_conflict",
+        "trait_id" => parent_id,
+        "trait_name" => trait_name,
+        "relationship_ids" => rel_ids
+      }
+      when is_list(rel_ids) and rel_ids != [] ->
+        results = Enum.map(rel_ids, &QualityConfirmations.confirm(me_file.id, "conflict", &1))
+
+        if :ok in results do
+          record_quality_access_event(grant, "confirm_conflict", parent_id)
+          {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: nil})
+
+          {:ok,
+           %{
+             kind: :confirm_conflict,
+             parent_id: parent_id,
+             trait_name: trait_name
+           }}
+        else
+          {:error, :quality_confirm_failed}
+        end
+
+      %{
+        "trait_id" => parent_id,
+        "trait_name" => trait_name,
+        "child_traits" => children
+      } = proposal
+      when is_list(children) and children != [] ->
+        kind =
+          if proposal["kind"] == "refresh_stale", do: :refresh_stale, else: :tag_update
+
+        child_ids = Enum.map(children, & &1["id"])
+        id_to_name = Map.new(children, fn c -> {c["id"], c["name"]} end)
+
+        MeFiles.create_replace_mefile_tags(
+          me_file.id,
+          parent_id,
+          child_ids,
+          user.id,
+          id_to_name
+        )
+
+        MeFiles.set_tags_source_context(me_file.id, parent_id, "qai_messages_confirmed")
+
+        if grant do
+          _ =
+            AccessLog.record!(
+              grant,
+              "suggestion",
+              "qai_messages:confirm_tag:#{parent_id}",
+              %{
+                "action" => if(kind == :refresh_stale, do: "refresh_tags", else: "confirm_tag"),
+                "channel" => "messages",
+                "parent_trait_id" => parent_id,
+                "confirmed_count" => length(child_ids)
+              }
+            )
+        end
+
+        warning =
+          TagIntegrity.post_update_warning(me_file.id, parent_id,
+            grant: grant,
+            url_style: :absolute
+          )
+
+        next_pending = build_post_update_pending(warning)
+        {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: next_pending})
+
+        names = Enum.map_join(children, ", ", & &1["name"])
+
+        {:ok,
+         %{
+           kind: kind,
+           parent_id: parent_id,
+           trait_name: trait_name,
+           names: names,
+           integrity_warning: warning
+         }}
+
+      _ ->
+        {:error, :no_pending_proposal}
+    end
+  end
+
+  defp build_post_update_pending(%{check: :count, confirmable?: true} = w) do
+    %{
+      "kind" => "confirm_count",
+      "trait_id" => w.trait_id,
+      "trait_name" => w.trait_name,
+      "count" => w.value_count,
+      "limit" => w.count_limit,
+      "severity" => to_string(w.status),
+      "builder_url" => w.builder_url,
+      "proposed_at" => DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+    }
+  end
+
+  defp build_post_update_pending(%{check: :conflict, confirmable?: true} = w) do
+    %{
+      "kind" => "confirm_conflict",
+      "trait_id" => w.trait_id,
+      "trait_name" => w.trait_name,
+      "relationship_ids" => w.relationship_ids,
+      "summary" => w.text,
+      "builder_url" => w.builder_url,
+      "proposed_at" => DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+    }
+  end
+
+  defp build_post_update_pending(_), do: nil
+
+  @doc """
+  Returns trait names currently pending in the user's "Suggested by Qai" queue
+  (`mecp_tag_suggestions` with `status == "pending"`), newest first.
+  """
+  def pending_suggested_trait_names(me_file_id, opts \\ []) do
+    limit = Keyword.get(opts, :limit, 5)
+    exclude_id = Keyword.get(opts, :exclude_trait_id)
+    category_id = Keyword.get(opts, :category_id)
+    exclude_category_id = Keyword.get(opts, :exclude_category_id)
+
+    base =
+      from(s in Qlarius.MeCP.Suggestions.TagSuggestion,
+        join: t in Trait,
+        on: t.id == s.trait_id,
+        where:
+          s.me_file_id == ^me_file_id and
+            s.status == "pending" and
+            t.input_type != "single_select_zip",
+        order_by: [desc: s.inserted_at, desc: s.id],
+        select: {t.id, t.trait_name}
+      )
+
+    query =
+      base
+      |> then(fn q ->
+        if is_integer(exclude_id), do: from([s, t] in q, where: t.id != ^exclude_id), else: q
+      end)
+      |> then(fn q ->
+        if is_integer(category_id),
+          do: from([s, t] in q, where: t.trait_category_id == ^category_id),
+          else: q
+      end)
+      |> then(fn q ->
+        if is_integer(exclude_category_id),
+          do:
+            from([s, t] in q,
+              where: is_nil(t.trait_category_id) or t.trait_category_id != ^exclude_category_id
+            ),
+          else: q
+      end)
+
+    query
+    |> Repo.all()
+    |> Enum.uniq_by(&elem(&1, 0))
+    |> Enum.take(limit)
+    |> Enum.map(&elem(&1, 1))
+  end
+
+  @doc """
+  Finds up to `limit` unanswered follow-up traits strictly within the same
+  category as `parent_trait_id` (same-category pending "Suggested by Qai"
+  items first, then unanswered active surveyed traits in that category).
+  """
+  def related_unanswered_traits(me_file_id, parent_trait_id, limit \\ 2) do
+    category_id =
+      Repo.one(from t in Trait, where: t.id == ^parent_trait_id, select: t.trait_category_id)
+
+    if is_integer(category_id) do
+      same_category_traits(me_file_id, parent_trait_id, category_id, limit)
+    else
+      []
+    end
+  end
+
+  @doc """
+  Determines the next conversational follow-up after tagging `parent_trait_id`:
+  stays in the same category first, and only offers to switch contexts once the
+  current category has no remaining unanswered traits.
+  """
+  def follow_up_context(me_file_id, parent_trait_id, limit \\ 2)
+
+  def follow_up_context(me_file_id, parent_trait_id, limit)
+      when is_integer(me_file_id) and is_integer(parent_trait_id) do
+    {category_id, category_name} =
+      case Repo.one(
+             from t in Trait,
+               left_join: c in assoc(t, :trait_category),
+               where: t.id == ^parent_trait_id,
+               select: {t.trait_category_id, c.name}
+           ) do
+        {cid, cname} -> {cid, cname}
+        _ -> {nil, nil}
+      end
+
+    same_context =
+      if is_integer(category_id),
+        do: same_category_traits(me_file_id, parent_trait_id, category_id, limit),
+        else: []
+
+    if same_context != [] do
+      {:same_context, category_name, same_context}
+    else
+      high_value =
+        TagPriorities.unanswered_priority_traits(me_file_id,
+          exclude_trait_ids: [parent_trait_id],
+          only_high_value: true,
+          limit: limit,
+          url_style: :absolute
+        )
+
+      essentials =
+        high_value.traits
+        |> Enum.filter(& &1.essential?)
+        |> Enum.take(limit)
+        |> Enum.map(& &1.name)
+
+      other_suggested =
+        pending_suggested_trait_names(me_file_id,
+          exclude_trait_id: parent_trait_id,
+          exclude_category_id: category_id,
+          limit: limit
+        )
+
+      other_high_value =
+        high_value.traits
+        |> Enum.reject(& &1.essential?)
+        |> Enum.take(limit)
+        |> Enum.map(& &1.name)
+
+      cond do
+        essentials != [] ->
+          {:switch_context_essentials, category_name, essentials,
+           high_value.essentials_survey_url}
+
+        other_suggested != [] ->
+          {:switch_context_suggestions, category_name, other_suggested}
+
+        true ->
+          case TagIntegrity.warnings_for_me_file(me_file_id, limit: 3)
+               |> Enum.find(&(&1.trait_id != parent_trait_id)) do
+            nil ->
+              if other_high_value != [] do
+                {:switch_context_high_value, category_name, other_high_value}
+              else
+                {:switch_context_open, category_name}
+              end
+
+            warning ->
+              {:switch_context_integrity, category_name, warning}
+          end
+      end
+    end
+  end
+
+  def follow_up_context(_me_file_id, _parent_trait_id, _limit), do: {:switch_context_open, nil}
+
+  defp same_category_traits(me_file_id, parent_trait_id, category_id, limit) do
+    suggested =
+      pending_suggested_trait_names(me_file_id,
+        exclude_trait_id: parent_trait_id,
+        category_id: category_id,
+        limit: limit
+      )
+
+    remaining = limit - length(suggested)
+
+    if remaining <= 0 do
+      suggested
+    else
+      extra =
+        me_file_id
+        |> TagPriorities.unanswered_priority_traits(
+          category_id: category_id,
+          exclude_trait_ids: [parent_trait_id],
+          exclude_trait_names: suggested,
+          limit: remaining
+        )
+        |> Map.fetch!(:traits)
+        |> Enum.map(& &1.name)
+
+      suggested ++ extra
+    end
+  end
+
+  @doc """
+  Keeps a pending `TagSuggestion` queued in MeFile Builder -> From Recent Chats
+  as a reminder for later, and clears `pending_tag_proposal` on the connection
+  so the conversation can continue cleanly.
+  """
+  def defer_pending_tag_proposal(_me_file, grant, connection) do
+    fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
+
+    case fresh_conn.pending_tag_proposal do
+      %{
+        "kind" => kind,
+        "trait_id" => parent_id,
+        "trait_name" => trait_name
+      }
+      when kind in ["confirm_count", "confirm_conflict"] ->
+        {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: nil})
+        {:ok, %{parent_id: parent_id, trait_name: trait_name, names: nil}}
+
+      %{
+        "trait_id" => parent_id,
+        "trait_name" => trait_name,
+        "child_traits" => children
+      } = proposal
+      when is_list(children) and children != [] ->
+        names_list = Enum.map(children, & &1["name"])
+
+        if proposal["kind"] != "refresh_stale" and is_nil(proposal["suggestion_id"]) and
+             not is_nil(grant) do
+          _ =
+            Suggestions.create_suggestion(grant, parent_id, %{
+              proposed_values: names_list,
+              reason: "Saved from Qai Messages to review later."
+            })
+        end
+
+        {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: nil})
+        {:ok, %{parent_id: parent_id, trait_name: trait_name, names: Enum.join(names_list, ", ")}}
+
+      _ ->
+        {:error, :no_pending_proposal}
+    end
+  end
+
+  @doc """
+  Dismisses any queued `TagSuggestion` linked to the pending proposal and clears
+  `pending_tag_proposal` on the connection without writing to the MeFile.
+  """
+  def dismiss_pending_tag_proposal(me_file, connection) do
+    fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
+
+    case fresh_conn.pending_tag_proposal do
+      %{"suggestion_id" => suggestion_id} when is_integer(suggestion_id) ->
+        _ = Suggestions.dismiss(suggestion_id, me_file.id)
+
+      _ ->
+        :ok
+    end
+
+    Messaging.update_connection(fresh_conn, %{pending_tag_proposal: nil})
+  end
+
+  @doc """
+  Clears any pending tag proposal on the connection without writing to the MeFile.
+  """
+  def clear_pending_tag_proposal(connection) do
+    fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
+    Messaging.update_connection(fresh_conn, %{pending_tag_proposal: nil})
+  end
+
+  defp handle_confirm_tag(
+         _user,
+         me_file,
+         grant,
+         connection,
+         %{"action" => "later"},
+         _latest_user_message,
+         _had_pending_proposal?
+       ) do
+    case defer_pending_tag_proposal(me_file, grant, connection) do
+      {:ok, %{trait_name: trait_name, names: names}} ->
+        {later_reply(trait_name, names), false}
+
+      {:error, :no_pending_proposal} ->
+        {"There is no pending tag proposal to save for later.", true}
+    end
+  end
+
+  defp handle_confirm_tag(
+         user,
+         me_file,
+         grant,
+         connection,
+         %{"action" => "now"},
+         latest_user_message,
+         had_pending_proposal?
+       ) do
+    handle_confirm_tag_now(
+      user,
+      me_file,
+      grant,
+      connection,
+      latest_user_message,
+      had_pending_proposal?
+    )
+  end
+
+  defp handle_confirm_tag(
+         user,
+         me_file,
+         grant,
+         connection,
+         %{"confirm" => true},
+         latest_user_message,
+         had_pending_proposal?
+       ) do
+    handle_confirm_tag_now(
+      user,
+      me_file,
+      grant,
+      connection,
+      latest_user_message,
+      had_pending_proposal?
+    )
+  end
+
+  defp handle_confirm_tag(
+         _user,
+         me_file,
+         _grant,
+         connection,
+         _input,
+         _latest_user_message,
+         _had_pending_proposal?
+       ) do
+    {:ok, _} = dismiss_pending_tag_proposal(me_file, connection)
+    {"Dismissed the pending tag proposal without saving.", false}
+  end
+
+  defp handle_confirm_tag_now(
+         user,
+         me_file,
+         grant,
+         connection,
+         latest_user_message,
+         had_pending_proposal?
+       ) do
+    cond do
+      not had_pending_proposal? ->
+        {"Cannot confirm a tag in the same turn it was proposed. Wait for the user to reply Yes, Later, or No.",
+         true}
+
+      not quality_confirmation?(latest_user_message) ->
+        {"The user's latest message did not explicitly confirm tagging now. Ask them to reply Yes to tag now, Later to save a reminder, or No to skip.",
+         true}
+
+      true ->
+        case commit_pending_tag_proposal(user, me_file, grant, connection) do
+          {:ok, %{kind: :confirm_count, trait_name: trait_name, count: count}} ->
+            {"Confirmed all #{count} values for #{trait_name} as accurate and equal priority.",
+             false}
+
+          {:ok, %{kind: :confirm_conflict, trait_name: trait_name}} ->
+            {"Confirmed the flagged combination for #{trait_name} as accurate.", false}
+
+          {:ok, %{kind: :refresh_stale} = result} ->
+            {confirmation_reply(result), false}
+
+          {:ok, %{trait_name: trait_name, names: names, integrity_warning: warning}}
+          when not is_nil(warning) ->
+            {confirmation_reply(%{
+               trait_name: trait_name,
+               names: names,
+               integrity_warning: warning,
+               related: []
+             }), false}
+
+          {:ok, %{trait_name: trait_name, names: names}} ->
+            {"Tagged #{trait_name}: #{names} in the user's MeFile.", false}
+
+          {:error, :quality_confirm_failed} ->
+            {"Could not record the quality confirmation right now.", true}
+
+          {:error, :no_pending_proposal} ->
+            {"There is no pending tag proposal waiting for confirmation.", true}
+        end
+    end
+  end
+
+  defp handle_sponster_summary(me_file) do
+    summary = sponster_summary(me_file)
+    {Jason.encode!(summary), false}
+  end
+
+  defp handle_update_preferences(me_file, connection, input) do
+    fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
+    existing = Notifications.get_preference(me_file.id, "qai_messages", "ad_count")
+
+    pref_attrs =
+      %{
+        enabled: Map.get(input, "enabled", (existing && existing.enabled) || true),
+        preferred_hours:
+          case Map.get(input, "preferred_hours") do
+            hours when is_list(hours) -> Enum.filter(hours, &(&1 in 0..23))
+            _ -> (existing && existing.preferred_hours) || [9, 18]
+          end,
+        quiet_hours_start:
+          parse_hour_time(
+            Map.get(input, "quiet_hours_start"),
+            (existing && existing.quiet_hours_start) || ~T[22:00:00]
+          ),
+        quiet_hours_end:
+          parse_hour_time(
+            Map.get(input, "quiet_hours_end"),
+            (existing && existing.quiet_hours_end) || ~T[07:00:00]
+          )
+      }
+
+    {:ok, updated_pref} =
+      Notifications.update_preference(me_file.id, "qai_messages", "ad_count", pref_attrs)
+
+    case Map.get(input, "pause_days") do
+      days when is_integer(days) and days > 0 ->
+        until =
+          DateTime.utc_now()
+          |> DateTime.add(min(days, 30) * 86_400, :second)
+          |> DateTime.truncate(:second)
+
+        {:ok, _} = Messaging.pause_connection(fresh_conn, until)
+        {"Paused proactive Qai alerts for #{min(days, 30)} days.", false}
+
+      _ ->
+        if pref_attrs.enabled and fresh_conn.status == "paused" do
+          {:ok, _} = Messaging.resume_connection(fresh_conn)
+        end
+
+        {Jason.encode!(%{
+           enabled: updated_pref.enabled,
+           preferred_hours: updated_pref.preferred_hours,
+           quiet_hours_start: Time.to_string(updated_pref.quiet_hours_start),
+           quiet_hours_end: Time.to_string(updated_pref.quiet_hours_end)
+         }), false}
+    end
+  end
+
+  defp resolve_parent_trait(name) when is_binary(name) do
+    trimmed = String.trim(name)
+
+    active_children =
+      from c in Trait,
+        where: c.is_active == true,
+        order_by: [asc: c.display_order, asc: c.trait_name]
+
+    from(t in Trait,
+      where:
+        is_nil(t.parent_trait_id) and fragment("lower(?) = lower(?)", t.trait_name, ^trimmed),
+      limit: 1,
+      preload: [child_traits: ^active_children]
+    )
+    |> Repo.one()
+    |> case do
+      %Trait{} = parent -> {:ok, parent}
+      nil -> {:error, :unknown_trait}
+    end
+  end
+
+  defp resolve_parent_trait(_), do: {:error, :unknown_trait}
+
+  defp parse_hour_time(hour, _fallback) when is_integer(hour) and hour in 0..23 do
+    Time.new!(hour, 0, 0)
+  end
+
+  defp parse_hour_time(_, fallback), do: fallback
+
+  defp public_url(path) do
+    scheme = Application.get_env(:qlarius, :public_app_scheme, "https")
+    host = Application.get_env(:qlarius, :public_app_host, "qadabra.app")
+    "#{scheme}://#{host}#{path}"
+  end
+end

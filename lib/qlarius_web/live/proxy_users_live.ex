@@ -138,27 +138,27 @@ defmodule QlariusWeb.ProxyUsersLive do
 
           <.surface_panel padding={false}>
             <ul class="list !mx-0 !rounded-none !shadow-none !bg-base-100 dark:!bg-base-100 divide-y divide-base-300/60 dark:divide-base-content/10">
-            <li
-              :for={proxy <- @proxy_users}
-              class={[
-                "list-row cursor-pointer transition-all duration-200 !rounded-none hover:bg-base-200/70 dark:hover:bg-base-300/35",
-                proxy.active &&
-                  "!bg-green-50 dark:!bg-green-900/30 border-l-4 border-green-500 dark:border-green-400 pl-4"
-              ]}
-              phx-click="toggle_proxy"
-              phx-value-id={proxy.id}
-            >
-              <div class="list-col-grow">
-                <div class="text-lg font-medium text-base-content">{proxy.proxy_user.alias}</div>
-              </div>
-              <div class="flex items-center mr-2">
-                <%= if proxy.active do %>
-                  <.icon name="hero-check-circle-solid" class="h-8 w-8 text-green-500" />
-                <% else %>
-                  <div class="h-8 w-8 rounded-full border-2 border-base-content/30"></div>
-                <% end %>
-              </div>
-            </li>
+              <li
+                :for={proxy <- @proxy_users}
+                class={[
+                  "list-row cursor-pointer transition-all duration-200 !rounded-none hover:bg-base-200/70 dark:hover:bg-base-300/35",
+                  proxy.active &&
+                    "!bg-green-50 dark:!bg-green-900/30 border-l-4 border-green-500 dark:border-green-400 pl-4"
+                ]}
+                phx-click="toggle_proxy"
+                phx-value-id={proxy.id}
+              >
+                <div class="list-col-grow">
+                  <div class="text-lg font-medium text-base-content">{proxy.proxy_user.alias}</div>
+                </div>
+                <div class="flex items-center mr-2">
+                  <%= if proxy.active do %>
+                    <.icon name="hero-check-circle-solid" class="h-8 w-8 text-green-500" />
+                  <% else %>
+                    <div class="h-8 w-8 rounded-full border-2 border-base-content/30"></div>
+                  <% end %>
+                </div>
+              </li>
             </ul>
           </.surface_panel>
         </div>

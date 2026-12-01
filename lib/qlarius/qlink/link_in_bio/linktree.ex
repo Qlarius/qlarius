@@ -18,7 +18,12 @@ defmodule Qlarius.Qlink.LinkInBio.Linktree do
 
       _ ->
         draft = Generic.parse(html, source_url)
-        %{draft | platform: :linktree, warnings: ["Used generic DOM parse for Linktree." | draft.warnings]}
+
+        %{
+          draft
+          | platform: :linktree,
+            warnings: ["Used generic DOM parse for Linktree." | draft.warnings]
+        }
     end
   end
 
@@ -249,7 +254,10 @@ defmodule Qlarius.Qlink.LinkInBio.Linktree do
         {:social, url}
       else
         title = item["title"] || item["text"] || item["name"]
-        thumb = item["thumbnail"] || item["thumbnailUrl"] || item["imageUrl"] || get_in(item, ["modifiers", "thumbnailUrl"])
+
+        thumb =
+          item["thumbnail"] || item["thumbnailUrl"] || item["imageUrl"] ||
+            get_in(item, ["modifiers", "thumbnailUrl"])
 
         %{
           parent_id: parent_id(item),

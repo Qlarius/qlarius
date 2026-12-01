@@ -18,10 +18,45 @@ defmodule QlariusWeb.QaiLiveTest do
   setup %{conn: conn} do
     alias Qlarius.YouData.Traits.Trait
 
-    Repo.insert!(%Trait{id: 1, trait_name: "Sex", input_type: "text", display_order: 1, modified_by: 0, added_by: 0})
-    Repo.insert!(%Trait{id: 93, trait_name: "Age", input_type: "text", display_order: 1, modified_by: 0, added_by: 0})
-    male = Repo.insert!(%Trait{id: 100_001, parent_trait_id: 1, trait_name: "Male", input_type: "text", display_order: 1, modified_by: 0, added_by: 0})
-    age = Repo.insert!(%Trait{id: 100_093, parent_trait_id: 93, trait_name: "25-34", input_type: "text", display_order: 1, modified_by: 0, added_by: 0})
+    Repo.insert!(%Trait{
+      id: 1,
+      trait_name: "Sex",
+      input_type: "text",
+      display_order: 1,
+      modified_by: 0,
+      added_by: 0
+    })
+
+    Repo.insert!(%Trait{
+      id: 93,
+      trait_name: "Age",
+      input_type: "text",
+      display_order: 1,
+      modified_by: 0,
+      added_by: 0
+    })
+
+    male =
+      Repo.insert!(%Trait{
+        id: 100_001,
+        parent_trait_id: 1,
+        trait_name: "Male",
+        input_type: "text",
+        display_order: 1,
+        modified_by: 0,
+        added_by: 0
+      })
+
+    age =
+      Repo.insert!(%Trait{
+        id: 100_093,
+        parent_trait_id: 93,
+        trait_name: "25-34",
+        input_type: "text",
+        display_order: 1,
+        modified_by: 0,
+        added_by: 0
+      })
 
     {:ok, %{user: user}} =
       Qlarius.Accounts.register_new_user(%{
@@ -45,9 +80,20 @@ defmodule QlariusWeb.QaiLiveTest do
 
       if Jason.decode!(body)["stream"] do
         events = [
-          %{"type" => "message_start", "message" => %{"model" => "claude-sonnet-4-6", "usage" => %{"input_tokens" => 40}}},
-          %{"type" => "content_block_delta", "index" => 0, "delta" => %{"type" => "text_delta", "text" => reply_text}},
-          %{"type" => "message_delta", "delta" => %{"stop_reason" => "end_turn"}, "usage" => %{"output_tokens" => 12}},
+          %{
+            "type" => "message_start",
+            "message" => %{"model" => "claude-sonnet-4-6", "usage" => %{"input_tokens" => 40}}
+          },
+          %{
+            "type" => "content_block_delta",
+            "index" => 0,
+            "delta" => %{"type" => "text_delta", "text" => reply_text}
+          },
+          %{
+            "type" => "message_delta",
+            "delta" => %{"stop_reason" => "end_turn"},
+            "usage" => %{"output_tokens" => 12}
+          },
           %{"type" => "message_stop"}
         ]
 
@@ -88,8 +134,12 @@ defmodule QlariusWeb.QaiLiveTest do
     html = render(view)
 
     cond do
-      html =~ needle -> html
-      tries == 0 -> flunk("timed out waiting for #{inspect(needle)} in:\n#{html}")
+      html =~ needle ->
+        html
+
+      tries == 0 ->
+        flunk("timed out waiting for #{inspect(needle)} in:\n#{html}")
+
       true ->
         Process.sleep(20)
         render_until(view, needle, tries - 1)
@@ -203,18 +253,41 @@ defmodule QlariusWeb.QaiLiveTest do
 
           stream_sse(conn, [
             %{"type" => "message_start", "message" => %{"model" => "m", "usage" => %{}}},
-            %{"type" => "content_block_start", "index" => 0, "content_block" => %{"type" => "tool_use", "id" => "tu_1", "name" => "suggest_tag"}},
-            %{"type" => "content_block_delta", "index" => 0, "delta" => %{"type" => "input_json_delta", "partial_json" => input}},
+            %{
+              "type" => "content_block_start",
+              "index" => 0,
+              "content_block" => %{"type" => "tool_use", "id" => "tu_1", "name" => "suggest_tag"}
+            },
+            %{
+              "type" => "content_block_delta",
+              "index" => 0,
+              "delta" => %{"type" => "input_json_delta", "partial_json" => input}
+            },
             %{"type" => "content_block_stop", "index" => 0},
-            %{"type" => "message_delta", "delta" => %{"stop_reason" => "tool_use"}, "usage" => %{}},
+            %{
+              "type" => "message_delta",
+              "delta" => %{"stop_reason" => "tool_use"},
+              "usage" => %{}
+            },
             %{"type" => "message_stop"}
           ])
 
         true ->
           stream_sse(conn, [
             %{"type" => "message_start", "message" => %{"model" => "m", "usage" => %{}}},
-            %{"type" => "content_block_delta", "index" => 0, "delta" => %{"type" => "text_delta", "text" => "Queued for your review in the Builder."}},
-            %{"type" => "message_delta", "delta" => %{"stop_reason" => "end_turn"}, "usage" => %{}},
+            %{
+              "type" => "content_block_delta",
+              "index" => 0,
+              "delta" => %{
+                "type" => "text_delta",
+                "text" => "Queued for your review in the Builder."
+              }
+            },
+            %{
+              "type" => "message_delta",
+              "delta" => %{"stop_reason" => "end_turn"},
+              "usage" => %{}
+            },
             %{"type" => "message_stop"}
           ])
       end
@@ -224,7 +297,9 @@ defmodule QlariusWeb.QaiLiveTest do
 
     view
     |> element("form[phx-submit=send]")
-    |> render_submit(%{"message" => "I'm trying to eat healthier. How should I update my MeFile?"})
+    |> render_submit(%{
+      "message" => "I'm trying to eat healthier. How should I update my MeFile?"
+    })
 
     render_until(view, "Queued for your review in the Builder.")
 
@@ -272,5 +347,138 @@ defmodule QlariusWeb.QaiLiveTest do
 
     html = view |> element("button[phx-click=toggle_history]") |> render_click()
     assert html =~ "hero-lock-closed"
+  end
+
+  test "masks bare internal Qadabra app URLs into clean clickable links", %{
+    conn: conn,
+    user: user
+  } do
+    {:ok, _grant} = Qai.enable(me_file(user).id, user.id)
+
+    {:ok, session} = Sessions.get_or_create_messages_session(me_file(user).id)
+
+    {:ok, _} =
+      Sessions.add_message(
+        session,
+        "assistant",
+        "Trim easily in the app: https://localhost:4001/me_file_builder?q=Ideal+Vacation%3A+Destinations or https://localhost:4001/me_file_builder?trait_id=2706."
+      )
+
+    {:ok, view, _html} = live(conn, ~p"/qai")
+    view |> element("button[phx-click=toggle_history]") |> render_click()
+    html = view |> element("button[phx-click=open_messages_thread]") |> render_click()
+
+    assert html =~ "Open Ideal Vacation: Destinations in MeFile Builder"
+    assert html =~ "Open in MeFile Builder"
+    assert html =~ ~s(href="/me_file_builder?q=Ideal+Vacation%3A+Destinations")
+    assert html =~ ~s(href="/me_file_builder?trait_id=2706")
+    refute html =~ ">https://localhost:4001/"
+  end
+
+  test "progressively refines chat title on turn 3 when topic evolves", %{
+    conn: conn,
+    user: user
+  } do
+    {:ok, _grant} = Qai.enable(me_file(user).id, user.id)
+    {:ok, title_calls} = Agent.start_link(fn -> 0 end)
+
+    Req.Test.stub(Qlarius.Qai.Anthropic, fn conn ->
+      {:ok, raw, conn} = Plug.Conn.read_body(conn)
+      body = Jason.decode!(raw)
+
+      if body["stream"] do
+        stream_sse(conn, [
+          %{
+            "type" => "message_start",
+            "message" => %{"model" => "claude-sonnet-4-6", "usage" => %{"input_tokens" => 5}}
+          },
+          %{
+            "type" => "content_block_start",
+            "index" => 0,
+            "content_block" => %{"type" => "text", "text" => ""}
+          },
+          %{
+            "type" => "content_block_delta",
+            "index" => 0,
+            "delta" => %{"type" => "text_delta", "text" => "Got it."}
+          },
+          %{
+            "type" => "message_delta",
+            "delta" => %{"stop_reason" => "end_turn"},
+            "usage" => %{"output_tokens" => 2}
+          },
+          %{"type" => "message_stop"}
+        ])
+      else
+        call = Agent.get_and_update(title_calls, fn n -> {n + 1, n + 1} end)
+
+        title =
+          case call do
+            1 -> "Quick Check"
+            2 -> "Japan Vacation Planning"
+            _ -> "Japan Rail & Dining"
+          end
+
+        Req.Test.json(conn, %{
+          "content" => [%{"type" => "text", "text" => title}],
+          "model" => "claude-haiku-4-5",
+          "stop_reason" => "end_turn",
+          "usage" => %{}
+        })
+      end
+    end)
+
+    {:ok, view, _html} = live(conn, ~p"/qai")
+
+    # Turn 1 -> initial title
+    view |> element("form[phx-submit=send]") |> render_submit(%{"message" => "Hey quick check"})
+    render_until(view, "Quick Check")
+    assert Agent.get(title_calls, & &1) == 1
+
+    # Turn 2 -> does NOT re-title yet
+    view
+    |> element("form[phx-submit=send]")
+    |> render_submit(%{"message" => "Let's plan a Japan trip"})
+
+    render_until(view, "Let&#39;s plan a Japan trip")
+    # Wait briefly to confirm stream completed and no extra title call fired
+    Process.sleep(50)
+    assert Agent.get(title_calls, & &1) == 1
+
+    # Turn 3 -> refines title with the full conversation
+    view
+    |> element("form[phx-submit=send]")
+    |> render_submit(%{"message" => "Focus on Tokyo and Kyoto hotels"})
+
+    render_until(view, "Japan Vacation Planning")
+    assert Agent.get(title_calls, & &1) == 2
+
+    # Turns 4 & 5 -> still under the +5 periodic cadence, so no re-title yet
+    for msg <- ["What about JR Pass?", "And Kyoto food spots?"] do
+      view |> element("form[phx-submit=send]") |> render_submit(%{"message" => msg})
+      render_until(view, msg)
+    end
+
+    Process.sleep(50)
+    assert Agent.get(title_calls, & &1) == 2
+
+    [old_session] = Sessions.list_sessions(me_file(user).id)
+
+    # Leaving via new_chat triggers a final refresh for the old session race-safely
+    view |> element("button.qai-bar__btn[phx-click=new_chat]") |> render_click()
+
+    Enum.reduce_while(1..40, nil, fn _, _ ->
+      if Agent.get(title_calls, & &1) == 3 do
+        {:halt, :ok}
+      else
+        Process.sleep(25)
+        {:cont, nil}
+      end
+    end)
+
+    assert Agent.get(title_calls, & &1) == 3
+    # Ensure the LiveView processed the async title task message
+    _ = render(view)
+    assert Qlarius.Repo.reload!(old_session).title == "Japan Rail & Dining"
   end
 end

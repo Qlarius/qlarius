@@ -315,6 +315,7 @@ defmodule QlariusWeb.Router do
       pipe_through :browser
 
       post "/lv-debug", QlariusWeb.Dev.LiveViewDebugController, :create
+      live "/qai_messages", QlariusWeb.Dev.QaiMessagesSimulatorLive, :index
 
       live_dashboard "/dashboard", metrics: QlariusWeb.Telemetry
       forward "/mailbox", Plug.Swoosh.MailboxPreview
@@ -670,6 +671,17 @@ defmodule QlariusWeb.Router do
     end
   end
 
+  scope "/webhooks", QlariusWeb.Webhooks do
+    pipe_through :api
+
+    post "/qai/:provider", QaiMessagingController, :inbound
+    post "/qai/:provider/status", QaiMessagingController, :status
+  end
+
+  scope "/qai", QlariusWeb do
+    get "/contact.vcf", QaiVCardController, :show
+  end
+
   scope "/", QlariusWeb do
     pipe_through [:browser]
 
@@ -682,6 +694,7 @@ defmodule QlariusWeb.Router do
       ] do
       live "/", HiLive, :index
       live "/hi", HiLive, :index
+      live "/text/qai", QaiConnectLive, :index
     end
 
     live_session :public,

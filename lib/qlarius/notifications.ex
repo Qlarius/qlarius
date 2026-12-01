@@ -1,18 +1,22 @@
 defmodule Qlarius.Notifications do
   @moduledoc """
   Internal notification system with full data sovereignty.
-  Manages preferences, delivery, and tracking across all channels.
+  Manages transport endpoints on `User` (`true_user`), consumer preferences on
+  `MeFile`, proxy-aware target resolution, delivery, and tracking.
   """
 
   import Ecto.Query
   require Logger
 
+  alias Qlarius.Accounts.UserProxy
+  alias Qlarius.Notifications.{Log, Preference, PushSubscription}
   alias Qlarius.Repo
-  alias Qlarius.Notifications.{PushSubscription, Preference, Log}
   alias Qlarius.System
 
   @default_preferred_hours [9, 18]
   @default_cta "Tap to access and sell your attention now."
+
+  ## Device Push Subscriptions (bound to `true_user`)
 
   def subscribe_to_push(user_id, subscription_data, device_info \\ %{}) do
     %PushSubscription{}
@@ -39,13 +43,10 @@ defmodule Qlarius.Notifications do
   end
 
   def unsubscribe_by_endpoint(user_id, endpoint) do
-    require Logger
-
     Logger.info(
       "Attempting to unsubscribe user_id=#{user_id}, endpoint=#{String.slice(endpoint, 0..50)}..."
     )
 
-    # Query by JSON fragment to find the subscription
     query =
       from(s in PushSubscription,
         where:
@@ -79,22 +80,28 @@ defmodule Qlarius.Notifications do
     |> Repo.all()
   end
 
-  def get_preferences(user_id) do
-    from(p in Preference, where: p.user_id == ^user_id)
+  ## Consumer Notification Preferences (scoped to `me_file_id`)
+
+  def get_preferences(me_file_id) when is_integer(me_file_id) do
+    from(p in Preference, where: p.me_file_id == ^me_file_id)
     |> Repo.all()
   end
 
-  def get_preference(user_id, channel, category) do
-    Repo.get_by(Preference, user_id: user_id, channel: channel, category: category)
+  def get_preferences(_), do: []
+
+  def get_preference(me_file_id, channel, category) when is_integer(me_file_id) do
+    Repo.get_by(Preference, me_file_id: me_file_id, channel: channel, category: category)
   end
 
-  def update_preference(user_id, channel, category, attrs) do
-    case get_preference(user_id, channel, category) do
+  def get_preference(_, _channel, _category), do: nil
+
+  def update_preference(me_file_id, channel, category, attrs) when is_integer(me_file_id) do
+    case get_preference(me_file_id, channel, category) do
       nil ->
         %Preference{}
         |> Preference.changeset(
           Map.merge(attrs, %{
-            user_id: user_id,
+            me_file_id: me_file_id,
             channel: channel,
             category: category
           })
@@ -108,10 +115,10 @@ defmodule Qlarius.Notifications do
     end
   end
 
-  def ensure_default_preferences(user_id) do
-    case get_preference(user_id, "web_push", "ad_count") do
+  def ensure_default_preferences(me_file_id) when is_integer(me_file_id) do
+    case get_preference(me_file_id, "web_push", "ad_count") do
       nil ->
-        update_preference(user_id, "web_push", "ad_count", %{
+        update_preference(me_file_id, "web_push", "ad_count", %{
           enabled: true,
           preferred_hours: @default_preferred_hours,
           quiet_hours_start: ~T[22:00:00],
@@ -123,33 +130,99 @@ defmodule Qlarius.Notifications do
     end
   end
 
-  def get_users_with_notification_preferences do
-    from(p in Preference,
-      where:
-        p.channel == "web_push" and
-          p.category == "ad_count" and
-          p.enabled == true,
-      preload: [:user]
-    )
-    |> Repo.all()
-    |> Enum.map(& &1.user)
+  def ensure_default_preferences(_), do: {:ok, :skipped}
+
+  @doc """
+  Returns deliverable consumer targets for an enabled `(channel, category)`
+  preference, respecting active proxy precedence:
+
+    * If a real `true_user` currently has an active `UserProxy`, ONLY the active
+      proxy's `MeFile` is returned (with `true_user` as the transport owner and
+      `is_proxy?: true`); the `true_user`'s own `MeFile` and inactive proxy
+      `MeFile`s are excluded.
+    * Otherwise, the real user's own `MeFile` is returned (`is_proxy?: false`).
+  """
+  def list_deliverable_targets(channel, category) do
+    prefs =
+      from(p in Preference,
+        where: p.channel == ^channel and p.category == ^category and p.enabled == true,
+        preload: [me_file: :user]
+      )
+      |> Repo.all()
+
+    if prefs == [] do
+      []
+    else
+      owner_user_ids =
+        prefs
+        |> Enum.map(fn p -> p.me_file && p.me_file.user_id end)
+        |> Enum.reject(&is_nil/1)
+        |> Enum.uniq()
+
+      proxy_rows_by_proxy_id =
+        from(up in UserProxy,
+          where: up.proxy_user_id in ^owner_user_ids,
+          preload: [:true_user]
+        )
+        |> Repo.all()
+        |> Map.new(fn up -> {up.proxy_user_id, up} end)
+
+      true_users_with_active_proxy =
+        from(up in UserProxy,
+          where: up.true_user_id in ^owner_user_ids and up.active == true,
+          select: up.true_user_id
+        )
+        |> Repo.all()
+        |> MapSet.new()
+
+      Enum.reduce(prefs, [], fn pref, acc ->
+        me_file = pref.me_file
+        owner_user = me_file && me_file.user
+
+        cond do
+          is_nil(me_file) or is_nil(owner_user) ->
+            acc
+
+          Map.has_key?(proxy_rows_by_proxy_id, owner_user.id) ->
+            proxy_row = Map.fetch!(proxy_rows_by_proxy_id, owner_user.id)
+
+            if proxy_row.active and not is_nil(proxy_row.true_user) do
+              [
+                %{
+                  true_user: proxy_row.true_user,
+                  active_user: owner_user,
+                  me_file: me_file,
+                  preference: pref,
+                  is_proxy?: true
+                }
+                | acc
+              ]
+            else
+              acc
+            end
+
+          MapSet.member?(true_users_with_active_proxy, owner_user.id) ->
+            acc
+
+          true ->
+            [
+              %{
+                true_user: owner_user,
+                active_user: owner_user,
+                me_file: me_file,
+                preference: pref,
+                is_proxy?: false
+              }
+              | acc
+            ]
+        end
+      end)
+      |> Enum.reverse()
+    end
   end
 
-  def get_users_for_hourly_notification(hour) do
-    from(p in Preference,
-      where:
-        p.channel == "web_push" and
-          p.category == "ad_count" and
-          p.enabled == true and
-          ^hour in p.preferred_hours,
-      preload: [:user]
-    )
-    |> Repo.all()
-    |> Enum.map(& &1.user)
-  end
-
-  def should_send_now?(user_id, hour) do
-    pref = get_preference(user_id, "web_push", "ad_count")
+  def should_send_now?(me_file_id, hour) do
+    pref = get_preference(me_file_id, "web_push", "ad_count")
 
     cond do
       is_nil(pref) -> false
@@ -160,7 +233,7 @@ defmodule Qlarius.Notifications do
     end
   end
 
-  defp in_quiet_hours?(hour, pref) do
+  def in_quiet_hours?(hour, pref) do
     case {pref.quiet_hours_start, pref.quiet_hours_end} do
       {nil, nil} ->
         false
@@ -178,27 +251,29 @@ defmodule Qlarius.Notifications do
     end
   end
 
-  def send_ad_count_notification(user, ad_count, total_value) do
-    subscriptions = get_active_subscriptions(user.id)
+  ## Delivery & Logging
+
+  def send_ad_count_notification(true_user, me_file, ad_count, total_value, opts \\ []) do
+    subscriptions = get_active_subscriptions(true_user.id)
 
     Logger.info(
-      "Sending ad count notification to user #{user.id}, found #{length(subscriptions)} subscriptions"
+      "Sending ad count notification to user #{true_user.id} (me_file #{me_file.id}), found #{length(subscriptions)} subscriptions"
     )
 
     if Enum.empty?(subscriptions) do
       {:ok, :no_subscriptions}
     else
-      notification = build_ad_count_notification(ad_count, total_value)
-      Logger.info("Built notification: #{inspect(notification)}")
+      notification = build_ad_count_notification(ad_count, total_value, opts)
+      Logger.debug("Built notification: #{inspect(notification)}")
 
       results =
         Enum.map(subscriptions, fn sub ->
           result = send_web_push(sub, notification)
-          Logger.info("Web push result: #{inspect(result)}")
+          Logger.debug("Web push result: #{inspect(result)}")
           result
         end)
 
-      log_notification(user.id, :ad_count, "web_push", notification)
+      log_notification(true_user.id, me_file.id, :ad_count, "web_push", notification)
 
       if Enum.any?(results, &match?({:ok, _}, &1)) do
         {:ok, :sent}
@@ -209,12 +284,21 @@ defmodule Qlarius.Notifications do
     end
   end
 
-  defp build_ad_count_notification(ad_count, total_value) do
+  def build_ad_count_notification(ad_count, total_value, opts \\ []) do
     formatted_value = :erlang.float_to_binary(total_value, decimals: 2)
     cta = get_random_cta()
 
+    title =
+      case Keyword.get(opts, :proxy_alias) do
+        alias_name when is_binary(alias_name) and alias_name != "" ->
+          "Sponster (@#{alias_name})"
+
+        _ ->
+          "Sponster"
+      end
+
     %{
-      title: "Sponster",
+      title: title,
       body: "You have #{ad_count} sponsor ads totaling $#{formatted_value}. #{cta}",
       icon: "/images/qadabra_app_icon_192.png",
       badge: "/images/qadabra_app_icon_192.png",
@@ -225,7 +309,7 @@ defmodule Qlarius.Notifications do
     }
   end
 
-  defp get_random_cta() do
+  defp get_random_cta do
     case System.get_global_variable("PUSH_NOTIFICATION_SPONSTER_ADS_CTAS") do
       nil ->
         @default_cta
@@ -247,7 +331,6 @@ defmodule Qlarius.Notifications do
 
   defp send_web_push(subscription, notification) do
     Logger.info("Sending web push notification")
-    Logger.debug("Full subscription data structure: #{inspect(subscription.subscription_data)}")
 
     subscription_with_atom_keys = %{
       endpoint: subscription.subscription_data["endpoint"],
@@ -257,10 +340,7 @@ defmodule Qlarius.Notifications do
       }
     }
 
-    Logger.debug("Subscription with atom keys: #{inspect(subscription_with_atom_keys)}")
-
     payload = Jason.encode!(notification)
-    Logger.debug("Push payload: #{payload}")
 
     case WebPushEncryption.send_web_push(payload, subscription_with_atom_keys) do
       {:ok, %{status_code: status}} when status in 200..299 ->
@@ -295,10 +375,11 @@ defmodule Qlarius.Notifications do
     |> Repo.update()
   end
 
-  defp log_notification(user_id, type, channel, notification) do
+  defp log_notification(user_id, me_file_id, type, channel, notification) do
     %Log{}
     |> Log.changeset(%{
       user_id: user_id,
+      me_file_id: me_file_id,
       notification_type: to_string(type),
       channel: channel,
       title: notification.title,

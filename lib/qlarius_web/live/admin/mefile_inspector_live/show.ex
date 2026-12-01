@@ -94,7 +94,7 @@ defmodule QlariusWeb.Admin.MeFileInspectorLive.Show do
       total_value = Offers.total_active_offer_amount(me_file) || Decimal.new(0)
       total_value_float = Decimal.to_float(total_value)
 
-      case Notifications.send_ad_count_notification(user, ad_count, total_value_float) do
+      case Notifications.send_ad_count_notification(user, me_file, ad_count, total_value_float) do
         {:ok, :sent} ->
           {:noreply,
            put_flash(

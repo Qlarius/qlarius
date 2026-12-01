@@ -52,7 +52,10 @@ defmodule Qlarius.Qlink.LinkInBio.Generic do
 
     warnings =
       if content_links == [] do
-        ["No content links found on page — generic parser may need a platform-specific extractor." | warnings]
+        [
+          "No content links found on page — generic parser may need a platform-specific extractor."
+          | warnings
+        ]
       else
         warnings
       end

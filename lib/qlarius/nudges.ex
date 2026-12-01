@@ -14,6 +14,7 @@ defmodule Qlarius.Nudges do
   alias Qlarius.Nudges.Catalog
   alias Qlarius.Nudges.MeFileNudge
   alias Qlarius.Nudges.Nudge
+  alias Qlarius.Qai.Messaging
   alias Qlarius.Repo
   alias Qlarius.System
   alias Qlarius.YouData.MeFiles.MeFileTag
@@ -23,11 +24,11 @@ defmodule Qlarius.Nudges do
   @home_limit 6
 
   @doc "Nudges to show on Home, most important first."
-  def for_home(me_file, trait_count, now \\ DateTime.utc_now()) do
+  def for_home(me_file, trait_count, now \\ DateTime.utc_now(), opts \\ []) do
     states = states(me_file.id)
 
     me_file
-    |> context(trait_count)
+    |> context(trait_count, opts)
     |> Catalog.nudges()
     |> Enum.filter(&visible?(Map.get(states, &1.key), now))
     |> Enum.sort_by(& &1.priority)
@@ -123,15 +124,20 @@ defmodule Qlarius.Nudges do
   defp visible?(%MeFileNudge{completed_at: %DateTime{}}, _now), do: false
   defp visible?(%MeFileNudge{dismissed_at: nil}, _now), do: true
   defp visible?(%MeFileNudge{dismissed_until: nil}, _now), do: false
-  defp visible?(%MeFileNudge{dismissed_until: until}, now), do: DateTime.compare(now, until) != :lt
 
-  defp context(me_file, trait_count) do
+  defp visible?(%MeFileNudge{dismissed_until: until}, now),
+    do: DateTime.compare(now, until) != :lt
+
+  defp context(me_file, trait_count, opts) do
+    true_user_id = Keyword.get(opts, :true_user_id) || me_file.user_id
+
     %{
       me_file: me_file,
       trait_count: trait_count || 0,
       tag_goal: System.get_global_variable_int("STRONG_START_TAG_GOAL", 25),
       essentials: essentials_progress(me_file.id),
-      notifications_on?: notifications_on?(me_file.user_id)
+      notifications_on?: notifications_on?(me_file.id, true_user_id),
+      qai_messaging_connected?: not Messaging.configured?() or Messaging.connected?(me_file.id)
     }
   end
 
@@ -159,12 +165,19 @@ defmodule Qlarius.Nudges do
     end
   end
 
-  defp notifications_on?(nil), do: false
+  defp notifications_on?(me_file_id, true_user_id) do
+    has_subscription? =
+      is_integer(true_user_id) and
+        Repo.exists?(
+          from s in PushSubscription, where: s.user_id == ^true_user_id and s.active == true
+        )
 
-  defp notifications_on?(user_id) do
-    Repo.exists?(
-      from s in PushSubscription, where: s.user_id == ^user_id and s.active == true
-    ) or
-      Repo.exists?(from p in Preference, where: p.user_id == ^user_id and p.enabled == true)
+    has_pref? =
+      is_integer(me_file_id) and
+        Repo.exists?(
+          from p in Preference, where: p.me_file_id == ^me_file_id and p.enabled == true
+        )
+
+    has_subscription? or has_pref?
   end
 end

@@ -217,6 +217,56 @@ if config_env() != :test do
       cheap: System.get_env("QAI_CHEAP_MODEL", "claude-haiku-4-5"),
       frontier: System.get_env("QAI_FRONTIER_MODEL", "claude-sonnet-4-6")
     ]
+
+  sendblue_config = Qlarius.Secrets.fetch_sendblue_config_no_cache()
+
+  qai_messaging_adapter =
+    cond do
+      config_env() == :prod ->
+        Qlarius.Qai.Messaging.Adapters.Sendblue
+
+      System.get_env("QAI_MESSAGING_ADAPTER") == "sendblue" ->
+        Qlarius.Qai.Messaging.Adapters.Sendblue
+
+      true ->
+        Qlarius.Qai.Messaging.Adapters.Local
+    end
+
+  qai_daily_proactive_limit =
+    case Integer.parse(String.trim(System.get_env("QAI_DAILY_PROACTIVE_LIMIT") || "")) do
+      {n, ""} when n > 0 -> n
+      _ -> 180
+    end
+
+  qai_daily_llm_turn_limit =
+    case Integer.parse(String.trim(System.get_env("QAI_DAILY_LLM_TURN_LIMIT") || "")) do
+      {n, ""} when n > 0 -> n
+      _ -> 20
+    end
+
+  qai_messages_tier =
+    case String.downcase(String.trim(System.get_env("QAI_MESSAGES_TIER") || "")) do
+      "cheap" -> :cheap
+      _ -> :frontier
+    end
+
+  qai_phone_number =
+    case String.trim(System.get_env("QAI_PHONE_NUMBER") || "") do
+      "" -> if(config_env() == :prod, do: nil, else: "+15550100724")
+      phone -> phone
+    end
+
+  config :qlarius, :qai_messaging,
+    adapter: qai_messaging_adapter,
+    allow_local_webhooks: config_env() != :prod,
+    phone_number: qai_phone_number,
+    sendblue_api_key_id: sendblue_config.api_key_id,
+    sendblue_api_secret: sendblue_config.api_secret,
+    sendblue_webhook_secret: sendblue_config.webhook_secret,
+    daily_proactive_limit: qai_daily_proactive_limit,
+    daily_llm_turn_limit: qai_daily_llm_turn_limit,
+    messages_tier: qai_messages_tier,
+    messages_max_tokens: 300
 end
 
 # Configure web_push_encryption library

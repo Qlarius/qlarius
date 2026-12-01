@@ -24,20 +24,38 @@ defmodule Qlarius.NudgesTest do
   end
 
   defp state(me_file, key) do
-    Repo.one(
-      from n in MeFileNudge, where: n.me_file_id == ^me_file.id and n.nudge_key == ^key
-    )
+    Repo.one(from n in MeFileNudge, where: n.me_file_id == ^me_file.id and n.nudge_key == ^key)
   end
 
   test "a new MeFile sees the open setup steps in priority order", %{me_file: me_file} do
     nudges = Nudges.for_home(me_file, 3, @now)
 
-    assert keys(nudges) == ["tag_goal", "notifications", "invite"]
+    assert keys(nudges) == ["connect_qai_messaging", "tag_goal", "notifications", "invite"]
 
-    tag_goal = hd(nudges)
+    qai_nudge = hd(nudges)
+    assert qai_nudge.href == "/text/qai"
+
+    tag_goal = Enum.find(nudges, &(&1.key == "tag_goal"))
     assert tag_goal.meta =~ "3 of 25"
     assert tag_goal.progress == {3, 25}
     assert tag_goal.graphic == "/images/nudges/tag_goal.svg"
+  end
+
+  test "connect_qai_messaging clears once an active Qai messaging connection exists", %{
+    me_file: me_file
+  } do
+    alias Qlarius.Qai.Messaging.Connection
+
+    assert "connect_qai_messaging" in keys(Nudges.for_home(me_file, 3, @now))
+
+    Repo.insert!(%Connection{
+      me_file_id: me_file.id,
+      provider: "local",
+      status: "active",
+      connected_at: @now
+    })
+
+    refute "connect_qai_messaging" in keys(Nudges.for_home(me_file, 3, @now))
   end
 
   test "the tag goal leaves once it is reached", %{me_file: me_file} do

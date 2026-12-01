@@ -272,6 +272,7 @@ defmodule Qlarius.YouData.TraitSearchTest do
         |> with_metas!(meta_2: "bowling green")
 
       by_child_meta = insert_trait!(ctx.category, "College")
+
       insert_trait!(nil, "State U", parent_trait_id: by_child_meta.id)
       |> with_metas!(meta_1: "green quad", meta_3: "quad")
 

@@ -10,7 +10,9 @@ defmodule QlariusWeb.PushController do
   end
 
   def subscribe(conn, %{"subscription" => sub_data} = params) do
-    user_id = conn.assigns.current_scope.user.id
+    # Device push subscriptions always bind to the real human (`true_user`) so
+    # an admin switching between proxy personas shares the same browser endpoint.
+    user_id = conn.assigns.current_scope.true_user.id
 
     Logger.debug("Received subscription data from browser: #{inspect(sub_data)}")
     Logger.debug("Subscription data keys: #{inspect(Map.keys(sub_data))}")

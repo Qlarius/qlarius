@@ -40,4 +40,3 @@ defmodule QlariusWeb.PWAResumeFlashHooksTest do
     refute html =~ "The app refreshed while you were away."
   end
 end
-

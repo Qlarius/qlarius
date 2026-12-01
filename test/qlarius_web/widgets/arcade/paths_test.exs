@@ -38,7 +38,9 @@ defmodule QlariusWeb.Widgets.Arcade.PathsTest do
     end
 
     test "detects host from uri" do
-      assert Paths.resolve_base_path("https://app.example/tiqit/arqade/catalog/1", nil) == "/tiqit"
+      assert Paths.resolve_base_path("https://app.example/tiqit/arqade/catalog/1", nil) ==
+               "/tiqit"
+
       assert Paths.resolve_base_path("https://app.example/widgets/arqade", nil) == "/widgets"
       assert Paths.resolve_base_path("https://app.example/arqade", nil) == ""
     end

@@ -17,6 +17,8 @@ defmodule QlariusWeb.QaiLive do
   use QlariusWeb, :live_view
 
   alias Qlarius.Qai
+  alias Qlarius.Qai.Messaging
+  alias Qlarius.Qai.Messaging.{Connection, Tools}
   alias Qlarius.Qai.{Router, Session, Sessions}
   alias Qlarius.YouData.Traits
 
@@ -24,6 +26,16 @@ defmodule QlariusWeb.QaiLive do
 
   @impl true
   def mount(_params, _session, socket) do
+    me_file = socket.assigns.current_scope.user.me_file
+    me_file_id = me_file.id
+    qai_connection = Messaging.get_connection_by_me_file(me_file_id)
+    messages_session = Sessions.get_messages_session(me_file_id)
+
+    if connected?(socket) do
+      Messaging.subscribe_me_file(me_file_id)
+      if messages_session, do: Messaging.subscribe_session(messages_session.id)
+    end
+
     socket =
       socket
       |> assign(:page_title, "Qai")
@@ -32,11 +44,15 @@ defmodule QlariusWeb.QaiLive do
       |> assign(:session, nil)
       |> assign(:messages, [])
       |> assign(:stream, nil)
-      |> assign(:title_task_ref, nil)
+      |> assign(:title_task, nil)
+      |> assign(:last_titled_turn_count, 0)
       |> assign(:system_prompt, nil)
       |> assign(:degraded, false)
       |> assign(:show_history, false)
       |> assign(:composer_error, nil)
+      |> assign(:qai_connection, qai_connection)
+      |> assign(:messages_session, messages_session)
+      |> assign(:subscribed_messages_session_id, messages_session && messages_session.id)
       |> assign_grant()
       |> assign_sessions()
 
@@ -80,7 +96,12 @@ defmodule QlariusWeb.QaiLive do
 
       true ->
         socket = ensure_session(socket)
-        {:ok, _} = Sessions.add_message(socket.assigns.session, "user", text)
+        fleet_hours = Sessions.fleeting_hours(me_file(socket))
+
+        {:ok, _} =
+          Sessions.add_message(socket.assigns.session, "user", text,
+            fleet_after_hours: fleet_hours
+          )
 
         {:noreply,
          socket
@@ -119,8 +140,10 @@ defmodule QlariusWeb.QaiLive do
     {:noreply,
      socket
      |> stop_stream()
+     |> maybe_generate_title(:leave)
      |> assign(:session, nil)
      |> assign(:messages, [])
+     |> assign(:last_titled_turn_count, 0)
      |> assign(:system_prompt, nil)
      |> assign(:degraded, false)
      |> assign(:show_history, false)}
@@ -132,15 +155,40 @@ defmodule QlariusWeb.QaiLive do
         {:noreply, assign_sessions(socket)}
 
       session ->
-        {:noreply,
-         socket
-         |> stop_stream()
-         |> assign(:session, session)
-         |> assign(:system_prompt, nil)
-         |> assign(:degraded, false)
-         |> assign(:show_history, false)
-         |> reload_messages()}
+        socket =
+          socket
+          |> stop_stream()
+          |> maybe_generate_title(:leave)
+          |> assign(:session, session)
+          |> assign(:system_prompt, nil)
+          |> assign(:degraded, false)
+          |> assign(:show_history, false)
+          |> reload_messages()
+
+        titled_turns =
+          if is_binary(session.title) and session.title != "",
+            do: user_turn_count(socket.assigns.messages),
+            else: 0
+
+        {:noreply, assign(socket, :last_titled_turn_count, titled_turns)}
     end
+  end
+
+  def handle_event("open_messages_thread", _params, socket) do
+    {:ok, session} = Sessions.get_or_create_messages_session(me_file(socket).id)
+    socket = maybe_subscribe_messages_session(socket, session)
+
+    {:noreply,
+     socket
+     |> stop_stream()
+     |> maybe_generate_title(:leave)
+     |> assign(:messages_session, session)
+     |> assign(:session, session)
+     |> assign(:last_titled_turn_count, 0)
+     |> assign(:system_prompt, nil)
+     |> assign(:degraded, false)
+     |> assign(:show_history, false)
+     |> reload_messages()}
   end
 
   def handle_event("toggle_history", _params, socket) do
@@ -162,13 +210,28 @@ defmodule QlariusWeb.QaiLive do
       nil ->
         {:noreply, socket}
 
+      %Session{channel: "messages"} ->
+        {:noreply, socket}
+
       session ->
+        fleet_hours = Sessions.fleeting_hours(me_file(socket))
+
         {:ok, session} =
           if Session.preserved?(session),
-            do: Sessions.fleet_session(session),
+            do: Sessions.fleet_session(session, fleet_after_hours: fleet_hours),
             else: Sessions.preserve_session(session)
 
-        {:noreply, socket |> assign(:session, session) |> assign_sessions()}
+        socket =
+          socket
+          |> assign(:session, session)
+          |> assign_sessions()
+
+        socket =
+          if Session.preserved?(session),
+            do: maybe_generate_title(socket, :preserve),
+            else: socket
+
+        {:noreply, socket}
     end
   end
 
@@ -208,7 +271,7 @@ defmodule QlariusWeb.QaiLive do
       match?(%{task: %Task{ref: ^ref}}, socket.assigns.stream) ->
         {:noreply, finish_stream(socket, result)}
 
-      socket.assigns.title_task_ref == ref ->
+      match?(%{ref: ^ref}, socket.assigns.title_task) ->
         {:noreply, apply_title(socket, result)}
 
       true ->
@@ -221,22 +284,204 @@ defmodule QlariusWeb.QaiLive do
       match?(%{task: %Task{ref: ^ref}}, socket.assigns.stream) ->
         {:noreply, finish_stream(socket, {:error, {:crashed, reason}})}
 
-      socket.assigns.title_task_ref == ref ->
-        {:noreply, assign(socket, :title_task_ref, nil)}
+      match?(%{ref: ^ref}, socket.assigns.title_task) ->
+        {:noreply, assign(socket, :title_task, nil)}
 
       true ->
         {:noreply, socket}
     end
   end
 
+  def handle_info({:qai_connection_updated, %Connection{} = conn}, socket) do
+    messages_session = Sessions.get_messages_session(me_file(socket).id)
+
+    socket =
+      socket
+      |> assign(:qai_connection, conn)
+      |> assign(:messages_session, messages_session)
+      |> maybe_subscribe_messages_session(messages_session)
+
+    {:noreply, socket}
+  end
+
+  def handle_info({:qai_messages_updated, session_id, _message}, socket) do
+    socket =
+      if socket.assigns.session && socket.assigns.session.id == session_id do
+        reload_messages(socket)
+      else
+        socket
+      end
+
+    {:noreply, assign_sessions(socket)}
+  end
+
   defp ensure_session(%{assigns: %{session: nil}} = socket) do
-    {:ok, session} = Sessions.create_session(me_file(socket).id)
+    fleet_hours = Sessions.fleeting_hours(me_file(socket))
+
+    {:ok, session} =
+      Sessions.create_session(me_file(socket).id, %{fleet_after_hours: fleet_hours})
+
     socket |> assign(:session, session) |> assign_sessions()
   end
 
   defp ensure_session(socket), do: socket
 
+  defp maybe_subscribe_messages_session(socket, %Session{id: id}) do
+    if connected?(socket) and socket.assigns[:subscribed_messages_session_id] != id do
+      Messaging.subscribe_session(id)
+      assign(socket, :subscribed_messages_session_id, id)
+    else
+      socket
+    end
+  end
+
+  defp maybe_subscribe_messages_session(socket, _), do: socket
+
   defp start_stream(socket) do
+    session = socket.assigns.session
+
+    if Session.messages_channel?(session) do
+      start_messages_channel_turn(socket)
+    else
+      start_web_stream(socket)
+    end
+  end
+
+  defp start_messages_channel_turn(socket) do
+    mf = me_file(socket)
+    active_user = socket.assigns.current_scope.user
+    grant = socket.assigns.grant
+    connection = Messaging.get_connection_by_me_file(mf.id) || socket.assigns[:qai_connection]
+    had_pending? = not is_nil(connection) and not is_nil(connection.pending_tag_proposal)
+
+    latest_user_message =
+      socket.assigns.messages
+      |> Enum.reverse()
+      |> Enum.find_value("", fn msg -> if msg.role == "user", do: msg.content end)
+
+    cond do
+      had_pending? and
+          Tools.confirms_pending_proposal?(connection.pending_tag_proposal, latest_user_message) ->
+        reply =
+          case Tools.commit_pending_tag_proposal(active_user, mf, grant, connection) do
+            {:ok, result} ->
+              Tools.format_fast_confirmation_reply(result, mf.id)
+
+            {:error, :quality_confirm_failed} ->
+              "Could not save that confirmation right now — please try again in MeFile."
+
+            {:error, :no_pending_proposal} ->
+              "No pending MeFile tag found right now."
+          end
+
+        complete_instant_messages_reply(socket, reply, %{"kind" => "tag_confirmed_fast_path"})
+
+      had_pending? and Tools.later_confirmation?(latest_user_message) ->
+        reply =
+          case Tools.defer_pending_tag_proposal(mf, grant, connection) do
+            {:ok, %{trait_name: trait_name, names: names}} ->
+              Tools.later_reply(trait_name, names)
+
+            {:error, :no_pending_proposal} ->
+              "No pending MeFile tag found right now."
+          end
+
+        complete_instant_messages_reply(socket, reply, %{"kind" => "tag_deferred_fast_path"})
+
+      had_pending? and Tools.negative_confirmation?(latest_user_message) ->
+        {:ok, _} = Tools.dismiss_pending_tag_proposal(mf, connection)
+
+        complete_instant_messages_reply(socket, Tools.skip_reply(), %{
+          "kind" => "tag_declined_fast_path"
+        })
+
+      true ->
+        start_messages_stream(
+          socket,
+          active_user,
+          mf,
+          grant,
+          connection,
+          latest_user_message,
+          had_pending?
+        )
+    end
+  end
+
+  defp complete_instant_messages_reply(socket, reply_text, metadata) do
+    session = socket.assigns.session
+
+    {:ok, _} =
+      Sessions.add_message(session, "assistant", reply_text, metadata: metadata)
+
+    maybe_mirror_to_messages(socket, reply_text)
+
+    socket
+    |> assign(:qai_connection, Messaging.get_connection_by_me_file(me_file(socket).id))
+    |> reload_messages()
+  end
+
+  defp start_messages_stream(
+         socket,
+         active_user,
+         mf,
+         grant,
+         connection,
+         latest_user_message,
+         had_pending?
+       ) do
+    session = socket.assigns.session
+
+    {system, degraded?} =
+      case Qai.messages_system_prompt(grant,
+             pending_tag_proposal: connection && connection.pending_tag_proposal,
+             connection: connection
+           ) do
+        {:ok, prompt} -> {prompt, false}
+        {:degraded, prompt, _reason} -> {prompt, true}
+      end
+
+    transcript =
+      socket.assigns.messages
+      |> Enum.filter(fn msg ->
+        msg.content != "" and (msg.metadata || %{})["kind"] != "command"
+      end)
+      |> Enum.take(-10)
+      |> Enum.map(&%{role: &1.role, content: &1.content})
+
+    tier = Messaging.messages_tier()
+
+    {:ok, draft} =
+      Sessions.add_message(session, "assistant", "", model: Router.model_for(tier))
+
+    lv = self()
+
+    task =
+      Task.async(fn ->
+        Router.stream_conversation(
+          transcript,
+          [
+            tier: tier,
+            max_tokens: Messaging.messages_max_tokens(),
+            system: system,
+            session_id: session.id,
+            tools: Tools.definitions(),
+            tool_handler:
+              Tools.handler(active_user, mf, grant, connection,
+                latest_user_message: latest_user_message,
+                had_pending_proposal?: had_pending?
+              )
+          ],
+          fn {:delta, text} -> send(lv, {:qai_delta, text}) end
+        )
+      end)
+
+    socket
+    |> assign(:degraded, degraded?)
+    |> assign(:stream, %{task: task, parts: [], draft: draft})
+  end
+
+  defp start_web_stream(socket) do
     socket = ensure_system_prompt(socket)
     session = socket.assigns.session
 
@@ -275,23 +520,29 @@ defmodule QlariusWeb.QaiLive do
     %{parts: parts, draft: draft} = socket.assigns.stream
     partial = parts |> Enum.reverse() |> IO.iodata_to_binary()
 
-    socket =
-      case result do
-        {:ok, %{content: content} = completed} ->
-          {:ok, _} =
-            Sessions.finalize_message(draft, content,
-              usage: completed.usage,
-              model: completed.model
-            )
+    case result do
+      {:ok, %{content: content} = completed} ->
+        {:ok, _} =
+          Sessions.finalize_message(draft, content,
+            usage: completed.usage,
+            model: completed.model
+          )
 
-          maybe_generate_title(socket)
+        maybe_mirror_to_messages(socket, content)
 
-        {:error, reason} ->
-          finalize_partial(draft, partial)
-          assign(socket, :composer_error, error_message(reason))
-      end
+        socket
+        |> assign(:stream, nil)
+        |> reload_messages()
+        |> maybe_generate_title(:turn)
 
-    socket |> assign(:stream, nil) |> reload_messages()
+      {:error, reason} ->
+        finalize_partial(draft, partial)
+
+        socket
+        |> assign(:composer_error, error_message(reason))
+        |> assign(:stream, nil)
+        |> reload_messages()
+    end
   end
 
   defp stop_stream(%{assigns: %{stream: nil}} = socket), do: socket
@@ -324,34 +575,124 @@ defmodule QlariusWeb.QaiLive do
     end
   end
 
-  defp maybe_generate_title(socket) do
+  defp maybe_mirror_to_messages(socket, content) do
     session = socket.assigns.session
+    conn = socket.assigns[:qai_connection]
+    scope = socket.assigns.current_scope
+    active_user = scope.user
+    true_user = scope.true_user || active_user
+    phone = active_user.mobile_number_encrypted || true_user.mobile_number_encrypted
 
-    with nil <- session.title,
-         nil <- socket.assigns.title_task_ref,
-         %{content: opener} <- Enum.find(socket.assigns.messages, &(&1.role == "user")) do
-      task = Task.async(fn -> Router.generate_title(opener, session_id: session.id) end)
-      assign(socket, :title_task_ref, task.ref)
-    else
-      _ -> socket
+    if session && Session.messages_channel?(session) && Connection.active?(conn) &&
+         is_binary(phone) && phone != "" do
+      outbound = Messaging.maybe_prefix_proxy(content, true_user, active_user)
+      _ = Messaging.send_message(phone, outbound)
+      Messaging.broadcast_session_updated(session.id)
     end
   end
 
-  defp apply_title(socket, {:ok, title}) do
+  defp maybe_generate_title(%{assigns: %{session: nil}} = socket, _trigger), do: socket
+
+  defp maybe_generate_title(
+         %{assigns: %{session: %Session{channel: "messages"}}} = socket,
+         _trigger
+       ),
+       do: socket
+
+  defp maybe_generate_title(%{assigns: %{title_task: %{}}} = socket, _trigger), do: socket
+
+  defp maybe_generate_title(socket, trigger) do
+    session = socket.assigns.session
+    messages = socket.assigns.messages
+    user_turns = user_turn_count(messages)
+    last_titled = socket.assigns.last_titled_turn_count || 0
+
+    if should_refresh_title?(session, user_turns, last_titled, trigger) do
+      transcript =
+        messages
+        |> Enum.filter(&(&1.role in ["user", "assistant"] and &1.content != ""))
+        |> Enum.map(&%{role: &1.role, content: &1.content})
+
+      task =
+        Task.async(fn ->
+          Router.generate_title(transcript,
+            session_id: session.id,
+            current_title: session.title
+          )
+        end)
+
+      assign(socket, :title_task, %{
+        ref: task.ref,
+        session_id: session.id,
+        turn_count: user_turns
+      })
+    else
+      socket
+    end
+  end
+
+  defp should_refresh_title?(%Session{title: nil}, user_turns, _last_titled, _trigger) do
+    user_turns >= 1
+  end
+
+  defp should_refresh_title?(_session, user_turns, last_titled, :turn) do
+    (user_turns == 3 and last_titled < 3) or
+      (user_turns >= 8 and user_turns - last_titled >= 5)
+  end
+
+  defp should_refresh_title?(_session, user_turns, last_titled, trigger)
+       when trigger in [:preserve, :leave] do
+    user_turns >= 2 and user_turns - last_titled >= 2
+  end
+
+  defp should_refresh_title?(_session, _user_turns, _last_titled, _trigger), do: false
+
+  defp user_turn_count(messages) do
+    Enum.count(messages, &(&1.role == "user" and is_binary(&1.content) and &1.content != ""))
+  end
+
+  defp apply_title(%{assigns: %{title_task: nil}} = socket, _result), do: socket
+
+  defp apply_title(socket, {:ok, :keep}) do
+    %{session_id: sid, turn_count: turn_count} = socket.assigns.title_task
+
     socket =
-      case socket.assigns.session do
+      if socket.assigns.session && socket.assigns.session.id == sid do
+        assign(socket, :last_titled_turn_count, turn_count)
+      else
+        socket
+      end
+
+    assign(socket, :title_task, nil)
+  end
+
+  defp apply_title(socket, {:ok, title}) when is_binary(title) and title != "" do
+    %{session_id: sid, turn_count: turn_count} = socket.assigns.title_task
+
+    socket =
+      case Sessions.get_session(sid, me_file(socket).id) do
         nil ->
           socket
 
-        session ->
-          {:ok, session} = Sessions.set_title(session, title)
-          socket |> assign(:session, session) |> assign_sessions()
+        target_session ->
+          {:ok, updated} = Sessions.set_title(target_session, title)
+
+          socket =
+            if socket.assigns.session && socket.assigns.session.id == sid do
+              socket
+              |> assign(:session, updated)
+              |> assign(:last_titled_turn_count, turn_count)
+            else
+              socket
+            end
+
+          assign_sessions(socket)
       end
 
-    assign(socket, :title_task_ref, nil)
+    assign(socket, :title_task, nil)
   end
 
-  defp apply_title(socket, _error), do: assign(socket, :title_task_ref, nil)
+  defp apply_title(socket, _error), do: assign(socket, :title_task, nil)
 
   ## Assigns
 
@@ -365,7 +706,11 @@ defmodule QlariusWeb.QaiLive do
   end
 
   defp assign_sessions(socket) do
-    assign(socket, :sessions, Sessions.list_sessions(me_file(socket).id))
+    me_file_id = me_file(socket).id
+
+    socket
+    |> assign(:sessions, Sessions.list_sessions(me_file_id))
+    |> assign(:messages_session, Sessions.get_messages_session(me_file_id))
   end
 
   defp reload_messages(socket) do
@@ -393,8 +738,12 @@ defmodule QlariusWeb.QaiLive do
 
   # Hard breaks: replies often put each item on its own line with a single
   # newline ("🤙 **Austin local** — …"), which CommonMark would run together.
+  # Bare internal Qadabra app URLs (common in the Messages thread where SMS
+  # needs raw URLs) are masked into clean clickable labels for the in-app UI.
   defp markdown(content) do
-    MDEx.to_html(content,
+    content
+    |> mask_internal_app_urls()
+    |> MDEx.to_html(
       extension: [strikethrough: true, table: true, autolink: true, tasklist: true],
       render: [hardbreaks: true]
     )
@@ -403,6 +752,84 @@ defmodule QlariusWeb.QaiLive do
       {:error, _} -> content
     end
   end
+
+  defp mask_internal_app_urls(content) when is_binary(content) do
+    configured_host = Application.get_env(:qlarius, :public_app_host, "qadabra.app")
+
+    allowed_hosts =
+      [configured_host, "qadabra.app", "www.qadabra.app"]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.map(&String.downcase/1)
+      |> Enum.uniq()
+
+    # Match bare https?://... URLs not already inside markdown link targets ](...)
+    Regex.replace(~r/(?<!\]\()https?:\/\/[^\s<>)\]]+/u, content, fn raw_url ->
+      {clean_url, trailing} = split_trailing_url_punctuation(raw_url)
+
+      case URI.parse(clean_url) do
+        %URI{host: host, port: port, path: path, query: query} when is_binary(host) ->
+          host_key =
+            if is_integer(port) and port not in [80, 443],
+              do: "#{String.downcase(host)}:#{port}",
+              else: String.downcase(host)
+
+          if host_key in allowed_hosts do
+            relative = build_relative_path(path, query)
+            label = label_for_internal_url(path, query)
+            "[#{label}](#{relative})#{trailing}"
+          else
+            raw_url
+          end
+
+        _ ->
+          raw_url
+      end
+    end)
+  end
+
+  defp mask_internal_app_urls(other), do: other
+
+  defp split_trailing_url_punctuation(url) do
+    case Regex.run(~r/^(.*?)([.,!?;:]+)$/u, url) do
+      [_, base, punct] -> {base, punct}
+      _ -> {url, ""}
+    end
+  end
+
+  defp build_relative_path(path, query) do
+    base = if is_binary(path) and path != "", do: path, else: "/"
+    if is_binary(query) and query != "", do: "#{base}?#{query}", else: base
+  end
+
+  defp label_for_internal_url("/me_file_builder", query) do
+    params = URI.decode_query(query || "")
+
+    cond do
+      is_binary(params["q"]) and params["q"] != "" ->
+        "Open #{params["q"]} in MeFile Builder"
+
+      is_binary(params["survey_id"]) and params["survey_id"] != "" ->
+        "Open survey in MeFile Builder"
+
+      is_binary(params["suggestion"]) and params["suggestion"] != "" ->
+        "Review suggestion in MeFile Builder"
+
+      true ->
+        "Open in MeFile Builder"
+    end
+  end
+
+  defp label_for_internal_url("/me_file", query) do
+    case URI.decode_query(query || "")["status"] do
+      "red" -> "Review red warnings in MeFile"
+      "yellow" -> "Review MeFile warnings"
+      _ -> "Open MeFile"
+    end
+  end
+
+  defp label_for_internal_url("/ads", _query), do: "View Sponster ads"
+  defp label_for_internal_url("/text/qai", _query), do: "Connect Qai Messages"
+  defp label_for_internal_url(_path, _query), do: "Open in Qadabra"
 
   defp streaming_text(%{parts: parts}), do: parts |> Enum.reverse() |> IO.iodata_to_binary()
 
@@ -563,28 +990,39 @@ defmodule QlariusWeb.QaiLive do
         </button>
         <div class="qai-bar__center">
           <p class="qai-bar__title">{if @session, do: session_label(@session), else: "New chat"}</p>
-          <%= if @session do %>
-            <button
-              type="button"
-              phx-click="toggle_preserve"
-              class={["qai-keep", Session.preserved?(@session) && "is-kept"]}
-              title={
-                if Session.preserved?(@session),
-                  do: "Kept until you delete it. Tap to make it fleeting.",
-                  else:
-                    "Auto-fleets #{Sessions.fleeting_hours()} hours after your last message. Tap to keep it."
-              }
-            >
-              <.icon
-                name={if Session.preserved?(@session), do: "hero-lock-closed", else: "hero-clock"}
-                class="size-3.5"
-              />
-              {if Session.preserved?(@session), do: "Kept", else: "Fleeting"}
-            </button>
-          <% else %>
-            <span class="qai-keep is-static">
-              <.icon name="hero-clock" class="size-3.5" /> Fleeting
-            </span>
+          <%= cond do %>
+            <% @session && Session.messages_channel?(@session) -> %>
+              <.link
+                navigate={~p"/settings?setting=qai"}
+                class="qai-keep"
+                title={"Messages thread auto-fleets turns older than #{Sessions.messages_retention_days(@current_scope.user.me_file)} days. Tap to adjust in Settings."}
+              >
+                <.icon name="hero-device-phone-mobile" class="size-3.5" />
+                Messages · {Sessions.messages_retention_days(@current_scope.user.me_file)}d fleeting
+              </.link>
+            <% @session != nil -> %>
+              <button
+                type="button"
+                phx-click="toggle_preserve"
+                class={["qai-keep", Session.preserved?(@session) && "is-kept"]}
+                title={
+                  if Session.preserved?(@session),
+                    do: "Kept until you delete it. Tap to make it fleeting.",
+                    else:
+                      "Auto-fleets #{Sessions.fleeting_hours(@current_scope.user.me_file)} hours after your last message. Tap to keep it."
+                }
+              >
+                <.icon
+                  name={if Session.preserved?(@session), do: "hero-lock-closed", else: "hero-clock"}
+                  class="size-3.5"
+                />
+                {if Session.preserved?(@session), do: "Kept", else: "Fleeting"}
+              </button>
+            <% true -> %>
+              <span class="qai-keep is-static">
+                <.icon name="hero-clock" class="size-3.5" />
+                Fleeting ({Sessions.fleeting_hours(@current_scope.user.me_file)}h)
+              </span>
           <% end %>
         </div>
         <button
@@ -601,12 +1039,49 @@ defmodule QlariusWeb.QaiLive do
 
       <%!-- Messages --%>
       <div id="qai-messages" class="qai-thread" phx-hook="QaiScroll">
+        <div
+          :if={!Connection.active?(@qai_connection) && Messaging.configured?()}
+          id="qai-connect-messaging-banner"
+          class="mx-auto mb-3 flex w-full max-w-2xl items-center justify-between gap-3 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 text-left"
+        >
+          <div class="flex items-center gap-3 min-w-0">
+            <img
+              src="/images/qai_avatar.png"
+              alt="Qai"
+              class="h-9 w-9 shrink-0 rounded-xl object-cover"
+            />
+            <div class="min-w-0">
+              <p class="text-sm font-semibold text-base-content">Text Qai in Messages</p>
+              <p class="text-xs text-base-content/70">
+                Get Sponster ad alerts and concierge help right in Apple Messages or SMS.
+              </p>
+            </div>
+          </div>
+          <.link
+            navigate={~p"/text/qai"}
+            class="btn btn-primary btn-sm shrink-0 rounded-full text-xs"
+          >
+            Connect
+          </.link>
+        </div>
+
         <div :if={@messages == [] && @stream == nil} class="qai-empty">
           <img src="/images/qai_logo_image.svg" alt="" class="qai-logo" />
-          <p class="qai-empty__title">Private, fleeting, yours.</p>
+          <p class="qai-empty__title">
+            <%= if @session && Session.messages_channel?(@session) do %>
+              Qai Messages thread
+            <% else %>
+              Private, fleeting, yours.
+            <% end %>
+          </p>
           <p class="qai-empty__copy">
-            Ask anything. Chats auto-fleet {Sessions.fleeting_hours()} hours after your last
-            message unless you keep them.
+            <%= if @session && Session.messages_channel?(@session) do %>
+              Your text conversations with Qai live here. Messages auto-fleet after{" "}
+              {Sessions.messages_retention_days(@current_scope.user.me_file)} days.
+            <% else %>
+              Ask anything. Chats auto-fleet {Sessions.fleeting_hours(@current_scope.user.me_file)} hours
+              after your last message unless you keep them.
+            <% end %>
           </p>
           <p :if={@degraded} class="qai-empty__note">
             <.icon name="hero-exclamation-triangle" class="size-4 shrink-0" />
@@ -704,7 +1179,7 @@ defmodule QlariusWeb.QaiLive do
     """
   end
 
-  # Chat list for the slide-over: current chat tinted, Kept chats marked with a lock.
+  # Chat list for the slide-over: pinned Messages thread on top, then web multi-chats.
   defp render_history(assigns) do
     ~H"""
     <div class="qai-history">
@@ -712,9 +1187,71 @@ defmodule QlariusWeb.QaiLive do
         <.icon name="hero-pencil-square" class="size-4" /> New chat
       </button>
 
+      <div class="mb-3">
+        <p class="px-1 pb-1.5 text-xs font-semibold uppercase tracking-wide text-base-content/50">
+          Messages thread
+        </p>
+        <%= if Connection.active?(@qai_connection) || @messages_session do %>
+          <ul class="surface-panel qai-history__list">
+            <li class={[
+              "qai-history__item",
+              @session && Session.messages_channel?(@session) && "is-current"
+            ]}>
+              <button
+                type="button"
+                class="qai-history__open"
+                phx-click="open_messages_thread"
+              >
+                <span class="qai-history__icon">
+                  <.icon name="hero-device-phone-mobile" class="size-[18px] text-primary" />
+                </span>
+                <span class="qai-history__main">
+                  <span class="qai-history__title flex items-center gap-1.5">
+                    Qai Messages
+                    <span
+                      :if={Connection.active?(@qai_connection)}
+                      class="badge badge-success badge-xs"
+                    >
+                      Connected
+                    </span>
+                  </span>
+                  <span class="qai-history__meta">
+                    Extended fleeting · {Sessions.messages_retention_days(@current_scope.user.me_file)} days
+                  </span>
+                </span>
+              </button>
+            </li>
+          </ul>
+        <% else %>
+          <.link
+            :if={Messaging.configured?()}
+            navigate={~p"/text/qai"}
+            class="surface-panel flex items-center gap-3 rounded-2xl p-3 text-left transition hover:bg-base-200/70"
+          >
+            <img
+              src="/images/qai_avatar.png"
+              alt="Qai"
+              class="h-9 w-9 shrink-0 rounded-xl object-cover"
+            />
+            <span class="flex-1 min-w-0">
+              <span class="block text-sm font-semibold text-base-content">
+                Connect Qai in Messages
+              </span>
+              <span class="block text-xs text-base-content/60">
+                Text Qai directly & get Sponster alerts
+              </span>
+            </span>
+            <.icon name="hero-chevron-right" class="size-4 text-base-content/40" />
+          </.link>
+        <% end %>
+      </div>
+
+      <p class="px-1 pb-1.5 text-xs font-semibold uppercase tracking-wide text-base-content/50">
+        In-app chats
+      </p>
+
       <p :if={@sessions == []} class="qai-history__empty">
-        No chats yet. Fleeting chats auto-fleet {Sessions.fleeting_hours()} hours after your
-        last message.
+        No chats yet. Fleeting chats auto-fleet {Sessions.fleeting_hours(@current_scope.user.me_file)} hours after your last message.
       </p>
 
       <ul :if={@sessions != []} class="surface-panel qai-history__list">

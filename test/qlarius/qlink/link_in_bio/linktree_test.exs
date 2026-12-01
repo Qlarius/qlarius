@@ -116,6 +116,7 @@ defmodule Qlarius.Qlink.LinkInBio.LinktreeTest do
 
   defp next_data(payload) do
     json = Jason.encode!(payload)
+
     ~s(<html><head></head><body><script id="__NEXT_DATA__" type="application/json">#{json}</script></body></html>)
   end
 end

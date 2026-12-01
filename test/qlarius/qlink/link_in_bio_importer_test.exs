@@ -68,7 +68,9 @@ defmodule Qlarius.Qlink.LinkInBioImporterTest do
       })
 
     {:ok, _membership} = Creators.create_creator_membership(creator.id, user.id, :owner)
-    {:ok, _recipient} = Qlarius.Creators.RecipientProvisioning.ensure_recipient_for_creator(creator)
+
+    {:ok, _recipient} =
+      Qlarius.Creators.RecipientProvisioning.ensure_recipient_for_creator(creator)
 
     Creators.get_creator!(creator.id)
   end

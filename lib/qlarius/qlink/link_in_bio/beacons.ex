@@ -12,7 +12,12 @@ defmodule Qlarius.Qlink.LinkInBio.Beacons do
 
       _ ->
         draft = Generic.parse(html, source_url)
-        %{draft | platform: :beacons, warnings: ["Used generic DOM parse for Beacons." | draft.warnings]}
+
+        %{
+          draft
+          | platform: :beacons,
+            warnings: ["Used generic DOM parse for Beacons." | draft.warnings]
+        }
     end
   end
 
@@ -74,7 +79,12 @@ defmodule Qlarius.Qlink.LinkInBio.Beacons do
 
     if sections == [] and flat_links == [] do
       draft = Generic.parse(html, source_url)
-      %{draft | platform: :beacons, warnings: ["Beacons JSON had no links; used generic DOM." | draft.warnings]}
+
+      %{
+        draft
+        | platform: :beacons,
+          warnings: ["Beacons JSON had no links; used generic DOM." | draft.warnings]
+      }
     else
       final_sections =
         cond do
@@ -90,7 +100,12 @@ defmodule Qlarius.Qlink.LinkInBio.Beacons do
 
       if Enum.flat_map(final_sections, & &1.links) == [] do
         draft = Generic.parse(html, source_url)
-        %{draft | platform: :beacons, warnings: ["Beacons JSON had no links; used generic DOM." | draft.warnings]}
+
+        %{
+          draft
+          | platform: :beacons,
+            warnings: ["Beacons JSON had no links; used generic DOM." | draft.warnings]
+        }
       else
         %Draft{
           platform: :beacons,
@@ -124,7 +139,8 @@ defmodule Qlarius.Qlink.LinkInBio.Beacons do
 
             link ->
               if ParseHelpers.social_platform(link.url) do
-                {sections, links, Map.merge(socials, ParseHelpers.extract_social_links([link.url]))}
+                {sections, links,
+                 Map.merge(socials, ParseHelpers.extract_social_links([link.url]))}
               else
                 case List.last(sections) do
                   %{title: _, links: _} = last ->

@@ -62,8 +62,7 @@
           "base_path" => "/tiqit",
           "show_title" => false,
           "content_id" => invitation_content_piece_id(@invitation) || @selected_piece_id,
-          "gift_piece_id" =>
-            gift_highlight_piece_id(@invitation, @gift_claim_succeeded),
+          "gift_piece_id" => gift_highlight_piece_id(@invitation, @gift_claim_succeeded),
           "gift_scope" => gift_embed_scope(@invitation, @gift_claim_succeeded),
           "gift_header_label" =>
             gift_embed_header_label(@invitation, @group, @gift_claim_succeeded),
@@ -99,7 +98,9 @@
                 </p>
                 <.claim_pin_input value={@claim_pin} error={@pin_error} />
               </div>
-              <.browse_link phx-click="dismiss-invitation-overlay">Let me browse first.</.browse_link>
+              <.browse_link phx-click="dismiss-invitation-overlay">
+                Let me browse first.
+              </.browse_link>
             <% true -> %>
               <div class="flex w-full flex-col items-center gap-2">
                 <.connect_button
@@ -111,7 +112,9 @@
                 />
                 <.lede>to claim this pre-paid tiqit.</.lede>
               </div>
-              <.browse_link phx-click="dismiss-invitation-overlay">Let me browse first.</.browse_link>
+              <.browse_link phx-click="dismiss-invitation-overlay">
+                Let me browse first.
+              </.browse_link>
           <% end %>
         <% state when state in [:active_share, :expired_share] -> %>
           <.lede class="font-semibold text-base-content">{@group.title}</.lede>

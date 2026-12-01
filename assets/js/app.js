@@ -4260,12 +4260,35 @@ function popupDoneUrl() {
 
 Hooks.AuthFinalize = {
   mounted() {
-    this.handleEvent("qadabra:finalize-auth", ({ token, csrf_token }) => {
-      this.finalize(token, csrf_token)
+    this.finalizePromise = null
+    this.finalizedOk = false
+
+    this.handleEvent("qadabra:finalize-auth", ({ token, csrf_token, defer_reconnect }) => {
+      this.finalizePromise = this.finalize(token, csrf_token, Boolean(defer_reconnect))
+    })
+
+    this.handleEvent("qadabra:complete-auth-reconnect", async ({ navigate_to } = {}) => {
+      if (this.finalizePromise) {
+        await this.finalizePromise
+      }
+      if (!this.finalizedOk) return
+      this.finishReconnect(navigate_to)
     })
   },
 
-  async finalize(token, csrfTokenOverride) {
+  finishReconnect(navigateTo) {
+    if (this.el.dataset.authPopup === "true") {
+      window.location.href = popupDoneUrl()
+      return
+    }
+    if (navigateTo && typeof navigateTo === "string" && navigateTo.startsWith("/")) {
+      window.location.href = navigateTo
+      return
+    }
+    reconnectLiveSocket()
+  },
+
+  async finalize(token, csrfTokenOverride, deferReconnect = false) {
     const csrf =
       csrfTokenOverride ||
       document.querySelector("meta[name='csrf-token']")?.getAttribute("content") ||
@@ -4292,6 +4315,7 @@ Hooks.AuthFinalize = {
       })
 
       if (res.status === 200 || res.status === 204) {
+        this.finalizedOk = true
         // Cookie-blocking browsers drop the Set-Cookie inside a third-party
         // iframe; the response's one-shot widget_token carries the session
         // into the next socket connect instead.
@@ -4307,14 +4331,10 @@ Hooks.AuthFinalize = {
         } catch (_e) {
           // Extension optional; session finalize already succeeded.
         }
-        // Connect popup: hand off to opener via /auth/popup_done.
-        if (this.el.dataset.authPopup === "true") {
-          window.location.href = popupDoneUrl()
+        if (deferReconnect) {
           return
         }
-        // Server SessionSync.broadcast/2 remounts sibling widget LVs;
-        // reconnect this socket for the new session cookie or widget_token.
-        reconnectLiveSocket()
+        this.finishReconnect(null)
       } else {
         let reason = res.status === 403 ? "forbidden" : "unknown"
         try {
@@ -4329,6 +4349,42 @@ Hooks.AuthFinalize = {
       console.warn("[AuthFinalize] fetch failed", err)
       this.pushEventTo(this.el, "auth:finalize_failed", { reason: "network" })
     }
+  }
+}
+
+Hooks.QaiMessagesLink = {
+  mounted() {
+    this.syncHref()
+  },
+  updated() {
+    this.syncHref()
+  },
+  syncHref() {
+    const isAndroid = /Android/i.test(navigator.userAgent || "")
+    const target = isAndroid ? this.el.dataset.androidUri : this.el.dataset.appleUri
+    if (target) this.el.setAttribute("href", target)
+  }
+}
+
+Hooks.QaiCopyNumber = {
+  mounted() {
+    this.el.addEventListener("click", async () => {
+      const phone = this.el.dataset.phone || ""
+      if (!phone) return
+      try {
+        await navigator.clipboard.writeText(phone)
+        const label = this.el.querySelector("[data-copy-label]")
+        if (label) {
+          const prev = label.textContent
+          label.textContent = "Copied!"
+          window.setTimeout(() => {
+            label.textContent = prev
+          }, 1800)
+        }
+      } catch (_err) {
+        // Clipboard unavailable; ignore gracefully.
+      }
+    })
   }
 }
 

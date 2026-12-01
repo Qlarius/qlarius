@@ -66,7 +66,10 @@ defmodule QlariusWeb.ReferralsLive do
       |> assign(:referral_code_input, "")
       |> assign(:referral_error, nil)
       |> assign(:show_referral_form, referral == nil && can_add)
-      |> assign(:referral_days_remaining, referral_days_remaining(socket.assigns.current_scope.user))
+      |> assign(
+        :referral_days_remaining,
+        referral_days_remaining(socket.assigns.current_scope.user)
+      )
       |> assign(:pending_clicks_count, pending_clicks_count)
       |> assign(:total_paid, total_paid)
       |> assign(:next_payout_date, next_payout_date)

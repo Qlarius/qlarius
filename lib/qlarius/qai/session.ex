@@ -19,11 +19,13 @@ defmodule Qlarius.Qai.Session do
   alias Qlarius.YouData.MeFiles.MeFile
 
   @title_max_length 120
+  @channels ~w(web messages)
 
   @type t :: %__MODULE__{}
 
   schema "qai_sessions" do
     field :title, :string
+    field :channel, :string, default: "web"
     field :expires_at, :utc_datetime
     field :preserved_at, :utc_datetime
 
@@ -34,15 +36,21 @@ defmodule Qlarius.Qai.Session do
   end
 
   def title_max_length, do: @title_max_length
+  def channels, do: @channels
 
   def changeset(session, attrs) do
     session
-    |> cast(attrs, [:me_file_id, :title, :expires_at, :preserved_at])
-    |> validate_required([:me_file_id])
+    |> cast(attrs, [:me_file_id, :title, :channel, :expires_at, :preserved_at])
+    |> validate_required([:me_file_id, :channel])
+    |> validate_inclusion(:channel, @channels)
     |> truncate_title()
     |> foreign_key_constraint(:me_file_id)
   end
 
+  def messages_channel?(%__MODULE__{channel: "messages"}), do: true
+  def messages_channel?(_), do: false
+
+  def preserved?(%__MODULE__{channel: "messages"}), do: false
   def preserved?(%__MODULE__{expires_at: nil}), do: true
   def preserved?(%__MODULE__{}), do: false
 

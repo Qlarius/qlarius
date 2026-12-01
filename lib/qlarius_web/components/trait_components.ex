@@ -171,43 +171,43 @@ defmodule QlariusWeb.Components.TraitComponents do
 
     ~H"""
     <div class="trait-tag-stack">
-    <div class="trait-tag-wrap">
-      <.trait_signal :if={@tags_traits != []} quality={@quality} />
-      <%!-- Blank tags pulse like the List view's empty prompt, staggered per trait --%>
-      <div
-        id={"trait-card-#{@parent_trait_id}"}
-        class={[
-          "trait-card-animate trait-tag",
-          @tags_traits == [] && "trait-tag--empty empty-trait-header-strobe",
-          @tap_to_edit? && "trait-tag--editable"
-        ]}
-        style={@tags_traits == [] && "--animation-delay: #{rem(abs(@parent_trait_id), 2000)}ms"}
-        phx-click={@tap_to_edit? && "edit_tags"}
-        phx-value-id={@tap_to_edit? && @parent_trait_id}
-      >
-        <span class="trait-tag__name">
-          {@parent_trait_name}
-          <.icon :if={@tap_to_edit?} name="hero-chevron-right" class="h-4 w-4 shrink-0" />
-        </span>
-        <span :if={@tags_traits != []} class="trait-tag__values">
-          {Enum.map_join(@tags_traits, " · ", fn {_tag_id, tag_value, _order} -> tag_value end)}
-        </span>
-        <span :if={@tags_traits == []} class="trait-tag__empty">
-          {empty_tag_tease_message()}
-          <button
-            :if={@show_inline_skip?}
-            type="button"
-            phx-click="skip_parent_trait"
-            phx-value-id={@parent_trait_id}
-            class="trait-tag__skip"
-          >
-            Skip
-          </button>
-        </span>
-        <span :if={@match_note} class="trait-match" title={@match_note}>{@match_note}</span>
+      <div class="trait-tag-wrap">
+        <.trait_signal :if={@tags_traits != []} quality={@quality} />
+        <%!-- Blank tags pulse like the List view's empty prompt, staggered per trait --%>
+        <div
+          id={"trait-card-#{@parent_trait_id}"}
+          class={[
+            "trait-card-animate trait-tag",
+            @tags_traits == [] && "trait-tag--empty empty-trait-header-strobe",
+            @tap_to_edit? && "trait-tag--editable"
+          ]}
+          style={@tags_traits == [] && "--animation-delay: #{rem(abs(@parent_trait_id), 2000)}ms"}
+          phx-click={@tap_to_edit? && "edit_tags"}
+          phx-value-id={@tap_to_edit? && @parent_trait_id}
+        >
+          <span class="trait-tag__name">
+            {@parent_trait_name}
+            <.icon :if={@tap_to_edit?} name="hero-chevron-right" class="h-4 w-4 shrink-0" />
+          </span>
+          <span :if={@tags_traits != []} class="trait-tag__values">
+            {Enum.map_join(@tags_traits, " · ", fn {_tag_id, tag_value, _order} -> tag_value end)}
+          </span>
+          <span :if={@tags_traits == []} class="trait-tag__empty">
+            {empty_tag_tease_message()}
+            <button
+              :if={@show_inline_skip?}
+              type="button"
+              phx-click="skip_parent_trait"
+              phx-value-id={@parent_trait_id}
+              class="trait-tag__skip"
+            >
+              Skip
+            </button>
+          </span>
+          <span :if={@match_note} class="trait-match" title={@match_note}>{@match_note}</span>
+        </div>
       </div>
-    </div>
-    <p :if={@nudge} class="trait-nudge">{@nudge}</p>
+      <p :if={@nudge} class="trait-nudge">{@nudge}</p>
     </div>
     """
   end

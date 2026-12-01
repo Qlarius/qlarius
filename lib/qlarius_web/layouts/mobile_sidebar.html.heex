@@ -156,7 +156,8 @@
         "flex size-9 items-center justify-center rounded-full border-2",
         if(mobile_menu_active?(assigns[:current_path], "/settings"),
           do: "border-primary/30 bg-primary/15 text-primary",
-          else: "border-base-300 bg-base-300 text-base-content [&>span]:opacity-75 hover:[&>span]:opacity-100"
+          else:
+            "border-base-300 bg-base-300 text-base-content [&>span]:opacity-75 hover:[&>span]:opacity-100"
         )
       ]}
     >

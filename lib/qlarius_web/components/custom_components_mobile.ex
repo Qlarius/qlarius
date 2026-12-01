@@ -301,7 +301,10 @@ defmodule QlariusWeb.Components.CustomComponentsMobile do
     assigns =
       assigns
       |> assign(:slots, slots)
-      |> assign(:aria_label, assigns.aria_label || "Enter #{assigns.length}-digit verification code")
+      |> assign(
+        :aria_label,
+        assigns.aria_label || "Enter #{assigns.length}-digit verification code"
+      )
       |> assign(:slot_active_class, slot_active_class)
 
     ~H"""

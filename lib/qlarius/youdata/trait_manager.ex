@@ -558,7 +558,8 @@ defmodule Qlarius.YouData.TraitManager do
           "input_type" => parent.input_type,
           "is_active" => Map.get(attrs, "is_active", true),
           "is_skipped_tag" => skipped_tag?(attrs["is_skipped_tag"]),
-          "is_exclusive" => truthy_flag?(attrs["is_exclusive"]) or skipped_tag?(attrs["is_skipped_tag"]),
+          "is_exclusive" =>
+            truthy_flag?(attrs["is_exclusive"]) or skipped_tag?(attrs["is_skipped_tag"]),
           "display_order" => order,
           "added_by" => scope.true_user.id,
           "modified_by" => scope.true_user.id

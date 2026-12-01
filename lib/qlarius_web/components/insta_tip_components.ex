@@ -159,8 +159,7 @@ defmodule QlariusWeb.InstaTipComponents do
               to <span class="font-semibold">{@recipient_name}</span>
             </div>
             <p :if={@alternative?} class="text-sm text-base-content/80 mt-3">
-              You selected {format_usd(@requested_amount)}.
-              {format_usd(@amount)} from attention sales can be tipped instead.
+              You selected {format_usd(@requested_amount)}. {format_usd(@amount)} from attention sales can be tipped instead.
             </p>
             <p :if={@notice} class="text-sm text-base-content/70 mt-3">
               {@notice}

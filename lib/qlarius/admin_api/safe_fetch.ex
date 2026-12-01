@@ -31,7 +31,8 @@ defmodule Qlarius.AdminApi.SafeFetch do
 
   def public_address?(address), do: not blocked_address?(address)
 
-  defp fetch_hop(_url, _opts, hops) when hops > @max_redirects, do: {:error, :image_redirect_limit}
+  defp fetch_hop(_url, _opts, hops) when hops > @max_redirects,
+    do: {:error, :image_redirect_limit}
 
   defp fetch_hop(url, opts, hops) do
     with {:ok, uri} <- https_uri(url),

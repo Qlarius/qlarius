@@ -38,7 +38,12 @@ defmodule Qlarius.Accounts.User do
 
   def changeset(user, attrs) do
     user
-    |> cast(attrs, [:alias, :role, :timezone, :fleet_after_hours])
+    |> cast(attrs, [
+      :alias,
+      :role,
+      :timezone,
+      :fleet_after_hours
+    ])
     |> validate_required([:alias])
     |> validate_inclusion(
       :timezone,

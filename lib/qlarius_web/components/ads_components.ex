@@ -989,7 +989,9 @@ defmodule QlariusWeb.Components.AdsComponents do
               force_light={@force_light}
             />
             <span class="ml-auto flex shrink-0 items-center gap-2 leading-none text-green-600">
-              <span class="text-base font-bold">{format_duration(@offer.media_run.media_piece.duration || 0)}</span>
+              <span class="text-base font-bold">
+                {format_duration(@offer.media_run.media_piece.duration || 0)}
+              </span>
               <.icon name="hero-chevron-double-right" class="h-6 w-6" />
             </span>
           </div>

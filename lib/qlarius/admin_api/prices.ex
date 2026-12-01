@@ -11,7 +11,8 @@ defmodule Qlarius.AdminApi.Prices do
   end
 
   defp forbidden?(map) when is_map(map) do
-    Enum.any?(@keys, &Map.has_key?(map, &1)) or Enum.any?(map, fn {_key, value} -> forbidden?(value) end)
+    Enum.any?(@keys, &Map.has_key?(map, &1)) or
+      Enum.any?(map, fn {_key, value} -> forbidden?(value) end)
   end
 
   defp forbidden?(list) when is_list(list), do: Enum.any?(list, &forbidden?/1)

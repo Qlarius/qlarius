@@ -15,12 +15,14 @@ defmodule Qlarius.Notifications.Log do
     field :failure_reason, :string
 
     belongs_to :user, Qlarius.Accounts.User
+    belongs_to :me_file, Qlarius.YouData.MeFiles.MeFile
   end
 
   def changeset(log, attrs) do
     log
     |> cast(attrs, [
       :user_id,
+      :me_file_id,
       :notification_type,
       :channel,
       :title,
@@ -33,5 +35,7 @@ defmodule Qlarius.Notifications.Log do
       :failure_reason
     ])
     |> validate_required([:user_id, :notification_type, :channel, :sent_at])
+    |> foreign_key_constraint(:user_id)
+    |> foreign_key_constraint(:me_file_id)
   end
 end

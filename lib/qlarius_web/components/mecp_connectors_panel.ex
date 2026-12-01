@@ -174,8 +174,7 @@ defmodule QlariusWeb.MeCPConnectorsPanel do
       <div :if={@new_token} class="card bg-base-200 border border-success">
         <div class="card-body gap-3">
           <h3 class="card-title text-base">
-            <.icon name="hero-key" class="w-5 h-5 text-success" />
-            Token for {@new_token.client_name}
+            <.icon name="hero-key" class="w-5 h-5 text-success" /> Token for {@new_token.client_name}
           </h3>
           <p class="text-sm text-base-content/70">
             Copy this now. It is shown only once. Paste it as a Bearer token in
@@ -186,7 +185,11 @@ defmodule QlariusWeb.MeCPConnectorsPanel do
             {@new_token.token}
           </code>
           <div class="card-actions justify-end">
-            <button class="btn btn-sm btn-ghost rounded-full" phx-click="dismiss_token" phx-target={@myself}>
+            <button
+              class="btn btn-sm btn-ghost rounded-full"
+              phx-click="dismiss_token"
+              phx-target={@myself}
+            >
               Done
             </button>
           </div>

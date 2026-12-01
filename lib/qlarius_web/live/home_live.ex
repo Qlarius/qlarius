@@ -98,7 +98,8 @@ defmodule QlariusWeb.HomeLive do
   defp find_nudge(socket, key), do: Enum.find(socket.assigns.nudges, &(&1.key == key))
 
   defp load_home_extras(me_file, scope, trait_count) do
-    nudges = Nudges.for_home(me_file, trait_count)
+    true_user_id = scope && scope.true_user && scope.true_user.id
+    nudges = Nudges.for_home(me_file, trait_count, DateTime.utc_now(), true_user_id: true_user_id)
     Nudges.record_shown(me_file.id, nudges)
 
     %{
@@ -278,7 +279,7 @@ defmodule QlariusWeb.HomeLive do
                   </:value>
                   <:stats>
                     <div class={[
-                      is_integer(@review_trait_count) and @review_trait_count > 0 &&
+                      (is_integer(@review_trait_count) and @review_trait_count > 0) &&
                         "home-stat-grid--2"
                     ]}>
                       <div class="home-stat">

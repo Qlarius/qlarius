@@ -1,34 +1,59 @@
 defmodule Qlarius.Qai.Sessions do
   @moduledoc """
-  Qai chat session lifecycle: fleeting by default, preserve opt-in.
+  Qai chat session lifecycle: fleeting by default, preserve opt-in for web
+  multi-chat sessions, and a dedicated rolling-window thread for Messages.
 
   Every session-touching write (create, message append, rename) restarts the
-  fleet clock unless the session is preserved, so a conversation only expires
-  after a full fleeting window of inactivity. Reads exclude expired sessions
-  even before the hourly sweep hard-deletes them, so an expired chat never
-  reappears in the UI between sweeps.
+  fleet clock unless the session is preserved or a Messages channel session.
+  Messages sessions live permanently as a single container per MeFile while
+  their individual turns auto-fleet after the user's configured retention
+  window (14 days by default).
   """
 
   import Ecto.Query
 
   alias Qlarius.Qai.{Message, Session}
   alias Qlarius.Repo
+  alias Qlarius.YouData.MeFiles.MeFile
 
   @fleeting_hours 24
+  @messages_retention_days 14
 
   def fleeting_hours do
     Application.get_env(:qlarius, :qai, [])
     |> Keyword.get(:fleeting_hours, @fleeting_hours)
   end
 
+  def fleeting_hours(%MeFile{qai_chat_fleet_after_hours: hours})
+      when is_integer(hours) and hours > 0,
+      do: hours
+
+  def fleeting_hours(_), do: fleeting_hours()
+
+  def messages_retention_days do
+    Application.get_env(:qlarius, :qai, [])
+    |> Keyword.get(:messages_retention_days, @messages_retention_days)
+  end
+
+  def messages_retention_days(%MeFile{qai_messages_fleet_after_days: days})
+      when is_integer(days) and days > 0,
+      do: days
+
+  def messages_retention_days(_), do: messages_retention_days()
+
   ## Sessions
 
   def create_session(me_file_id, attrs \\ %{}) do
+    attrs = Map.new(attrs)
+    channel = Map.get(attrs, :channel) || Map.get(attrs, "channel") || "web"
+    fleet_hours = Map.get(attrs, :fleet_after_hours) || fleeting_hours()
+
     attrs =
       attrs
-      |> Map.new()
+      |> Map.delete(:fleet_after_hours)
       |> Map.put(:me_file_id, me_file_id)
-      |> Map.put_new(:expires_at, next_expiry())
+      |> Map.put(:channel, channel)
+      |> maybe_put_default_expiry(channel, fleet_hours)
 
     %Session{}
     |> Session.changeset(attrs)
@@ -42,22 +67,69 @@ defmodule Qlarius.Qai.Sessions do
     |> Repo.one()
   end
 
+  @doc "Lists live web multi-chat sessions (excludes the pinned Messages thread)."
   def list_sessions(me_file_id) do
     live_sessions(me_file_id)
+    |> where([s], s.channel == "web")
     |> order_by([s], desc: s.updated_at, desc: s.id)
     |> Repo.all()
   end
 
-  @doc "Restarts the fleet clock (no-op for preserved sessions)."
-  def touch_session(%Session{expires_at: nil} = session), do: {:ok, session}
+  def get_messages_session(me_file_id) do
+    Session
+    |> where([s], s.me_file_id == ^me_file_id and s.channel == "messages")
+    |> order_by([s], asc: s.id)
+    |> limit(1)
+    |> Repo.one()
+  end
 
-  def touch_session(%Session{} = session) do
+  def get_or_create_messages_session(me_file_id) do
+    case get_messages_session(me_file_id) do
+      %Session{} = session ->
+        {:ok, session}
+
+      nil ->
+        create_session(me_file_id, %{channel: "messages", title: "Messages"})
+    end
+  end
+
+  def clear_messages_session(me_file_id) do
+    case get_messages_session(me_file_id) do
+      nil ->
+        0
+
+      %Session{id: session_id} ->
+        {count, _} =
+          Message
+          |> where([m], m.qai_session_id == ^session_id)
+          |> Repo.delete_all()
+
+        count
+    end
+  end
+
+  @doc "Restarts the fleet clock (no-op for preserved or messages-channel sessions)."
+  def touch_session(session, opts \\ [])
+
+  def touch_session(%Session{channel: "messages"} = session, _opts) do
     session
-    |> Session.changeset(%{expires_at: next_expiry()})
+    |> Ecto.Changeset.change(updated_at: now())
+    |> Repo.update()
+  end
+
+  def touch_session(%Session{expires_at: nil} = session, _opts), do: {:ok, session}
+
+  def touch_session(%Session{} = session, opts) do
+    hours = Keyword.get(opts, :fleet_after_hours) || fleeting_hours()
+
+    session
+    |> Session.changeset(%{expires_at: next_expiry(hours)})
     |> Repo.update()
   end
 
   @doc "Opts the session out of fleeting; it persists until deleted."
+  def preserve_session(%Session{channel: "messages"} = session), do: {:ok, session}
+
   def preserve_session(%Session{} = session) do
     session
     |> Session.changeset(%{expires_at: nil, preserved_at: now()})
@@ -65,9 +137,15 @@ defmodule Qlarius.Qai.Sessions do
   end
 
   @doc "Returns a preserved session to fleeting with a fresh clock."
-  def fleet_session(%Session{} = session) do
+  def fleet_session(session, opts \\ [])
+
+  def fleet_session(%Session{channel: "messages"} = session, _opts), do: {:ok, session}
+
+  def fleet_session(%Session{} = session, opts) do
+    hours = Keyword.get(opts, :fleet_after_hours) || fleeting_hours()
+
     session
-    |> Session.changeset(%{expires_at: next_expiry(), preserved_at: nil})
+    |> Session.changeset(%{expires_at: next_expiry(hours), preserved_at: nil})
     |> Repo.update()
   end
 
@@ -87,21 +165,49 @@ defmodule Qlarius.Qai.Sessions do
   ends via `finalize_message/3`.
   """
   def add_message(%Session{} = session, role, content \\ "", opts \\ []) do
+    attrs =
+      %{
+        qai_session_id: session.id,
+        role: role,
+        content: content,
+        model: Keyword.get(opts, :model),
+        external_id: Keyword.get(opts, :external_id),
+        delivery_status: Keyword.get(opts, :delivery_status),
+        metadata: Keyword.get(opts, :metadata, %{})
+      }
+      |> maybe_put(:usage, Keyword.get(opts, :usage))
+
     %Message{}
-    |> Message.changeset(%{
-      qai_session_id: session.id,
-      role: role,
-      content: content,
-      model: Keyword.get(opts, :model)
-    })
+    |> Message.changeset(attrs)
     |> Repo.insert()
     |> case do
       {:ok, message} ->
-        {:ok, _} = touch_session(session)
+        {:ok, _} = touch_session(session, Keyword.take(opts, [:fleet_after_hours]))
         {:ok, message}
 
       error ->
         error
+    end
+  end
+
+  def message_exists_by_external_id?(nil), do: false
+
+  def message_exists_by_external_id?(external_id) when is_binary(external_id) do
+    Message
+    |> where([m], m.external_id == ^external_id)
+    |> Repo.exists?()
+  end
+
+  def update_delivery_status(external_id, status)
+      when is_binary(external_id) and is_binary(status) do
+    case Repo.get_by(Message, external_id: external_id) do
+      nil ->
+        {:error, :not_found}
+
+      message ->
+        message
+        |> Message.changeset(%{delivery_status: status})
+        |> Repo.update()
     end
   end
 
@@ -131,6 +237,15 @@ defmodule Qlarius.Qai.Sessions do
     |> Repo.all()
   end
 
+  def list_recent_messages(session_id, limit \\ 24) do
+    Message
+    |> where([m], m.qai_session_id == ^session_id)
+    |> order_by([m], desc: m.id)
+    |> limit(^limit)
+    |> Repo.all()
+    |> Enum.reverse()
+  end
+
   @doc "Deletes the trailing assistant message (regenerate). Returns :ok either way."
   def delete_last_assistant_message(session_id) do
     Message
@@ -147,18 +262,55 @@ defmodule Qlarius.Qai.Sessions do
   ## Sweep
 
   @doc """
-  Hard-deletes every expired session; messages go with them via the FK
-  cascade. Returns the number of sessions removed.
+  Hard-deletes every expired web session; messages go with them via the FK
+  cascade. Messages-channel sessions are retained while old turns are pruned
+  by `prune_expired_messages_channel/1`.
   """
   def sweep_expired(now \\ nil) do
     now = now || now()
 
     {count, _} =
       Session
-      |> where([s], not is_nil(s.expires_at) and s.expires_at <= ^now)
+      |> where([s], s.channel == "web" and not is_nil(s.expires_at) and s.expires_at <= ^now)
       |> Repo.delete_all()
 
     count
+  end
+
+  @doc """
+  Prunes individual `qai_messages` rows on `"messages"` channel sessions that
+  are older than each MeFile's configured `qai_messages_fleet_after_days` window.
+  """
+  def prune_expired_messages_channel(now \\ nil) do
+    now = now || now()
+
+    sessions_with_days =
+      from(s in Session,
+        join: mf in MeFile,
+        on: mf.id == s.me_file_id,
+        where: s.channel == "messages",
+        select: {s.id, coalesce(mf.qai_messages_fleet_after_days, ^messages_retention_days())}
+      )
+      |> Repo.all()
+
+    Enum.reduce(sessions_with_days, 0, fn {session_id, days}, acc ->
+      cutoff = DateTime.add(now, -days * 86_400, :second)
+
+      {deleted, _} =
+        Message
+        |> where([m], m.qai_session_id == ^session_id and m.inserted_at <= ^cutoff)
+        |> Repo.delete_all()
+
+      acc + deleted
+    end)
+  end
+
+  defp maybe_put_default_expiry(attrs, "messages", _fleet_hours) do
+    Map.put(attrs, :expires_at, nil)
+  end
+
+  defp maybe_put_default_expiry(attrs, _channel, fleet_hours) do
+    Map.put_new(attrs, :expires_at, next_expiry(fleet_hours))
   end
 
   defp live_sessions(me_file_id) do
@@ -169,7 +321,7 @@ defmodule Qlarius.Qai.Sessions do
     |> where([s], is_nil(s.expires_at) or s.expires_at > ^now)
   end
 
-  defp next_expiry, do: DateTime.add(now(), fleeting_hours() * 3600, :second)
+  defp next_expiry(hours), do: DateTime.add(now(), hours * 3600, :second)
 
   defp now, do: DateTime.truncate(DateTime.utc_now(), :second)
 end

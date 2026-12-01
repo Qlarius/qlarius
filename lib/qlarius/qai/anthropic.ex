@@ -45,14 +45,17 @@ defmodule Qlarius.Qai.Anthropic do
     end
   end
 
-  @doc "One-shot (non-streaming) Messages API call for small utility requests."
+  @doc "One-shot (non-streaming) Messages API call for utility and headless Messages turns."
   def complete(params) when is_map(params) do
     with {:ok, api_key} <- fetch_api_key() do
       case request(params, api_key, []) do
         {:ok, %Req.Response{status: 200, body: body}} ->
+          blocks = parse_blocks(body["content"])
+
           {:ok,
            %{
              content: text_content(body["content"]),
+             blocks: blocks,
              model: body["model"],
              stop_reason: body["stop_reason"],
              usage: body["usage"] || %{}
@@ -66,6 +69,21 @@ defmodule Qlarius.Qai.Anthropic do
       end
     end
   end
+
+  defp parse_blocks(blocks) when is_list(blocks) do
+    Enum.flat_map(blocks, fn
+      %{"type" => "text", "text" => text} when is_binary(text) ->
+        [%{type: "text", text: text}]
+
+      %{"type" => "tool_use", "id" => id, "name" => name} = block ->
+        [%{type: "tool_use", id: id, name: name, input: block["input"] || %{}}]
+
+      _ ->
+        []
+    end)
+  end
+
+  defp parse_blocks(_), do: []
 
   def configured?, do: match?({:ok, _}, fetch_api_key())
 
@@ -126,9 +144,14 @@ defmodule Qlarius.Qai.Anthropic do
        ) do
     started =
       case block do
-        %{"type" => "text"} -> %{type: "text", parts: []}
-        %{"type" => "tool_use", "id" => id, "name" => name} -> %{type: "tool_use", id: id, name: name, json: []}
-        %{"type" => other} -> %{type: other}
+        %{"type" => "text"} ->
+          %{type: "text", parts: []}
+
+        %{"type" => "tool_use", "id" => id, "name" => name} ->
+          %{type: "tool_use", id: id, name: name, json: []}
+
+        %{"type" => other} ->
+          %{type: other}
       end
 
     %{state | blocks: Map.put(state.blocks, index, started)}
@@ -149,7 +172,8 @@ defmodule Qlarius.Qai.Anthropic do
         fun.({:delta, text})
         %{state | blocks: Map.put(state.blocks, index, %{type: "text", parts: [text]})}
 
-      {%{"type" => "input_json_delta", "partial_json" => json}, %{type: "tool_use", json: acc} = block} ->
+      {%{"type" => "input_json_delta", "partial_json" => json},
+       %{type: "tool_use", json: acc} = block} ->
         %{state | blocks: Map.put(state.blocks, index, %{block | json: [json | acc]})}
 
       # thinking deltas and anything newer.

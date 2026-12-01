@@ -74,6 +74,42 @@ defmodule Qlarius.Secrets do
     fetch_cloak_key_from_source()
   end
 
+  @doc """
+  Fetches Sendblue messaging config without cache. Safe to call during boot (runtime.exs).
+  """
+  def fetch_sendblue_config_no_cache do
+    fetch_sendblue_config_from_source()
+  end
+
+  defp fetch_sendblue_config_from_source do
+    if use_aws_ssm?() do
+      %{
+        api_key_id:
+          fetch_optional_parameter("/qlarius/sendblue/api-key-id") ||
+            System.get_env("SENDBLUE_API_KEY_ID", ""),
+        api_secret:
+          fetch_optional_parameter("/qlarius/sendblue/api-secret") ||
+            System.get_env("SENDBLUE_API_SECRET", ""),
+        webhook_secret:
+          fetch_optional_parameter("/qlarius/sendblue/webhook-secret") ||
+            System.get_env("SENDBLUE_WEBHOOK_SECRET", "")
+      }
+    else
+      %{
+        api_key_id: System.get_env("SENDBLUE_API_KEY_ID", ""),
+        api_secret: System.get_env("SENDBLUE_API_SECRET", ""),
+        webhook_secret: System.get_env("SENDBLUE_WEBHOOK_SECRET", "")
+      }
+    end
+  end
+
+  defp fetch_optional_parameter(name) do
+    case fetch_parameter(name) do
+      {:ok, value} -> value
+      _ -> nil
+    end
+  end
+
   defp fetch_twilio_config_from_source do
     if use_aws_ssm?() do
       fetch_from_aws_ssm()

@@ -89,7 +89,8 @@ defmodule Qlarius.Browsers.InAppClassifierTest do
     ua =
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22G100"
 
-    assert %{family: :in_app_webview, os: :ios, confidence: :medium} = InAppClassifier.classify(ua)
+    assert %{family: :in_app_webview, os: :ios, confidence: :medium} =
+             InAppClassifier.classify(ua)
   end
 
   test "snapchat in-app" do
@@ -135,7 +136,10 @@ defmodule Qlarius.Browsers.InAppClassifierTest do
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22G100"
 
     assert %{family: :reddit, os: :ios, confidence: :medium} =
-             InAppClassifier.classify_with_referer(ua, "https://www.reddit.com/r/elixir/comments/abc/")
+             InAppClassifier.classify_with_referer(
+               ua,
+               "https://www.reddit.com/r/elixir/comments/abc/"
+             )
   end
 
   test "escape_directions_style uses OS-specific toolbar hints for X and Reddit" do

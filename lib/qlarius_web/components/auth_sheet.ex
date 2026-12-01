@@ -117,7 +117,10 @@ defmodule QlariusWeb.Components.AuthSheet do
      |> assign(:modal_overlay_visible, false)
      |> assign(:modal_exiting, false)
      |> assign(:exit_timer_ref, nil)
-     |> assign(:popup, false)}
+     |> assign(:popup, false)
+     |> assign(:created_user_alias, nil)
+     |> assign(:welcome_show_qai_card, false)
+     |> assign(:essentials_survey_id, nil)}
   end
 
   @impl true
@@ -557,6 +560,27 @@ defmodule QlariusWeb.Components.AuthSheet do
     {:noreply, assign(socket, :state, :alias)}
   end
 
+  def handle_event("welcome_show_qai", _params, socket) do
+    {:noreply, assign(socket, :welcome_show_qai_card, true)}
+  end
+
+  def handle_event("welcome_back_to_choices", _params, socket) do
+    {:noreply, assign(socket, :welcome_show_qai_card, false)}
+  end
+
+  def handle_event("complete_welcome", params, socket) do
+    navigate_to =
+      case Map.get(params, "navigate_to") do
+        "/" <> _ = path -> path
+        _ -> nil
+      end
+
+    {:noreply,
+     socket
+     |> assign(:state, :finalizing)
+     |> push_event("qadabra:complete-auth-reconnect", %{navigate_to: navigate_to})}
+  end
+
   def handle_event("submit_signup", _params, socket) do
     if can_complete?(socket.assigns) do
       create_user_and_finalize(socket)
@@ -745,6 +769,28 @@ defmodule QlariusWeb.Components.AuthSheet do
      |> push_event("qadabra:finalize-auth", %{token: token})}
   end
 
+  defp finalize_new_user_with_welcome(socket, user) do
+    token =
+      FinalizeToken.sign(%{
+        user_id: user.id,
+        resume: socket.assigns.resume,
+        surface: surface_to_string(socket.assigns.surface)
+      })
+
+    essentials_id = Qlarius.System.get_global_variable_int("STRONG_START_SURVEY_ID", nil)
+
+    {:noreply,
+     socket
+     |> assign(:state, :signup_welcome)
+     |> assign(:created_user_alias, user.alias)
+     |> assign(:welcome_show_qai_card, false)
+     |> assign(:essentials_survey_id, essentials_id)
+     |> assign(:verification_code_error, nil)
+     |> assign(:finalize_error, nil)
+     |> assign(:signup_error, nil)
+     |> push_event("qadabra:finalize-auth", %{token: token, defer_reconnect: true})}
+  end
+
   # --------------------------------------------------------------------
   # Sign-up step progression
   # --------------------------------------------------------------------
@@ -811,7 +857,7 @@ defmodule QlariusWeb.Components.AuthSheet do
         })
 
         maybe_activate_dev_proxy(socket, user)
-        finalize_for_user(socket, user)
+        finalize_new_user_with_welcome(socket, user)
 
       {:error, failed_step, _failed_value, _changes_so_far} ->
         # Intentionally NOT logging `failed_value` — it may contain
@@ -1262,7 +1308,7 @@ defmodule QlariusWeb.Components.AuthSheet do
                 else: "animate-auth-sheet-backdrop"
               )
             ]}
-            phx-click={@on_cancel}
+            phx-click={close_action(assigns)}
           />
 
           <%!--
@@ -1282,12 +1328,12 @@ defmodule QlariusWeb.Components.AuthSheet do
                 else: "animate-auth-sheet-panel"
               )
             ]}
-            phx-window-keydown={@on_cancel}
+            phx-window-keydown={close_action(assigns)}
             phx-key="escape"
           >
             <button
               type="button"
-              phx-click={@on_cancel}
+              phx-click={close_action(assigns)}
               class="auth-close"
               aria-label="Close"
             >
@@ -1680,6 +1726,43 @@ defmodule QlariusWeb.Components.AuthSheet do
     </div>
     """
   end
+
+  defp render_state(%{state: :signup_welcome} = assigns) do
+    welcome_context =
+      if assigns.surface == :on_connect_page and not assigns.popup do
+        :direct
+      else
+        :embedded
+      end
+
+    essentials_href =
+      case assigns.essentials_survey_id do
+        id when is_integer(id) -> "/me_file_builder?survey_id=#{id}"
+        _ -> "/me_file_builder"
+      end
+
+    assigns =
+      assigns
+      |> assign(:welcome_context, welcome_context)
+      |> assign(:essentials_href, essentials_href)
+
+    ~H"""
+    <AuthSteps.signup_welcome_panel
+      alias={@created_user_alias || @alias}
+      welcome_context={@welcome_context}
+      connect_brand={@connect_brand}
+      essentials_href={@essentials_href}
+      show_qai_card={@welcome_show_qai_card}
+      target={@myself}
+    />
+    """
+  end
+
+  defp close_action(%{state: :signup_welcome, myself: myself}) do
+    JS.push("complete_welcome", target: myself)
+  end
+
+  defp close_action(%{on_cancel: on_cancel}), do: on_cancel
 
   # --------------------------------------------------------------------
   # Sub-components: nav

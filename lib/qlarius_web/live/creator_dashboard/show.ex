@@ -590,7 +590,7 @@ defmodule QlariusWeb.CreatorDashboard.Show do
                         </.link>
                         <p class="text-xs text-base-content/50">
                           {catalog.type |> to_string() |> String.capitalize()}
-                          <span :if={catalog.recipient}> ·    {catalog.recipient.name}</span>
+                          <span :if={catalog.recipient}> ·       {catalog.recipient.name}</span>
                         </p>
                       </div>
                       <.link navigate={~p"/creators/catalogs/#{catalog.id}"} class="btn btn-sm">

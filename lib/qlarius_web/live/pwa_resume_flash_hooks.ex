@@ -38,4 +38,3 @@ defmodule QlariusWeb.PWAResumeFlashHooks do
     {:cont, socket}
   end
 end
-

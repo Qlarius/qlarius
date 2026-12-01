@@ -8,7 +8,9 @@ defmodule Qlarius.Qai.EconomicsTest do
 
   defp assistant_turn!(session, usage, opts \\ []) do
     {:ok, draft} =
-      Sessions.add_message(session, "assistant", "", model: Keyword.get(opts, :model, "claude-sonnet-4-6"))
+      Sessions.add_message(session, "assistant", "",
+        model: Keyword.get(opts, :model, "claude-sonnet-4-6")
+      )
 
     {:ok, message} = Sessions.finalize_message(draft, "reply", usage: usage)
     message
@@ -63,7 +65,13 @@ defmodule Qlarius.Qai.EconomicsTest do
   test "cost prices token classes cache-aware and by tier" do
     # 1000 in + 3000 cache-write (1.25x) + 3000 cache-read (0.1x) at $3/MTok,
     # 700 out at $15/MTok.
-    row = %{model: "claude-sonnet-4-6", input: 1000, output: 700, cache_read: 3000, cache_write: 3000}
+    row = %{
+      model: "claude-sonnet-4-6",
+      input: 1000,
+      output: 700,
+      cache_read: 3000,
+      cache_write: 3000
+    }
 
     expected = (1000 + 3000 * 1.25 + 3000 * 0.1) / 1.0e6 * 3.0 + 700 / 1.0e6 * 15.0
     assert_in_delta Economics.cost(row), expected, 1.0e-10
@@ -80,6 +88,7 @@ defmodule Qlarius.Qai.EconomicsTest do
     seed_traffic!()
 
     breakdown = Economics.model_breakdown(7)
+
     assert [%{model: "claude-sonnet-4-6", turns: 2}, %{model: "claude-haiku-4-5", turns: 1}] =
              breakdown
 

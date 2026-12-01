@@ -116,9 +116,12 @@
               <div class="alert bg-widget-100 border border-widget-300 mt-2 py-2 justify-center">
                 <span class="text-sm flex items-center gap-1">
                   <.icon name="hero-sparkles-solid" class="h-4 w-4 text-widget-700" />
-                  TiqitUp discount of {format_usd(@selected_tiqit_class_credit)} applied. (
-                  {@selected_tiqit_class_active_count} active
-                  {if @selected_tiqit_class_active_count == 1, do: "tiqit", else: "tiqits"})
+                  TiqitUp discount of {format_usd(@selected_tiqit_class_credit)} applied. ( {@selected_tiqit_class_active_count} active {if @selected_tiqit_class_active_count ==
+                                                                                                                                              1,
+                                                                                                                                            do:
+                                                                                                                                              "tiqit",
+                                                                                                                                            else:
+                                                                                                                                              "tiqits"})
                 </span>
               </div>
             <% end %>
@@ -180,136 +183,140 @@
           Couldn't load this content. Try refreshing.
         </div>
       <% else %>
-    <.arqade_breadcrumbs
-      :if={not @inline? and @base_path != "/widgets"}
-      base_path={@base_path}
-      title={@piece.title}
-      title_class="text-2xl font-bold text-base-content truncate min-w-0"
-      class="mb-4"
-      crumbs={Paths.piece_crumbs(@base_path, @group)}
-      current={@piece.title}
-    />
-    <%!--
+        <.arqade_breadcrumbs
+          :if={not @inline? and @base_path != "/widgets"}
+          base_path={@base_path}
+          title={@piece.title}
+          title_class="text-2xl font-bold text-base-content truncate min-w-0"
+          class="mb-4"
+          crumbs={Paths.piece_crumbs(@base_path, @group)}
+          current={@piece.title}
+        />
+        <%!--
   Inline embeds (rendered by QlinkPage.Show via live_render/3) paint
   the arqade as a rounded "card". This wrapper owns the rounded clip
   so the embed chrome reads as a card without trapping `position: fixed`
   descendants. Tiqit's `<.modal>` below is rendered as a sibling of
   this wrapper so iOS Safari does not clip it to the card box.
 --%>
-    <div class={[
-      "w-full",
-      @inline? && "rounded-2xl border border-neutral/50 overflow-hidden bg-base-100"
-    ]}>
-      <div id="arqade-root" phx-hook="PostMessage">
-        <%= if @has_tiqit? do %>
-          <%!-- Timer bar mode - shown when user has valid tiqit --%>
-          <div
-            class="w-full bg-base-100"
-            data-theme={Qlarius.Widgets.Theme.widget_attr(@base_path, @force_theme)}
-          >
-            <div class="bg-base-200 border-t border-base-300 px-4 py-3">
-              <div class="flex flex-row items-center justify-between max-w-4xl mx-auto">
-                <div class="flex items-center gap-2">
-                  <span class="text-md text-base-content/60">Accessed via </span>
-                  <img src="/images/Tiqit_logo_color_horiz.svg" alt="Tiqit" class="h-8 w-auto" />
-                </div>
-                <QlariusWeb.Components.TiqitExpirationCountdown.badge
-                  expires_at={@tiqit.expires_at}
-                  class="badge-outline badge-md px-2 py-3 rounded-lg"
-                />
-              </div>
-            </div>
-          </div>
-          <div
-            class="bg-base-100 text-base-content p-6"
-            data-theme={Qlarius.Widgets.Theme.widget_attr(@base_path, @force_theme)}
-          >
-            <div class="max-w-2xl mx-auto flex flex-col items-center gap-4 text-center">
-              <img
-                src={content_image_url(@piece, @group)}
-                alt={@piece.title}
-                class="max-h-48 rounded-lg border border-base-300"
-              />
-              <h2 class="text-2xl font-bold text-base-content">
-                {@piece.title}
-              </h2>
-              <p
-                :if={String.trim(@piece.description || "") != ""}
-                class="text-sm text-base-content/70 [overflow-wrap:anywhere] whitespace-pre-line"
+        <div class={[
+          "w-full",
+          @inline? && "rounded-2xl border border-neutral/50 overflow-hidden bg-base-100"
+        ]}>
+          <div id="arqade-root" phx-hook="PostMessage">
+            <%= if @has_tiqit? do %>
+              <%!-- Timer bar mode - shown when user has valid tiqit --%>
+              <div
+                class="w-full bg-base-100"
+                data-theme={Qlarius.Widgets.Theme.widget_attr(@base_path, @force_theme)}
               >
-                {String.trim(@piece.description || "")}
-              </p>
-              <div class="mx-auto mb-3 w-full max-w-sm">
-                <%= if @inline? do %>
-                  <button
-                    type="button"
-                    phx-click="open-tiqit-content"
-                    phx-target={@embed_phx_id && "#" <> @embed_phx_id}
-                    class="btn-sponster-play btn-lg min-h-14 w-full rounded-full whitespace-nowrap"
-                  >
-                    <.icon name="hero-play" class="h-6 w-6 mr-1" /> Play
-                  </button>
-                <% else %>
-                  <.link
-                    navigate={"#{@base_path}/content/#{@piece.id}"}
-                    class="btn-sponster-play btn-lg min-h-14 w-full rounded-full whitespace-nowrap"
-                  >
-                    <.icon name="hero-play" class="h-6 w-6 mr-1" /> Play
-                  </.link>
-                <% end %>
-              </div>
-            </div>
-          </div>
-        <% else %>
-          <%!-- Purchase mode - shown when user needs to buy tiqit --%>
-          <div
-            class="w-full flex flex-col justify-center min-h-[720px]"
-            data-theme={Qlarius.Widgets.Theme.widget_attr(@base_path, @force_theme)}
-          >
-            <%= if @tiqit_up_nudge do %>
-              <div class="bg-accent/10 border-b border-accent/30 px-4 py-2 flex items-center justify-between">
-                <div class="flex items-center gap-2 text-sm">
-                  <.icon name="hero-arrow-trending-up" class="w-5 h-5 text-accent" />
-                  <span class="font-semibold text-accent">Tiqit Up discount available!</span>
-                  <span class="text-base-content/70">
-                    Check out your <button
-                      type="button"
-                      phx-click="browse-tiqit-options"
-                      class="link link-primary font-medium align-baseline"
-                    >
-                      Purchase Options
-                    </button>.
-                  </span>
-                </div>
-                <button class="btn btn-ghost btn-xs" phx-click="dismiss-tiqit-up-nudge">
-                  <.icon name="hero-x-mark" class="w-4 h-4" />
-                </button>
-              </div>
-            <% end %>
-            <div class="bg-base-100 text-base-content p-6">
-              <div class="max-w-2xl mx-auto">
-                <div class="flex flex-col md:!flex-row gap-6 items-center md:items-start">
-                  <div class="flex-shrink-0">
-                    <img
-                      src={content_image_url(@piece, @group)}
-                      alt={@piece.title}
-                      class="max-h-40 rounded-lg mx-auto"
+                <div class="bg-base-200 border-t border-base-300 px-4 py-3">
+                  <div class="flex flex-row items-center justify-between max-w-4xl mx-auto">
+                    <div class="flex items-center gap-2">
+                      <span class="text-md text-base-content/60">Accessed via </span>
+                      <img
+                        src="/images/Tiqit_logo_color_horiz.svg"
+                        alt="Tiqit"
+                        class="h-8 w-auto"
+                      />
+                    </div>
+                    <QlariusWeb.Components.TiqitExpirationCountdown.badge
+                      expires_at={@tiqit.expires_at}
+                      class="badge-outline badge-md px-2 py-3 rounded-lg"
                     />
                   </div>
+                </div>
+              </div>
+              <div
+                class="bg-base-100 text-base-content p-6"
+                data-theme={Qlarius.Widgets.Theme.widget_attr(@base_path, @force_theme)}
+              >
+                <div class="max-w-2xl mx-auto flex flex-col items-center gap-4 text-center">
+                  <img
+                    src={content_image_url(@piece, @group)}
+                    alt={@piece.title}
+                    class="max-h-48 rounded-lg border border-base-300"
+                  />
+                  <h2 class="text-2xl font-bold text-base-content">
+                    {@piece.title}
+                  </h2>
+                  <p
+                    :if={String.trim(@piece.description || "") != ""}
+                    class="text-sm text-base-content/70 [overflow-wrap:anywhere] whitespace-pre-line"
+                  >
+                    {String.trim(@piece.description || "")}
+                  </p>
+                  <div class="mx-auto mb-3 w-full max-w-sm">
+                    <%= if @inline? do %>
+                      <button
+                        type="button"
+                        phx-click="open-tiqit-content"
+                        phx-target={@embed_phx_id && "#" <> @embed_phx_id}
+                        class="btn-sponster-play btn-lg min-h-14 w-full rounded-full whitespace-nowrap"
+                      >
+                        <.icon name="hero-play" class="h-6 w-6 mr-1" /> Play
+                      </button>
+                    <% else %>
+                      <.link
+                        navigate={"#{@base_path}/content/#{@piece.id}"}
+                        class="btn-sponster-play btn-lg min-h-14 w-full rounded-full whitespace-nowrap"
+                      >
+                        <.icon name="hero-play" class="h-6 w-6 mr-1" /> Play
+                      </.link>
+                    <% end %>
+                  </div>
+                </div>
+              </div>
+            <% else %>
+              <%!-- Purchase mode - shown when user needs to buy tiqit --%>
+              <div
+                class="w-full flex flex-col justify-center min-h-[720px]"
+                data-theme={Qlarius.Widgets.Theme.widget_attr(@base_path, @force_theme)}
+              >
+                <%= if @tiqit_up_nudge do %>
+                  <div class="bg-accent/10 border-b border-accent/30 px-4 py-2 flex items-center justify-between">
+                    <div class="flex items-center gap-2 text-sm">
+                      <.icon name="hero-arrow-trending-up" class="w-5 h-5 text-accent" />
+                      <span class="font-semibold text-accent">Tiqit Up discount available!</span>
+                      <span class="text-base-content/70">
+                        Check out your <button
+                          type="button"
+                          phx-click="browse-tiqit-options"
+                          class="link link-primary font-medium align-baseline"
+                        >
+                      Purchase Options
+                    </button>.
+                      </span>
+                    </div>
+                    <button class="btn btn-ghost btn-xs" phx-click="dismiss-tiqit-up-nudge">
+                      <.icon name="hero-x-mark" class="w-4 h-4" />
+                    </button>
+                  </div>
+                <% end %>
+                <div class="bg-base-100 text-base-content p-6">
+                  <div class="max-w-2xl mx-auto">
+                    <div class="flex flex-col md:!flex-row gap-6 items-center md:items-start">
+                      <div class="flex-shrink-0">
+                        <img
+                          src={content_image_url(@piece, @group)}
+                          alt={@piece.title}
+                          class="max-h-40 rounded-lg mx-auto"
+                        />
+                      </div>
 
-                  <div class="flex-1">
-                    <h2 class="text-2xl font-bold text-base-content mb-2 text-center md:text-left">
-                      {@piece.title}
-                    </h2>
-                    <p
-                      class="text-sm text-base-content/70 mb-4 text-center md:text-left"
-                      style="white-space: pre-line;"
-                    >
-                      {String.trim(@piece.description || "")}
-                    </p>
+                      <div class="flex-1">
+                        <h2 class="text-2xl font-bold text-base-content mb-2 text-center md:text-left">
+                          {@piece.title}
+                        </h2>
+                        <p
+                          class="text-sm text-base-content/70 mb-4 text-center md:text-left"
+                          style="white-space: pre-line;"
+                        >
+                          {String.trim(@piece.description || "")}
+                        </p>
 
-                    <div class="flex flex-col gap-2">
-                      <%!--
+                        <div class="flex flex-col gap-2">
+                          <%!--
                   Buy/options CTA (View anywhere, Act only when authed):
                     - Authed + sufficient balance: Buy is active.
                     - Authed + insufficient balance: disabled with hint.
@@ -321,86 +328,91 @@
                   Wallet strip: `wallet_strip_or_connect/1` renders real
                   balance for authed, `$--.--` + Connect button for anon.
                 --%>
-                      <%= if @default_tiqit_class do %>
-                        <% is_authed = authed?(@current_scope) %>
-                        <% can_afford =
-                          is_authed &&
-                            Decimal.compare(@balance, @default_tiqit_class.price) != :lt %>
-                        <% btn_enabled = !is_authed || can_afford %>
-                        <div class="mb-3 flex w-full flex-row items-center gap-2">
-                          <button
-                            phx-click="select-tiqit-class"
-                            phx-value-tiqit-class-id={@default_tiqit_class.id}
-                            disabled={is_authed && !can_afford}
-                            class={"btn-widget btn-widget-solid btn-lg min-h-14 flex-1 rounded-full whitespace-nowrap #{if btn_enabled, do: "", else: "btn-disabled"}"}
-                          >
-                            {if Decimal.eq?(@default_tiqit_class.price, 0), do: "Get", else: "Buy"} •
-                            <span class="font-bold tabular-amount">
-                              {format_usd(@default_tiqit_class.price, zero_free: true)}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            phx-click="browse-tiqit-options"
-                            class="btn-widget flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-widget-200 !p-0"
-                            aria-label="More purchase options"
-                            title="More purchase options"
-                          >
-                            <.icon name="hero-ellipsis-horizontal" class="h-5 w-5 shrink-0" />
-                          </button>
+                          <%= if @default_tiqit_class do %>
+                            <% is_authed = authed?(@current_scope) %>
+                            <% can_afford =
+                              is_authed &&
+                                Decimal.compare(@balance, @default_tiqit_class.price) != :lt %>
+                            <% btn_enabled = !is_authed || can_afford %>
+                            <div class="mb-3 flex w-full flex-row items-center gap-2">
+                              <button
+                                phx-click="select-tiqit-class"
+                                phx-value-tiqit-class-id={@default_tiqit_class.id}
+                                disabled={is_authed && !can_afford}
+                                class={"btn-widget btn-widget-solid btn-lg min-h-14 flex-1 rounded-full whitespace-nowrap #{if btn_enabled, do: "", else: "btn-disabled"}"}
+                              >
+                                {if Decimal.eq?(@default_tiqit_class.price, 0),
+                                  do: "Get",
+                                  else: "Buy"} •
+                                <span class="font-bold tabular-amount">
+                                  {format_usd(@default_tiqit_class.price, zero_free: true)}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                phx-click="browse-tiqit-options"
+                                class="btn-widget flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-widget-200 !p-0"
+                                aria-label="More purchase options"
+                                title="More purchase options"
+                              >
+                                <.icon name="hero-ellipsis-horizontal" class="h-5 w-5 shrink-0" />
+                              </button>
+                            </div>
+                            <%= if is_authed && !can_afford do %>
+                              <div class={[
+                                "text-sm text-warning text-center",
+                                @base_path == "" && !@inline? && "hidden"
+                              ]}>
+                                Not enough funds — top up below.
+                              </div>
+                            <% end %>
+                            <div class={@base_path == "" && !@inline? && "hidden"}>
+                              <.wallet_strip_or_connect
+                                id="wallet-balance-arcade-single-main"
+                                scope={@current_scope}
+                                balance={@current_scope && @current_scope.wallet_balance}
+                                offered_amount={@offered_amount}
+                                ads_count={@current_scope && @current_scope.ads_count}
+                                daily_gift_available?={@daily_gift_available?}
+                                parent_phx_id={@parent_phx_id}
+                                on_click={
+                                  if QlariusWeb.Widgets.Arcade.ArcadeSingleLive.auth_sheet_enabled?(
+                                       assigns
+                                     ),
+                                     do: Phoenix.LiveView.JS.push("open_auth_sheet"),
+                                     else: nil
+                                }
+                              />
+                            </div>
+                          <% else %>
+                            <div class="alert alert-warning">
+                              <.icon name="hero-exclamation-triangle" class="w-6 h-6" />
+                              <span>This content piece has no tiqit classes configured yet.</span>
+                            </div>
+                          <% end %>
                         </div>
-                        <%= if is_authed && !can_afford do %>
-                          <div class={[
-                            "text-sm text-warning text-center",
-                            @base_path == "" && !@inline? && "hidden"
-                          ]}>
-                            Not enough funds — top up below.
-                          </div>
-                        <% end %>
-                        <div class={@base_path == "" && !@inline? && "hidden"}>
-                          <.wallet_strip_or_connect
-                            id="wallet-balance-arcade-single-main"
-                            scope={@current_scope}
-                            balance={@current_scope && @current_scope.wallet_balance}
-                            offered_amount={@offered_amount}
-                            ads_count={@current_scope && @current_scope.ads_count}
-                            daily_gift_available?={@daily_gift_available?}
-                            parent_phx_id={@parent_phx_id}
-                            on_click={
-                              if QlariusWeb.Widgets.Arcade.ArcadeSingleLive.auth_sheet_enabled?(
-                                   assigns
-                                 ),
-                                 do: Phoenix.LiveView.JS.push("open_auth_sheet"),
-                                 else: nil
-                            }
-                          />
-                        </div>
-                      <% else %>
-                        <div class="alert alert-warning">
-                          <.icon name="hero-exclamation-triangle" class="w-6 h-6" />
-                          <span>This content piece has no tiqit classes configured yet.</span>
-                        </div>
-                      <% end %>
+                      </div>
+                    </div>
+
+                    <div class={[
+                      "flex flex-row justify-center items-center mt-6",
+                      @base_path == "" && !@inline? && "hidden"
+                    ]}>
+                      <div class="text-base-content/40 text-xs mr-1">Access via</div>
+                      <img
+                        src="/images/Tiqit_logo_color_horiz.svg"
+                        alt="Tiqit"
+                        class="h-6 w-auto"
+                      />
                     </div>
                   </div>
                 </div>
-
-                <div class={[
-                  "flex flex-row justify-center items-center mt-6",
-                  @base_path == "" && !@inline? && "hidden"
-                ]}>
-                  <div class="text-base-content/40 text-xs mr-1">Access via</div>
-                  <img src="/images/Tiqit_logo_color_horiz.svg" alt="Tiqit" class="h-6 w-auto" />
-                </div>
               </div>
-            </div>
+            <% end %>
           </div>
-        <% end %>
-      </div>
-    </div>
+        </div>
       <% end %>
     <% end %>
-
   </.arqade_page_wrap>
   <.player_modal_frame
     :if={@show_tiqit_content_modal and @inline? and not is_nil(@piece) and not is_nil(@tiqit)}

@@ -31,9 +31,14 @@ defmodule Qlarius.YouData.MeFiles.MeFile do
     field :credit_allowance, :decimal, default: Decimal.new("0.00")
     field :throttle_ad_count, :integer, default: 3
     field :throttle_days, :integer, default: 7
+    field :qai_chat_fleet_after_hours, :integer, default: 24
+    field :qai_messages_fleet_after_days, :integer, default: 14
 
     belongs_to :user, User
     has_one :ledger_header, LedgerHeader
+    has_one :qai_messaging_connection, Qlarius.Qai.Messaging.Connection
+    has_many :qai_sessions, Qlarius.Qai.Session
+    has_many :notification_preferences, Qlarius.Notifications.Preference
     has_many :me_file_tags, MeFileTag
     has_many :traits, through: [:me_file_tags, :trait]
     has_many :ad_events, AdEvent
@@ -59,15 +64,36 @@ defmodule Qlarius.YouData.MeFiles.MeFile do
       :tag_display_mode,
       :credit_allowance,
       :throttle_ad_count,
-      :throttle_days
+      :throttle_days,
+      :qai_chat_fleet_after_hours,
+      :qai_messages_fleet_after_days
     ])
     |> validate_required([:user_id])
     |> validate_throttle()
+    |> validate_qai_preferences()
     |> validate_number(:split_amount, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
     |> validate_inclusion(:strong_start_status, ["active", "completed", "skipped", "dismissed"])
     |> validate_inclusion(:tag_display_mode, ~w(tag list))
     |> validate_number(:credit_allowance, greater_than_or_equal_to: 0)
     |> foreign_key_constraint(:user_id)
+  end
+
+  def qai_preferences_changeset(me_file, attrs) do
+    me_file
+    |> cast(attrs, [:qai_chat_fleet_after_hours, :qai_messages_fleet_after_days])
+    |> validate_qai_preferences()
+  end
+
+  defp validate_qai_preferences(changeset) do
+    changeset
+    |> validate_number(:qai_chat_fleet_after_hours,
+      greater_than_or_equal_to: 1,
+      less_than_or_equal_to: 720
+    )
+    |> validate_number(:qai_messages_fleet_after_days,
+      greater_than_or_equal_to: 1,
+      less_than_or_equal_to: 90
+    )
   end
 
   def throttle_changeset(me_file, attrs) do

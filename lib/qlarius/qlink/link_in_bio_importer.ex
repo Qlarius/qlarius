@@ -362,7 +362,10 @@ defmodule Qlarius.Qlink.LinkInBioImporter do
         record.id
 
       {:error, changeset} ->
-        Logger.warning("Failed to import section #{inspect(attrs["title"])}: #{inspect(changeset.errors)}")
+        Logger.warning(
+          "Failed to import section #{inspect(attrs["title"])}: #{inspect(changeset.errors)}"
+        )
+
         nil
     end
   end

@@ -6,6 +6,7 @@ defmodule QlariusWeb.LedgerEntryDetails do
   alias Qlarius.Repo
   alias Qlarius.Sponster.Campaigns.Targets
   alias Qlarius.Sponster.Recipient
+
   def ad_event_details(ad_event) do
     ad_event =
       ad_event
@@ -40,5 +41,4 @@ defmodule QlariusWeb.LedgerEntryDetails do
 
   defp marketer_name(%{marketer: %{business_name: name}}), do: name
   defp marketer_name(_), do: "Unknown"
-
 end

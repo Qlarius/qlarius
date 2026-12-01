@@ -19,7 +19,10 @@ defmodule Qlarius.Jobs.HandleOfferCompletionWorker do
         :ok
 
       {:ok, :run_complete} ->
-        Logger.info("HandleOfferCompletionWorker: Media run complete, deleted final offer #{offer_id}")
+        Logger.info(
+          "HandleOfferCompletionWorker: Media run complete, deleted final offer #{offer_id}"
+        )
+
         :ok
 
       {:ok, {:next_offer, new_offer}} ->

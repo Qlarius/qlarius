@@ -56,7 +56,10 @@ defmodule QlariusWeb.Components.InAppBrowserEscape do
           class="h-8 w-auto max-w-[11rem] mb-4"
         />
 
-        <h2 id="qlarius-in-app-escape-title" class="text-base font-semibold leading-snug text-base-content w-full">
+        <h2
+          id="qlarius-in-app-escape-title"
+          class="text-base font-semibold leading-snug text-base-content w-full"
+        >
           Might be fine here, but...
         </h2>
 
@@ -79,12 +82,13 @@ defmodule QlariusWeb.Components.InAppBrowserEscape do
             </p>
           <% :android_browser_menu -> %>
             <p class="mt-3 text-sm text-base-content/80 leading-relaxed">
-              Usually:
-              <kbd class="kbd kbd-sm align-middle mx-0.5">⋮</kbd>
-              →
-              <span class="font-semibold text-base-content">Open in browser</span>
+              Usually: <kbd class="kbd kbd-sm align-middle mx-0.5">⋮</kbd>
+              → <span class="font-semibold text-base-content">Open in browser</span>
               <span class="text-base-content/70">, or look for the</span>
-              <span class="iab-escape-open-browser-icon iab-escape-open-browser-icon--android" aria-hidden="true">
+              <span
+                class="iab-escape-open-browser-icon iab-escape-open-browser-icon--android"
+                aria-hidden="true"
+              >
                 <.iab_android_open_browser_icon />
               </span>
               <span class="text-base-content/70">icon in the toolbar.</span>
@@ -93,8 +97,7 @@ defmodule QlariusWeb.Components.InAppBrowserEscape do
             <p class="mt-3 text-sm text-base-content/80">
               Usually:<br />
               <kbd class="kbd kbd-sm align-middle mx-0.5">⋯</kbd>
-              →
-              <span class="font-semibold text-base-content">Open in External Browser</span>
+              → <span class="font-semibold text-base-content">Open in External Browser</span>
             </p>
         <% end %>
       </div>
@@ -105,7 +108,13 @@ defmodule QlariusWeb.Components.InAppBrowserEscape do
   # Safari / iOS in-app toolbar: circle + tilted compass needle + center hub (see iOS X/Reddit IAB).
   defp iab_safari_compass_icon(assigns) do
     ~H"""
-    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" class="h-[1.05rem] w-[1.05rem]" aria-hidden="true">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      class="h-[1.05rem] w-[1.05rem]"
+      aria-hidden="true"
+    >
       <circle cx="12" cy="12" r="8.85" stroke="currentColor" stroke-width="1.5" />
       <path
         d="M12 5.85 15.55 12 12 18.15 8.45 12 12 5.85Z"
@@ -119,7 +128,13 @@ defmodule QlariusWeb.Components.InAppBrowserEscape do
   # Android in-app / Chrome Custom Tab: "open in browser" (box with outward arrow).
   defp iab_android_open_browser_icon(assigns) do
     ~H"""
-    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" class="h-[1.05rem] w-[1.05rem]" aria-hidden="true">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      class="h-[1.05rem] w-[1.05rem]"
+      aria-hidden="true"
+    >
       <path
         d="M8.5 15.5H6.75A1.75 1.75 0 0 1 5 13.75V6.75A1.75 1.75 0 0 1 6.75 5h6.75A1.75 1.75 0 0 1 15.25 6.75V8.5"
         stroke="currentColor"

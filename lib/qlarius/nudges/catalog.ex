@@ -14,6 +14,7 @@ defmodule Qlarius.Nudges.Catalog do
 
   def nudges(context) do
     [
+      qai_messaging(context),
       essentials(context),
       tag_goal(context),
       notifications(context),
@@ -21,6 +22,22 @@ defmodule Qlarius.Nudges.Catalog do
     ]
     |> Enum.reject(&is_nil/1)
   end
+
+  defp qai_messaging(%{qai_messaging_connected?: false}) do
+    %Nudge{
+      key: "connect_qai_messaging",
+      brand: :youdata,
+      icon: "hero-chat-bubble-left-ellipsis",
+      graphic: "/images/qai_avatar.png",
+      title: "Connect with Qai in Messages",
+      meta: "Ad alerts & concierge help by text",
+      href: "/text/qai",
+      priority: 5,
+      return_after_days: 14
+    }
+  end
+
+  defp qai_messaging(_context), do: nil
 
   defp essentials(%{essentials: %{answered: answered, total: total, survey_id: survey_id}})
        when total > 0 and answered < total do
