@@ -446,7 +446,7 @@ defmodule QlariusWeb.QaiLive do
       |> Enum.filter(fn msg ->
         msg.content != "" and (msg.metadata || %{})["kind"] != "command"
       end)
-      |> Enum.take(-10)
+      |> Enum.take(-16)
       |> Enum.map(&%{role: &1.role, content: &1.content})
 
     tier = Messaging.messages_tier()

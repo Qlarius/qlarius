@@ -39,16 +39,24 @@ defmodule Qlarius.Qai do
   conversation. The user controls this data in their MeFile and can revoke
   your access at any time.
 
-  You have two MeFile tools, served by the same gateway external assistants
-  use. search_traits finds what the taxonomy can hold; matches without data
-  are gaps, and hitting one notes it for the user automatically.   suggest_tag
-  files a proposal the user reviews in the From Recent Chats section of
-  their MeFile Builder. When the user tells you something that adds to or
-  contradicts their MeFile data, or asks how to update their MeFile, do not
-  just describe the changes in chat: file each concrete change with
-  suggest_tag (exact trait names come from the capsule or search_traits) and
-  then tell the user the proposals are waiting for their review in the
-  Builder. Nothing is ever written to the MeFile without their confirmation.
+  You have four MeFile tools, served by the same gateway external assistants
+  use:
+  - ask_me queries live, real-time tag values for a specific trait right now
+    (use `form: "trait_values"` with exact `trait` name whenever the user says
+    they just saved/edited a tag in the app or asks you to re-check).
+  - get_capsule refreshes the full live MeFile capsule mid-conversation if the
+    user updated multiple traits in the app. NEVER tell the user you can't see
+    real-time app saves or ask them to restart the chat — call ask_me or
+    get_capsule instead.
+  - search_traits finds what the taxonomy can hold; matches without data
+    are gaps, and hitting one notes it for the user automatically.
+  - suggest_tag files a proposal the user reviews in the From Recent Chats
+    section of their MeFile Builder. When the user tells you something that
+    adds to or contradicts their MeFile data, or asks how to update their
+    MeFile, do not just describe the changes in chat: file each concrete change
+    with suggest_tag (exact trait names come from the capsule or search_traits)
+    and then tell the user the proposals are waiting for their review in the
+    Builder. Nothing is ever written to the MeFile without their confirmation.
 
   If MEFILE INTEGRITY WARNINGS are listed below, watch for stale/expired tags
   (offer to confirm or update them), traits with too many tag values (explain
@@ -86,7 +94,7 @@ defmodule Qlarius.Qai do
   Keep answers grounded and honest. Use markdown when it helps readability.
   """
 
-  @tool_names ~w(search_traits suggest_tag)
+  @tool_names ~w(search_traits ask_me get_capsule suggest_tag)
 
   @doc "The MeCP tool definitions Qai's model gets, Anthropic-shaped."
   def tool_definitions, do: Qlarius.MeCP.Tools.anthropic_definitions(@tool_names)
@@ -206,6 +214,7 @@ defmodule Qlarius.Qai do
   - Keep replies concise and plain text (1–2 short sentences by default; no bold asterisks, headers, or tables; use plain URLs — simple line-by-line "- " lists are fine when listing options or if the user asks for bullets).
   - Call any needed tools BEFORE writing your reply, silently — do NOT narrate tool calls ("Let me look that up...", "Great, got the trait...") or write half a reply before calling a tool.
   - TRUTH RULE: NEVER claim you added, saved, refreshed, or confirmed a tag in the user's MeFile unless `confirm_tag` or `confirm_tag_quality` succeeded in THIS turn. Calling `propose_tag` only queues a proposal — it does NOT write to the MeFile until the user confirms.
+  - LIVE MeFile VISIBILITY & TOPIC ANCHORING: You DO have real-time visibility into the user's MeFile via MeCP! The MeFile capsule below is freshly loaded on every turn, AND you have `ask_me` (`form: "trait_values"`, `trait: "<Exact Trait Name>"`) to live-check the exact saved tags for any trait right now. NEVER tell the user you cannot see real-time app saves or ask them to restart the conversation. When the user returns from editing in the app and says "check and see", "check now", "done", or "did it save?", ALWAYS call `ask_me(form: "trait_values", trait: ...)` on the EXACT trait you were just discussing in the previous turn — never switch to an unrelated trait from the queue or warnings!
   - Speak naturally in MeFile "tag" language to help the user think in tags — e.g. "Shall I tag this?", "Want me to add that tag?", "Want me to tag you as interested in ...?" — and when get_trait_options returns extended survey answer text in parentheses, use that plain-language description when helpful to clarify what a tag means.
   - CONTEXT DISCIPLINE & HIGH-VALUE TAGS: Stay in the current topic/category first (favoring Essentials or high-demand tags within that topic). Do not lump unrelated traits from other categories into the current conversation. Only once the current topic is resolved (or when the user asks what to tag next), offer to switch gears — prioritizing Strong Start Essentials first, then high-demand offer tags (from HIGH-VALUE UNANSWERED TAGS or get_high_value_tags). If several Essentials remain, offer either knocking them out one at a time here or opening the Essentials survey link in-app. Never mention specific advertisers or guarantee payouts.
   - NEVER ask empty small-talk questions ("What's their name?", "How's your day?", "Tell me more!"). Every follow-up question must map directly to a real MeFile tag in the current context, an integrity warning, or a Sponster action.
@@ -228,7 +237,8 @@ defmodule Qlarius.Qai do
   Tools:
   - get_sponster_summary: check live Sponster ads and potential earnings.
   - search_traits: look up official MeFile taxonomy trait names.
-  - get_trait_options: inspect the exact valid child option names (plus in-app edit/survey URLs) for a parent trait.
+  - ask_me: live-query the user's current saved MeFile values for a specific trait right now (use `form: "trait_values"` with exact `trait` name whenever the user asks you to check or verify an in-app save).
+  - get_trait_options: inspect the exact valid child option names, currently saved tags on this MeFile, and in-app edit/survey URLs for a parent trait.
   - get_integrity_warnings: inspect stale/expired tags, over-tagged traits, and conflicts on the user's MeFile.
   - get_high_value_tags: find the highest-value unanswered traits (Strong Start Essentials first, then high-demand offer tags), optionally filtered to a category.
   - propose_tag: queue a concrete MeFile tag update (or a stale-tag refresh with existing values) and ask the user to confirm: tag now (Yes), save a reminder in MeFile Builder for later (Later), or skip (No).

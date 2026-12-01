@@ -576,7 +576,7 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
 
         transcript =
           session.id
-          |> Sessions.list_recent_messages(10)
+          |> Sessions.list_recent_messages(16)
           |> Enum.filter(fn msg ->
             msg.content != "" and (msg.metadata || %{})["kind"] != "command"
           end)

@@ -1276,4 +1276,65 @@ defmodule Qlarius.Qai.MessagingTest do
       refute msg_after =~ "Old Agent"
     end
   end
+
+  describe "live MeFile re-checks via MeCP ask_me and get_trait_options" do
+    test "sees in-app saves immediately in both ask_me and get_trait_options", %{
+      male: male,
+      age: age
+    } do
+      {user, mf} = create_user!(male, age, "+15559990044")
+      {:ok, grant} = Qai.enable(mf.id, user.id)
+
+      {:ok, conn} =
+        Messaging.upsert_connection(mf.id, %{
+          status: "active",
+          connected_at: DateTime.utc_now() |> DateTime.truncate(:second)
+        })
+
+      category = insert_category!("Eating & Drinking")
+      parent = category |> insert_trait!("Meats Preferences") |> survey_trait!()
+      beef = insert_trait!(category, "Beef", parent_trait_id: parent.id)
+      fish = insert_trait!(category, "Fish", parent_trait_id: parent.id)
+
+      assert Enum.any?(Qlarius.Qai.Messaging.Tools.definitions(), &(&1.name == "ask_me"))
+      assert Enum.any?(Qai.tool_definitions(), &(&1.name == "ask_me"))
+      assert Enum.any?(Qai.tool_definitions(), &(&1.name == "get_capsule"))
+
+      handler = Qlarius.Qai.Messaging.Tools.handler(user, mf, grant, conn)
+
+      # Before in-app save
+      {before_json, false} =
+        handler.("ask_me", %{"form" => "trait_values", "trait" => "Meats Preferences"})
+
+      assert Jason.decode!(before_json)["answer"] == []
+
+      {opts_before, false} = handler.("get_trait_options", %{"trait" => "Meats Preferences"})
+      assert opts_before =~ "Currently tagged on this MeFile: (none yet)"
+
+      # User saves in-app via MeFile Builder
+      :ok =
+        Qlarius.YouData.MeFiles.create_replace_mefile_tags(
+          mf.id,
+          parent.id,
+          [beef.id, fish.id],
+          user.id,
+          %{beef.id => "Beef", fish.id => "Fish"}
+        )
+
+      # Immediately visible to Qai via MeCP ask_me and get_trait_options
+      {after_json, false} =
+        handler.("ask_me", %{"form" => "trait_values", "trait" => "Meats Preferences"})
+
+      values =
+        after_json
+        |> Jason.decode!()
+        |> Map.fetch!("answer")
+        |> Enum.map(& &1["value"])
+
+      assert Enum.sort(values) == ["Beef", "Fish"]
+
+      {opts_after, false} = handler.("get_trait_options", %{"trait" => "Meats Preferences"})
+      assert opts_after =~ "Currently tagged on this MeFile: Beef, Fish"
+    end
+  end
 end

@@ -25,9 +25,9 @@ defmodule Qlarius.Qai.Messaging.Tools do
   alias Qlarius.YouData.TraitSearch
 
   def definitions do
-    search_tool = MeCP.Tools.anthropic_definitions(["search_traits"])
+    mecp_tools = MeCP.Tools.anthropic_definitions(["search_traits", "ask_me"])
 
-    search_tool ++
+    mecp_tools ++
       [
         %{
           name: "get_trait_options",
@@ -201,8 +201,16 @@ defmodule Qlarius.Qai.Messaging.Tools do
             {"MeCP grant is not active.", true}
           end
 
+        "ask_me" ->
+          if grant do
+            envelope = MeCP.Tools.call(grant, "ask_me", input)
+            {MeCP.Tools.result_text(envelope), MeCP.Tools.error?(envelope)}
+          else
+            {"MeCP grant is not active.", true}
+          end
+
         "get_trait_options" ->
-          handle_get_trait_options(input)
+          handle_get_trait_options(me_file, input)
 
         "propose_tag" ->
           handle_propose_tag(me_file, grant, connection, input)
@@ -275,19 +283,27 @@ defmodule Qlarius.Qai.Messaging.Tools do
     }
   end
 
-  defp handle_get_trait_options(input) do
+  defp handle_get_trait_options(me_file, input) do
     trait_name = Map.get(input, "trait", "")
 
     case resolve_parent_trait(trait_name) do
       {:ok, parent} ->
         question = survey_question_text(parent.id)
         options = format_valid_options(parent)
+        current_tags = current_tag_values_for_parent(me_file.id, parent.id)
         builder_url = TagIntegrity.trait_builder_url(parent.id, :absolute)
         survey_id = TagIntegrity.active_survey_id_for_trait(parent.id)
+
+        current_line =
+          case current_tags do
+            [] -> "Currently tagged on this MeFile: (none yet)"
+            values -> "Currently tagged on this MeFile: #{Enum.join(values, ", ")}"
+          end
 
         lines =
           [
             "Trait: #{parent.trait_name}",
+            current_line,
             if(question, do: "Survey question: #{question}"),
             "Valid tag options: #{options}",
             "Edit in app: #{builder_url}",
@@ -303,6 +319,26 @@ defmodule Qlarius.Qai.Messaging.Tools do
         {"Could not resolve trait #{trait_name}: #{inspect(reason)}. Use search_traits to find the exact trait name.",
          true}
     end
+  end
+
+  defp current_tag_values_for_parent(me_file_id, parent_id) do
+    from(mt in Qlarius.YouData.MeFiles.MeFileTag,
+      join: t in Trait,
+      on: t.id == mt.trait_id,
+      where:
+        mt.me_file_id == ^me_file_id and
+          (t.parent_trait_id == ^parent_id or t.id == ^parent_id),
+      order_by: [asc: t.display_order, asc: t.trait_name],
+      select: {t.parent_trait_id, t.trait_name, mt.tag_value}
+    )
+    |> Repo.all()
+    |> Enum.map(fn
+      {nil, _name, val} when is_binary(val) and val != "" -> String.trim(val)
+      {_parent_id, name, _val} when is_binary(name) and name != "" -> String.trim(name)
+      _ -> nil
+    end)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
   end
 
   defp handle_get_integrity_warnings(me_file, grant, input) do
