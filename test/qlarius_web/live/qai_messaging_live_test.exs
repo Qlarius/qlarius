@@ -105,17 +105,20 @@ defmodule QlariusWeb.QaiMessagingLiveTest do
   end
 
   describe "/text/qai (QaiConnectLive)" do
-    test "renders Text Qai handoff card and flips live to connected state via MeFile PubSub", %{
-      conn: conn,
-      user: user,
-      me_file: me_file
-    } do
+    test "renders Message Qai handoff card and flips live to connected state via MeFile PubSub",
+         %{
+           conn: conn,
+           user: user,
+           me_file: me_file
+         } do
       conn = log_in_user(conn, user)
       {:ok, view, html} = live(conn, ~p"/text/qai")
 
-      assert html =~ "Text Qai"
+      assert html =~ "Message Qai"
+      assert html =~ "I&#39;m Qai, your Qadabra AI concierge."
       assert html =~ "Yo%20Qai"
       assert html =~ "<svg"
+      refute html =~ "qadabra.app"
 
       {:ok, connection} =
         Messaging.upsert_connection(me_file.id, %{
@@ -183,7 +186,7 @@ defmodule QlariusWeb.QaiMessagingLiveTest do
       assert is_binary(token)
 
       html = view |> element("#{@sheet} button[phx-click='welcome_show_qai']") |> render_click()
-      assert html =~ "Text Qai"
+      assert html =~ "Message Qai"
       assert html =~ "Yo%20Qai"
     end
 

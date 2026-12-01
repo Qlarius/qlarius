@@ -47,17 +47,17 @@ defmodule QlariusWeb.Components.QaiConnectCard do
             <.icon name="hero-check-circle" class="h-4 w-4" /> Connected in Messages
           </div>
           <h2 class="text-2xl font-bold tracking-tight text-base-content">
-            You're connected to Qai
+            We're connected
           </h2>
           <p class="max-w-sm text-sm leading-relaxed text-base-content/75">
-            Check your Messages app for Qai's welcome reply and contact card so you can save him to your contacts.
+            Check your Messages app for my welcome reply and contact card so you can save me to your contacts.
           </p>
         <% else %>
           <h2 class="text-2xl font-bold tracking-tight text-base-content">
-            Text Qai
+            Message Qai
           </h2>
           <p class="max-w-sm text-sm leading-relaxed text-base-content/75">
-            Qai is your Qadabra AI concierge. He'll alert you when Sponster ads are ready, help build your MeFile, and keep you posted on what matters — and he promises to stay well-behaved.
+            I'm Qai, your Qadabra AI concierge. Message me directly and I'll alert you when Sponster ads are ready, help build your MeFile, and keep you posted on what matters — and I promise to stay well-behaved.
           </p>
         <% end %>
       </div>
@@ -90,7 +90,7 @@ defmodule QlariusWeb.Components.QaiConnectCard do
         <% else %>
           <div class="space-y-1">
             <p class="text-xs font-medium uppercase tracking-wide text-base-content/55">
-              Qai's number
+              My number
             </p>
             <p class="text-lg font-bold text-base-content">
               {@formatted_phone}
@@ -139,7 +139,7 @@ defmodule QlariusWeb.Components.QaiConnectCard do
           </div>
 
           <p class="text-[11px] leading-relaxed text-base-content/55">
-            Connecting grants Qai permission to personalize messages from your MeFile. Pause or revoke anytime by texting STOP or in Settings.
+            Connecting gives me permission to personalize messages from your MeFile. Pause or revoke anytime by texting STOP or in Settings.
           </p>
         <% end %>
 

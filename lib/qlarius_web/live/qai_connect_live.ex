@@ -20,7 +20,7 @@ defmodule QlariusWeb.QaiConnectLive do
 
     {:ok,
      socket
-     |> assign(:page_title, "Text Qai")
+     |> assign(:page_title, "Message Qai")
      |> assign(:welcome?, welcome?)
      |> assign(:connected, connected)
      |> assign(:signed_in?, not is_nil(me_file))}
@@ -45,18 +45,9 @@ defmodule QlariusWeb.QaiConnectLive do
           welcome={@welcome?}
           continue_href={if(@signed_in?, do: ~p"/home", else: ~p"/connect")}
           continue_label={if(@signed_in?, do: "Continue to Qadabra", else: "Sign in to Qadabra")}
-          skip_href={if(@signed_in?, do: ~p"/home", else: nil)}
+          skip_href={if(@signed_in?, do: ~p"/home", else: ~p"/")}
           skip_label={if(@welcome?, do: "Skip for now", else: "Back to Qadabra")}
         />
-
-        <div class="mt-6 border-t border-base-content/10 pt-4 text-center">
-          <.link
-            navigate={if(@signed_in?, do: ~p"/home", else: ~p"/")}
-            class="text-xs font-medium text-base-content/50 underline underline-offset-4 hover:text-base-content"
-          >
-            qadabra.app
-          </.link>
-        </div>
       </div>
     </main>
     """
