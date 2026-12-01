@@ -185,12 +185,14 @@ defmodule Qlarius.Qai.Messaging do
   def resolve_active_target_for_phone(_), do: :not_found
 
   @doc """
-  Prepends a subtle `[Proxy: @alias]` prefix when Qai is replying or alerting
-  on behalf of an active proxy user sharing the admin's phone thread.
+  Appends a subtle `[Proxy: @alias]` footer after a blank line when Qai is
+  replying or alerting on behalf of an active proxy user sharing the admin's
+  phone thread.
   """
   def maybe_prefix_proxy(text, %User{id: true_id}, %User{id: active_id, alias: alias_name})
-      when true_id != active_id and is_binary(alias_name) and alias_name != "" do
-    "[Proxy: @#{alias_name}] #{text}"
+      when is_binary(text) and true_id != active_id and is_binary(alias_name) and alias_name != "" do
+    trimmed = String.trim_trailing(text)
+    if trimmed == "", do: "[Proxy: @#{alias_name}]", else: "#{trimmed}\n\n[Proxy: @#{alias_name}]"
   end
 
   def maybe_prefix_proxy(text, _true_user, _active_user), do: text
@@ -457,6 +459,11 @@ defmodule Qlarius.Qai.Messaging do
       _ -> "/me_file"
     end
   end
+
+  defp shorten_internal_path("/me_file/connectors", query) when query in [nil, ""],
+    do: "/go/connectors"
+
+  defp shorten_internal_path("/qai", query) when query in [nil, ""], do: "/go/qai"
 
   defp shorten_internal_path("/ads", query) when query in [nil, ""], do: "/go/ads"
 

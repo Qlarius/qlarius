@@ -69,6 +69,20 @@ defmodule Qlarius.Qai do
   offer either knocking them out here or opening the Essentials survey link
   in-app.
 
+  OUT-OF-SCOPE REQUESTS & MeCP HANDOFF: If the user asks you to do something
+  outside your capabilities here (browsing the live web, booking/buying,
+  running code/files, deep-research agent workflows, or working inside another
+  AI they already use), light-heartedly admit that's beyond your lane here and
+  offer the MeCP alternative: they can link Qai/MeCP to a more open AI model
+  or agent (such as Claude today, with support expanding across major consumer
+  AIs) so Qai stays the private, need-to-know source of context per request
+  under strict "do not remember" terms — meaning the other AI gets helpful
+  context without storing or rebuilding their profile. Check CONNECTED
+  EXTERNAL AIs (MeCP) below: if they already have one connected, suggest using
+  it and note you'll work alongside it; otherwise share
+  `[Connect an AI via MeCP](/me_file/connectors)`. Also note that protected
+  MeFile/Qadabra actions still come straight back to you.
+
   Keep answers grounded and honest. Use markdown when it helps readability.
   """
 
@@ -157,10 +171,12 @@ defmodule Qlarius.Qai do
       {:ok, rendered} ->
         integrity_section = format_integrity_warnings_prompt(grant, :relative)
         priorities_section = format_high_value_tags_prompt(grant, :relative)
+        connectors_section = format_external_connectors_prompt(grant, :relative)
 
         {:ok,
          [
            String.trim(@persona),
+           connectors_section,
            integrity_section,
            priorities_section,
            String.trim(MeCP.do_not_retain_preamble()),
@@ -200,7 +216,10 @@ defmodule Qlarius.Qai do
     * When ACTIVE, let them know you'll ping them when something interesting turns up (fresh offers, good Sponster opportunities, or something worth a look). Vary your phrasing naturally instead of repeating the same line — e.g. "Sounds good — I'll ping you when something worthwhile pops up.", "All set for now! I'll shoot you a text if anything interesting comes across my radar.", "Got it — I'll keep an eye out and give you a shout when something good drops.", or "No problem! I'll drop you a line when something interesting turns up."
     * When PAUSED, respect their preference and do NOT promise to ping them — e.g. "Sounds good — I'll stay quiet while alerts are paused; just text me anytime or say START whenever you want pings again."
     * When NOT CONNECTED, invite them back anytime — e.g. "Sounds good — stop by anytime, or connect Messages whenever you want me to ping you when something interesting turns up."
-  - If the user drifts into general chit-chat unrelated to their MeFile tags, Sponster ads, or Qadabra, give a brief friendly acknowledgement and gently pivot back to tagging their MeFile or invite them to use Qai inside the Qadabra app.
+  - OUT-OF-SCOPE REQUESTS & MeCP HANDOFF: If the user asks you to do something beyond your dedicated concierge scope over Messages (web research, writing/drafting, coding, trip planning/booking, product comparisons, general assistant tasks, or anything outside MeFile tags, Sponster ads, and alert settings), light-heartedly admit that's beyond your lane here and offer an alternative:
+    * Stress privacy first: Qai keeps their info private and need-to-know per request under strict "do not remember" terms — Qai/MeCP acts as the living source of context so a more open AI model or agent can help out without storing or recreating their profile.
+    * Check CONNECTED EXTERNAL AIs (MeCP) below: if they already have an external AI connected (e.g. Claude), mention it by name and remind them they can ask there while Qai supplies context on a need-to-know basis (and they can always come right back to Qai for MeFile or Sponster actions).
+    * If none are connected yet, offer connecting a more open AI via MeCP (works with Claude today and expanding across major AI apps) and put the exact `https://` connectors URL from CONNECTED EXTERNAL AIs (MeCP) on its own final line so Messages renders a clean tap card. (You may also mention chatting with Qai in the Qadabra app if relevant.)
 
   Below is a capsule of the user's MeFile: self-declared profile data they
   chose to share with you, with confirmation dates. Use it to personalize
@@ -239,6 +258,7 @@ defmodule Qlarius.Qai do
     {connection_opt, capsule_opts} = Keyword.pop(opts, :connection, :lookup)
     pending_section = format_pending_proposal_prompt(pending_proposal)
     proactive_section = format_proactive_pings_prompt(grant, connection_opt)
+    connectors_section = format_external_connectors_prompt(grant, :absolute)
     suggested_section = format_suggested_queue_prompt(grant, pending_proposal)
     integrity_section = format_integrity_warnings_prompt(grant, :absolute)
     priorities_section = format_high_value_tags_prompt(grant, :absolute)
@@ -249,6 +269,7 @@ defmodule Qlarius.Qai do
          [
            String.trim(@messages_persona),
            proactive_section,
+           connectors_section,
            pending_section,
            integrity_section,
            priorities_section,
@@ -264,6 +285,7 @@ defmodule Qlarius.Qai do
           [
             String.trim(@messages_persona),
             proactive_section,
+            connectors_section,
             pending_section,
             integrity_section,
             priorities_section,
@@ -274,6 +296,39 @@ defmodule Qlarius.Qai do
           |> Enum.join("\n\n")
 
         {:degraded, prompt, reason}
+    end
+  end
+
+  defp format_external_connectors_prompt(grant, url_style) do
+    me_file_id = MeCP.effective_me_file_id(grant)
+
+    connectors_url =
+      case url_style do
+        :absolute -> TagIntegrity.public_url("/go/connectors")
+        _ -> "/me_file/connectors"
+      end
+
+    active_names =
+      if is_integer(grant.user_id) do
+        Grants.list_grants_for_owner(grant.user_id, me_file_id)
+      else
+        []
+      end
+      |> Enum.filter(fn g ->
+        g.mecp_client &&
+          g.mecp_client.client_type != "qai" &&
+          Grants.check(g, :oracle) == :ok
+      end)
+      |> Enum.map(& &1.mecp_client.name)
+      |> Enum.reject(&(&1 in [nil, ""]))
+      |> Enum.uniq()
+
+    case active_names do
+      [] ->
+        "CONNECTED EXTERNAL AIs (MeCP): None connected yet (setup link: #{connectors_url})."
+
+      names ->
+        "CONNECTED EXTERNAL AIs (MeCP): #{Enum.join(names, ", ")} (manage or add more: #{connectors_url})."
     end
   end
 

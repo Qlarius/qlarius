@@ -99,7 +99,9 @@ defmodule QlariusWeb.QaiLinkControllerTest do
             {"/go/warnings", "/me_file?status=red", "Review MeFile Warnings — Qadabra"},
             {"/go/review", "/me_file?status=yellow", "Review MeFile Tags — Qadabra"},
             {"/go/ads", "/ads", "Live Sponster Ads — Qadabra"},
-            {"/go/mefile", "/me_file_builder", "MeFile Builder — Qadabra"}
+            {"/go/mefile", "/me_file_builder", "MeFile Builder — Qadabra"},
+            {"/go/connectors", "/me_file/connectors", "Connect Your AI (MeCP) — Qadabra"},
+            {"/go/qai", "/qai", "Chat with Qai — Qadabra"}
           ] do
         r_conn = conn |> put_req_header("user-agent", @browser_ua) |> get(path)
         assert redirected_to(r_conn, 302) == expected_redirect

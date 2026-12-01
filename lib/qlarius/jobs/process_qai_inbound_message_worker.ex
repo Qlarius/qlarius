@@ -735,7 +735,9 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
   end
 
   defp strip_proxy_prefix(text) when is_binary(text) do
-    String.replace(text, ~r/\A(?:\[Proxy: @[^\]]+\]\s*)+/, "")
+    text
+    |> String.replace(~r/\A(?:\[Proxy: @[^\]]+\]\s*)+/, "")
+    |> String.replace(~r/(?:\s*\[Proxy: @[^\]]+\])+\z/, "")
   end
 
   defp strip_proxy_prefix(other), do: other

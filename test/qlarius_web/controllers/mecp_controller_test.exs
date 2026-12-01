@@ -99,6 +99,10 @@ defmodule QlariusWeb.MeCPControllerTest do
              } = body
 
       assert instructions =~ "Do not retain"
+      assert instructions =~ "do not\nremember" or instructions =~ "do not remember"
+      assert instructions =~ "need-to-know"
+      assert instructions =~ "Protected Qai-only tasks"
+      assert instructions =~ "/go/qai"
       assert instructions =~ "cc-myterms-ai-v1"
 
       assert [event] = AccessLog.list_events_for_grant(ctx.grant.id)

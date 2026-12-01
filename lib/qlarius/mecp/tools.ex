@@ -37,7 +37,9 @@ defmodule Qlarius.MeCP.Tools do
         "title" => "Get MeFile capsule",
         "description" =>
           "Returns the scoped MeFile capsule this grant permits: compact markdown of " <>
-            "category > trait > values, each value dated with its confirmation month/year.",
+            "category > trait > values, each value dated with its confirmation month/year. " <>
+            "Use strictly need-to-know for the current task and NEVER save, copy, or " <>
+            "recreate this data in model memory or user profiles (do-not-remember terms).",
         "annotations" => @read_only_annotations,
         "inputSchema" => %{
           "type" => "object",
@@ -126,7 +128,10 @@ defmodule Qlarius.MeCP.Tools do
             "only reach the owner if you call this. Also call it when the owner " <>
             "explicitly asks you to save a suggestion. Nothing is written to the " <>
             "MeFile: the proposal appears as a question in the From Recent Chats " <>
-            "survey in their MeFile Builder, where the owner answers or dismisses it.",
+            "survey in their MeFile Builder, where the owner answers or dismisses it. " <>
+            "If the user wants direct MeFile edits, tag deletions, integrity warning " <>
+            "fixes, Sponster ad/earnings checks, or alert/grant changes, tell them " <>
+            "those are protected Qai tasks and to go directly to Qai.",
         # Deliberately NOT read-only: this queues something for the owner, so
         # clients should treat it as a write and confirm with their user.
         "annotations" => %{

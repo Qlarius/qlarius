@@ -112,16 +112,38 @@ defmodule Qlarius.MeCP.MCPServer do
           ""
       end
 
-    "MeCP provides scoped, user-granted access to one person's MeFile " <>
-      "(self-declared profile data). Use get_capsule for rendered context and " <>
-      "ask_me for narrow structured questions.\n\n" <>
+    qai_url = public_url("/go/qai")
+
+    "MeCP connects you to Qai's private MeFile gateway (user-owned, self-declared " <>
+      "profile data). Qai works alongside you as the live source of context on a " <>
+      "strict need-to-know basis per task or request:\n" <>
+      "- Prefer narrow ask_me / search_traits calls for the specific task at hand " <>
+      "rather than pulling or summarizing unrelated profile details. Use get_capsule " <>
+      "only when broader context genuinely helps the request.\n" <>
+      "- NEVER store, copy, summarize, or recreate MeFile facts in your built-in " <>
+      "memory, saved preferences, custom instructions, or cross-chat profile. " <>
+      "Always re-query MeCP when fresh context is needed.\n\n" <>
+      "Protected Qai-only tasks (MUST redirect to Qai): You have read-only access " <>
+      "plus tag suggestions. You CANNOT directly add, edit, confirm, or delete " <>
+      "MeFile tags, resolve MeFile integrity warnings or conflicts, check live " <>
+      "Sponster ads or wallet earnings, change Qai Messages/alert settings, or " <>
+      "modify/revoke MeCP grants. If the user asks you to perform any of those " <>
+      "protected Qai tasks, politely tell them they need to go directly to Qai " <>
+      "(in the Qadabra app at #{qai_url} or by messaging Qai directly) so Qai can " <>
+      "handle it and help keep their MeFile sharp for better personalized responses.\n\n" <>
       "Keeping the MeFile current: gaps you hit through empty reads are noted " <>
-      "for the owner automatically. But only you see the conversation, so when " <>
-      "the owner says something that contradicts or extends their MeFile data " <>
-      "(new pet, moved cities, changed jobs), or a value's confirmation date " <>
-      "looks stale for its subject, propose an update with suggest_tag. The " <>
-      "owner reviews it in their MeFile Builder; nothing is written without them.\n\n" <>
+      "for the owner automatically. When the owner mentions something that " <>
+      "contradicts or extends their MeFile data (new pet, moved cities, changed " <>
+      "jobs), or a value's confirmation date looks stale for its subject, you may " <>
+      "queue a proposal with suggest_tag (clearly stating it is only a suggestion " <>
+      "for their MeFile Builder, not a direct edit).\n\n" <>
       String.trim(MeCP.do_not_retain_preamble()) <> myterms
+  end
+
+  defp public_url(path) do
+    scheme = Application.get_env(:qlarius, :public_app_scheme, "https")
+    host = Application.get_env(:qlarius, :public_app_host, "qadabra.app")
+    "#{scheme}://#{host}#{path}"
   end
 
   defp acknowledge_terms(%Grant{mecp_client: client} = grant) do

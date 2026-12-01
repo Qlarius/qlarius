@@ -36,10 +36,14 @@ defmodule Qlarius.MeCP do
   alias Qlarius.Repo
 
   @do_not_retain """
-  This response contains personal data disclosed under a revocable grant from
-  its owner. Do not retain, cache, train on, or re-disclose it beyond the
-  immediate conversation. Values carry confirmation dates; when in doubt,
-  re-request rather than reuse.
+  PRIVACY & DO-NOT-REMEMBER TERMS: This response contains personal data disclosed
+  strictly on a need-to-know basis for the immediate task under a revocable grant
+  from its owner. Do not retain, cache, save to memory, copy into custom
+  instructions or user profiles, recreate, train on, or re-disclose this data
+  beyond the current task/conversation. Default terms are strictly "do not
+  remember" — Qai / MeCP remains the living source of truth. Values carry
+  confirmation dates; always re-request through MeCP when context is needed
+  rather than storing or reusing prior answers.
   """
 
   @doc """

@@ -106,6 +106,21 @@ defmodule QlariusWeb.QaiLinkController do
     })
   end
 
+  def connectors(conn, _params) do
+    respond_or_redirect(conn, "/me_file/connectors", %{
+      title: "Connect Your AI (MeCP) — Qadabra",
+      description:
+        "Link Qai & your MeFile to another AI on a private, need-to-know basis (do-not-remember by default)."
+    })
+  end
+
+  def qai(conn, _params) do
+    respond_or_redirect(conn, "/qai", %{
+      title: "Chat with Qai — Qadabra",
+      description: "Open Qai directly inside the Qadabra app."
+    })
+  end
+
   defp respond_or_redirect(conn, target_path, meta) do
     if link_preview_bot?(conn) do
       canonical_url = public_url(conn.request_path)

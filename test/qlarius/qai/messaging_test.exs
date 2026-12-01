@@ -1204,7 +1204,7 @@ defmodule Qlarius.Qai.MessagingTest do
                Messaging.prepare_outbound_messages(raw, true_user, proxy_user)
 
       assert bubble_1 ==
-               "[Proxy: @big-bend-male] Ha, it is! Might be easiest to knock it out in the app — just tap what fits and come back when done."
+               "Ha, it is! Might be easiest to knock it out in the app — just tap what fits and come back when done.\n\n[Proxy: @big-bend-male]"
 
       assert bubble_2 =~ ~r|^https?://[^/]+/go/trait/1675$|
       refute bubble_2 =~ "[Proxy:"
@@ -1229,6 +1229,51 @@ defmodule Qlarius.Qai.MessagingTest do
                  user,
                  user
                )
+
+      assert [c1, c2] =
+               Messaging.prepare_outbound_messages(
+                 "Link Claude via MeCP so I stay your private source.\nhttps://qadabra.app/me_file/connectors",
+                 user,
+                 user
+               )
+
+      assert c1 == "Link Claude via MeCP so I stay your private source."
+      assert c2 =~ ~r|^https?://[^/]+/go/connectors$|
+    end
+  end
+
+  describe "MeCP external connector awareness & privacy terms in Qai prompts" do
+    test "lists active external MeCP connectors (excluding Qai and revoked grants) in web and messages prompts",
+         %{male: male, age: age} do
+      {user, mf} = create_user!(male, age, "+15559990022")
+      {:ok, qai_grant} = Qai.enable(mf.id, user.id)
+
+      {:ok, web_before} = Qai.system_prompt(qai_grant)
+      {:ok, msg_before} = Qai.messages_system_prompt(qai_grant, connection: nil)
+
+      assert web_before =~
+               "CONNECTED EXTERNAL AIs (MeCP): None connected yet (setup link: /me_file/connectors)"
+
+      assert msg_before =~ "CONNECTED EXTERNAL AIs (MeCP): None connected yet"
+      assert msg_before =~ "/go/connectors"
+      assert msg_before =~ "do not remember"
+
+      {:ok, %{grant: claude_grant}} =
+        Qlarius.MeCP.create_connector(mf, %{name: "Claude", user_id: user.id})
+
+      {:ok, %{grant: revoked_grant}} =
+        Qlarius.MeCP.create_connector(mf, %{name: "Old Agent", user_id: user.id})
+
+      {:ok, _} = Qlarius.MeCP.Grants.revoke_grant(revoked_grant)
+      assert claude_grant.id
+
+      {:ok, web_after} = Qai.system_prompt(qai_grant)
+      {:ok, msg_after} = Qai.messages_system_prompt(qai_grant, connection: nil)
+
+      assert web_after =~ "CONNECTED EXTERNAL AIs (MeCP): Claude"
+      refute web_after =~ "Old Agent"
+      assert msg_after =~ "CONNECTED EXTERNAL AIs (MeCP): Claude"
+      refute msg_after =~ "Old Agent"
     end
   end
 end
