@@ -59,7 +59,7 @@ defmodule QlariusWeb.Components.QaiConnectCard do
             Message Qai
           </h2>
           <p class="max-w-sm text-sm leading-relaxed text-base-content/75">
-            I'm Qai, your Qadabra AI concierge. Message me directly and I'll alert you when Sponster ads are ready, help build your MeFile, and keep you posted on what matters — and I promise to stay well-behaved.
+            I'm Qai, your Qadabra AI concierge. Message me directly so I can help optimize your Qadabra experience, keep you posted on what matters, and answer your questions directly. I promise to stay well-behaved.
           </p>
         <% end %>
       </div>
