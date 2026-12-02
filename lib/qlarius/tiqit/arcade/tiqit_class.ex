@@ -2,6 +2,8 @@ defmodule Qlarius.Tiqit.Arcade.TiqitClass do
   use Ecto.Schema
   import Ecto.Changeset
 
+  @type t :: %__MODULE__{}
+
   schema "tiqit_classes" do
     field :price, :decimal
     field :active, :boolean, default: true

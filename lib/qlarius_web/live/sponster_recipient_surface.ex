@@ -595,7 +595,7 @@ defmodule QlariusWeb.SponsterRecipientSurface do
         |> assign(:insta_tip_thanks_amount, amount)
         |> assign(
           :insta_tip_thanks_recipient,
-          (recipient && recipient.name) || "Recipient"
+          recipient.name || "Recipient"
         )
 
       {:error, _reason} ->
@@ -639,8 +639,6 @@ defmodule QlariusWeb.SponsterRecipientSurface do
       "Nothing from attention sales is available to tip right now."
     end
   end
-
-  defp insta_tip_offer_notice(_), do: nil
 
   defp request_offers_refresh(socket) do
     if socket.assigns[:current_scope] do

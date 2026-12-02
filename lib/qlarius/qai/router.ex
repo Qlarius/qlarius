@@ -232,12 +232,19 @@ defmodule Qlarius.Qai.Router do
   # order, minus empty text blocks (the API rejects them). When intermediate
   # text is discarded (`strip_text?: true`), omit text blocks so the model
   # never assumes the user saw text that was not delivered.
-  defp replayable_blocks(blocks, strip_text?) do
+  defp replayable_blocks(blocks, true) do
     Enum.flat_map(blocks, fn
-      %{type: "text", text: ""} ->
+      %{type: "text"} ->
         []
 
-      %{type: "text"} when strip_text? ->
+      %{type: "tool_use", id: id, name: name, input: input} ->
+        [%{type: "tool_use", id: id, name: name, input: input}]
+    end)
+  end
+
+  defp replayable_blocks(blocks, false) do
+    Enum.flat_map(blocks, fn
+      %{type: "text", text: ""} ->
         []
 
       %{type: "text", text: text} ->
@@ -419,7 +426,7 @@ defmodule Qlarius.Qai.Router do
 
     case Anthropic.complete(params) do
       {:ok, %{content: content}} ->
-        trimmed = String.trim(content || "")
+        trimmed = String.trim(content)
         if trimmed != "", do: {:ok, trimmed}, else: {:error, :empty_digest}
 
       error ->
@@ -530,7 +537,7 @@ defmodule Qlarius.Qai.Router do
     end
   end
 
-  defp tidy_title(content) when is_binary(content) do
+  defp tidy_title(content) do
     content
     |> String.split(~r/\r?\n/, trim: true)
     |> List.first("")
@@ -544,8 +551,6 @@ defmodule Qlarius.Qai.Router do
     |> String.trim()
     |> String.slice(0, Qlarius.Qai.Session.title_max_length())
   end
-
-  defp tidy_title(_), do: ""
 
   defp invalid_title?(""), do: true
 

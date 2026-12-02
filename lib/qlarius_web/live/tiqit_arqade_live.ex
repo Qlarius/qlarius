@@ -498,7 +498,6 @@ defmodule QlariusWeb.TiqitArqadeLive do
       :piece -> "piece"
       :group -> "group"
       :catalog -> "catalog"
-      _ -> nil
     end
   end
 

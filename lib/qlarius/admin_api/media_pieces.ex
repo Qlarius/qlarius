@@ -350,7 +350,7 @@ defmodule Qlarius.AdminApi.MediaPieces do
 
   defp integer(_), do: nil
 
-  defp truthy?(value), do: value in [true, "true", "1"]
+  defp truthy?(value), do: value in [true, "true"]
 
   defp bound_limit(value) do
     case integer(value) do

@@ -55,14 +55,18 @@ defmodule Qlarius.MeCP.Capsules.Scope do
 
   @doc """
   Whether a resolved tag (`%{category_key: id, trait_id: id}`) is within scope.
+
+  Extra keys, such as a trait name, are ignored. A non-integer id is out of
+  scope unless that axis is `:all`.
   """
-  @spec allows?(t(), %{category_key: integer() | nil, trait_id: integer()}) :: boolean()
+  @spec allows?(t(), map()) :: boolean()
   def allows?(%__MODULE__{} = scope, %{category_key: category_id, trait_id: trait_id}) do
     axis_allows?(scope.category_ids, category_id) and axis_allows?(scope.trait_ids, trait_id)
   end
 
   defp axis_allows?(:all, _id), do: true
-  defp axis_allows?(allowed, id) when is_list(allowed), do: id in allowed
+  defp axis_allows?(allowed, id) when is_list(allowed) and is_integer(id), do: id in allowed
+  defp axis_allows?(allowed, _id) when is_list(allowed), do: false
 
   defp fetch(map, key) do
     case Map.fetch(map, key) do

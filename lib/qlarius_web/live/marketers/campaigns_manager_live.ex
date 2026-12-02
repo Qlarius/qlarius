@@ -703,8 +703,6 @@ defmodule QlariusWeb.Live.Marketers.CampaignsManagerLive do
   defp truthy?(value), do: value in [true, "true", "on"]
 
   defp validate_campaign_bids(campaign, bid_edits) do
-    bid_edits = bid_edits || %{}
-
     # Get all bids with their edited values
     bids_with_values =
       campaign.bids

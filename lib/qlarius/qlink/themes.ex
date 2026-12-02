@@ -917,15 +917,13 @@ defmodule Qlarius.Qlink.Themes do
     ext in ~w(.jpg .jpeg .png .gif .webp)
   end
 
-  defp escape_css_url(url) when is_binary(url) do
+  defp escape_css_url(url) do
     if String.contains?(url, ["'", "\"", "(", ")", "\\", "\n", "\r", "<", ">"]) do
       nil
     else
       url
     end
   end
-
-  defp escape_css_url(_), do: nil
 
   defp safe_gradient?(value) when is_binary(value) do
     trimmed = String.trim(value)

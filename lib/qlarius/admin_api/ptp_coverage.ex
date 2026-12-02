@@ -97,7 +97,7 @@ defmodule Qlarius.AdminApi.PtpCoverage do
   end
 
   defp month_range(month) do
-    case Regex.run(~r/\A(\d{4})-(\d{2})\z/, to_string(month) || "", capture: :all_but_first) do
+    case Regex.run(~r/\A(\d{4})-(\d{2})\z/, to_string(month), capture: :all_but_first) do
       [year, mon] ->
         {:ok, date} = Date.new(String.to_integer(year), String.to_integer(mon), 1)
         start = NaiveDateTime.new!(date, ~T[00:00:00])

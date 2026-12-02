@@ -161,7 +161,7 @@ defmodule QlariusWeb.Widgets.Arcade.ArcadeLive do
          selected_piece: nil,
          default_tiqit_class: nil,
          tiqit: nil,
-         pending_content_id: (is_map(params) && params["content_id"]) || session["content_id"],
+         pending_content_id: params["content_id"] || session["content_id"],
          selected_tiqit_class: nil,
          show_connect_modal: false,
          show_share_gift_modal: false,
@@ -212,7 +212,7 @@ defmodule QlariusWeb.Widgets.Arcade.ArcadeLive do
     refreshed =
       if scope && scope.true_user, do: Scope.for_user(scope.true_user), else: scope
 
-    content_id = (is_map(params) && params["content_id"]) || session["content_id"]
+    content_id = params["content_id"] || session["content_id"]
 
     socket =
       socket

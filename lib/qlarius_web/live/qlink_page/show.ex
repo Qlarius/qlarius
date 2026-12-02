@@ -814,12 +814,10 @@ defmodule QlariusWeb.QlinkPage.Show do
 
   defp extract_query_params(_), do: %{}
 
-  defp widget_iframe_url?(url) when is_binary(url) do
+  defp widget_iframe_url?(url) do
     path = URI.parse(url).path || ""
     String.contains?(path, "/widgets/")
   end
-
-  defp widget_iframe_url?(_), do: false
 
   defp maybe_put_query(url, _key, nil), do: url
   defp maybe_put_query(url, _key, ""), do: url

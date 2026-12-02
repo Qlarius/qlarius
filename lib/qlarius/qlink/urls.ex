@@ -341,12 +341,10 @@ defmodule Qlarius.Qlink.Urls do
 
   # Accepts the bare root path (no trailing segment) — `/widgets/arqade`
   # and `/widgets/arcade`, with or without a trailing slash.
-  defp arqade_widget_root?(path) when is_binary(path) do
+  defp arqade_widget_root?(path) do
     stripped = String.trim_trailing(path, "/")
     stripped == "/widgets/arqade" or stripped == "/widgets/arcade"
   end
-
-  defp arqade_widget_root?(_), do: false
 
   # Path segments after trim: e.g. ["widgets","arqade","group","42"].
   # Matches the router definitions in `QlariusWeb.Router`.
@@ -400,14 +398,12 @@ defmodule Qlarius.Qlink.Urls do
   # Both predicates carry the same meaning ("this host belongs to us")
   # but live in different modules to avoid a circular dep; changes to
   # one should be mirrored in the other.
-  defp own_deployment_host?(host) when is_binary(host) do
+  defp own_deployment_host?(host) do
     host == "qadabra.app" or String.ends_with?(host, ".qadabra.app") or
       host == "qlinkin.bio" or String.ends_with?(host, ".qlinkin.bio") or
       String.ends_with?(host, ".gigalixirapp.com") or
       host == "localhost"
   end
-
-  defp own_deployment_host?(_), do: false
 
   # Localhost dev uses https://localhost:4001 (see config/dev.exs); anything
   # containing "localhost" keeps the https scheme the dev server runs on. In

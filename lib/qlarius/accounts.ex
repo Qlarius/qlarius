@@ -267,6 +267,7 @@ defmodule Qlarius.Accounts do
 
   """
   # id parameter not used in TODO stub function
+  @spec get_marketer!(term(), term()) :: no_return()
   def get_marketer!(%Scope{} = _scope, _id), do: raise("TODO")
 
   @doc """
@@ -282,7 +283,11 @@ defmodule Qlarius.Accounts do
 
   """
   # attrs parameter not used in TODO stub function
-  def create_marketer(%Scope{} = _scope, _attrs \\ %{}) do
+  @spec create_marketer(term()) :: no_return()
+  def create_marketer(scope), do: create_marketer(scope, %{})
+
+  @spec create_marketer(term(), map()) :: no_return()
+  def create_marketer(%Scope{} = _scope, _attrs) do
     raise "TODO"
   end
 
@@ -299,6 +304,7 @@ defmodule Qlarius.Accounts do
 
   """
   # marketer and attrs parameters not used in TODO stub function
+  @spec update_marketer(term(), term(), map()) :: no_return()
   def update_marketer(%Scope{} = _scope, %Marketer{} = _marketer, _attrs) do
     raise "TODO"
   end
@@ -316,6 +322,7 @@ defmodule Qlarius.Accounts do
 
   """
   # marketer parameter not used in TODO stub function
+  @spec delete_marketer(term(), term()) :: no_return()
   def delete_marketer(%Scope{} = _scope, %Marketer{} = _marketer) do
     raise "TODO"
   end
@@ -330,7 +337,11 @@ defmodule Qlarius.Accounts do
 
   """
   # marketer parameter not used in TODO stub function
-  def change_marketer(%Scope{} = _scope, %Marketer{} = _marketer, _attrs \\ %{}) do
+  @spec change_marketer(term(), term()) :: no_return()
+  def change_marketer(scope, marketer), do: change_marketer(scope, marketer, %{})
+
+  @spec change_marketer(term(), term(), map()) :: no_return()
+  def change_marketer(%Scope{} = _scope, %Marketer{} = _marketer, _attrs) do
     raise "TODO"
   end
 

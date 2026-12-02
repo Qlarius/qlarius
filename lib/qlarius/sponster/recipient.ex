@@ -5,6 +5,8 @@ defmodule Qlarius.Sponster.Recipient do
 
   alias Qlarius.ApiRef
 
+  @type t :: %__MODULE__{}
+
   @primary_key {:id, :id, autogenerate: true}
   @timestamps_opts [type: :naive_datetime, inserted_at: :created_at, updated_at: :updated_at]
 

@@ -1288,7 +1288,6 @@ defmodule QlariusWeb.MeFileBuilderLive do
   defp worse_status(:red, _), do: :red
   defp worse_status(:yellow, :red), do: :red
   defp worse_status(:yellow, _), do: :yellow
-  defp worse_status(_, worst), do: worst
 
   defp alert_label(:red), do: "Needs attention"
   defp alert_label(:yellow), do: "Needs review"

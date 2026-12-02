@@ -58,10 +58,6 @@ defmodule Qlarius.Maintenance.SwapMobileNumbers do
       Logger.info("=== Mobile number swap completed successfully ===")
       {:ok, result}
     else
-      {:error, reason} = error ->
-        Logger.error("=== Mobile number swap failed: #{inspect(reason)} ===")
-        error
-
       {:error, step, reason} = error ->
         Logger.error("=== Mobile number swap failed at #{step}: #{inspect(reason)} ===")
         error
@@ -98,9 +94,6 @@ defmodule Qlarius.Maintenance.SwapMobileNumbers do
 
       :ok
     else
-      {:error, _reason} = error ->
-        error
-
       {:error, _step, _reason} = error ->
         error
     end

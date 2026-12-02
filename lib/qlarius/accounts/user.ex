@@ -8,6 +8,8 @@ defmodule Qlarius.Accounts.User do
   alias Qlarius.Creators.Creator
   alias Qlarius.Creators.CreatorMembership
 
+  @type t :: %__MODULE__{}
+
   @primary_key {:id, :id, autogenerate: true}
 
   schema "users" do

@@ -401,22 +401,18 @@ defmodule Qlarius.Youtube.Client do
 
   defp id_from_playlist_path(_), do: nil
 
-  defp bare_playlist_id?(str) when is_binary(str) do
+  defp bare_playlist_id?(str) do
     String.length(str) >= 12 and
       Regex.match?(~r/^[a-zA-Z0-9_-]+$/u, str) and
       not uc_channel_id?(str)
   end
 
-  defp bare_playlist_id?(_), do: false
-
   defp uc_channel_id?(<<"UC", rest::binary>>) when byte_size(rest) == 22, do: true
   defp uc_channel_id?(_), do: false
 
-  defp valid_playlist_id?(id) when is_binary(id) do
+  defp valid_playlist_id?(id) do
     String.length(id) >= 12 and Regex.match?(~r/^[a-zA-Z0-9_-]+$/u, id)
   end
-
-  defp valid_playlist_id?(_), do: false
 
   defp api_error(status, %{"error" => %{"message" => message}}),
     do: "YouTube API #{status}: #{message}"

@@ -70,10 +70,8 @@ defmodule Qlarius.Referrals.Context do
   @spec from_content_invitation(User.t(), :content_gift | :content_share, integer()) :: t() | nil
   def from_content_invitation(%User{} = user, source, source_id)
       when source in [:content_gift, :content_share] do
-    case build_from_user(user, source) do
-      %__MODULE__{} = ctx -> %{ctx | source_id: source_id}
-      other -> other
-    end
+    %__MODULE__{} = ctx = build_from_user(user, source)
+    %{ctx | source_id: source_id}
   end
 
   @doc """

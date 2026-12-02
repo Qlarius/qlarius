@@ -49,8 +49,7 @@ defmodule Qlarius.Browsers.InAppEscapeUrls do
     case q do
       nil -> p
       "" -> p
-      q when is_binary(q) -> p <> "?" <> q
-      q -> p <> "?" <> to_string(q)
+      q -> p <> "?" <> q
     end
   end
 end

@@ -1096,17 +1096,12 @@ defmodule QlariusWeb.Components.AuthSheet do
                 |> dispatch_send_code(formatted_phone)
 
               {:error, reason, message} ->
-                shown =
-                  if message == "",
-                    do: default_carrier_rejection_user_message(),
-                    else: message
-
-                _ = record_carrier_rejection(socket, formatted_phone, reason, shown)
+                _ = record_carrier_rejection(socket, formatted_phone, reason, message)
 
                 {:noreply,
                  socket
                  |> assign(:state, :carrier_rejected)
-                 |> assign(:carrier_rejection_message, shown)}
+                 |> assign(:carrier_rejection_message, message)}
             end
 
           _existing ->
@@ -1205,7 +1200,6 @@ defmodule QlariusWeb.Components.AuthSheet do
     end
   end
 
-  defp humanize_retry_after(seconds) when seconds <= 90, do: "a minute"
   defp humanize_retry_after(seconds) when seconds < 60 * 60, do: "#{div(seconds, 60)} minutes"
   defp humanize_retry_after(_), do: "an hour"
 
