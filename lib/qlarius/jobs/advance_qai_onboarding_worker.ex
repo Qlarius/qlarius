@@ -134,7 +134,7 @@ defmodule Qlarius.Jobs.AdvanceQaiOnboardingWorker do
           plural = if new_ads.count == 1, do: "ad", else: "ads"
 
           reply_text =
-            "Nice work finishing #{survey_name}! Adding those tags already matched you with #{new_ads.count} new Sponster #{plural} ($#{new_ads.total_value}) — tap below to grab them! (Text 'Later' anytime if you want to bail.)\n#{eval.live_ads.ads_url}"
+            "Nice work finishing #{survey_name}! Adding those tags already matched you with #{new_ads.count} new Sponster #{plural}, $#{new_ads.total_value}. (Text 'Later' anytime if you want to bail.)\n#{eval.live_ads.ads_url}"
 
           updated_state =
             state
@@ -211,7 +211,7 @@ defmodule Qlarius.Jobs.AdvanceQaiOnboardingWorker do
         if is_binary(eval.essentials.survey_url), do: "\n#{eval.essentials.survey_url}", else: ""
 
       text =
-        "#{intro} Next up, completing your #{eval.essentials.survey_name} tags (#{eval.essentials.remaining} quick ones) unlocks even more relevant Sponster offers. Want to knock them out here or tap below to zip through in the app? (Text 'Later' anytime if you want to bail.)#{survey_line}"
+        "#{intro} Next up, completing your #{eval.essentials.survey_name} tags (#{eval.essentials.remaining} quick ones) unlocks even more relevant Sponster offers. Want to knock them out here or tap above to zip through in the app? (Text 'Later' anytime if you want to bail.)#{survey_line}"
 
       {"essentials", DateTime.to_iso8601(now), text}
     else
@@ -332,7 +332,9 @@ defmodule Qlarius.Jobs.AdvanceQaiOnboardingWorker do
   end
 
   defp fallback_naive(_conn) do
-    NaiveDateTime.utc_now() |> NaiveDateTime.add(-3600, :second) |> NaiveDateTime.truncate(:second)
+    NaiveDateTime.utc_now()
+    |> NaiveDateTime.add(-3600, :second)
+    |> NaiveDateTime.truncate(:second)
   end
 
   defp resolve_deliverable_persona(%Connection{me_file_id: me_file_id}) do

@@ -3,11 +3,13 @@ defmodule Qlarius.Qai.OnboardingTest do
 
   alias Qlarius.Accounts
   alias Qlarius.AdCategoryFixtures
+
   alias Qlarius.Jobs.{
     AdvanceQaiOnboardingWorker,
     ProcessQaiInboundMessageWorker,
     SendQaiCheckInWorker
   }
+
   alias Qlarius.Notifications
   alias Qlarius.Notifications.PushSubscription
   alias Qlarius.Qai
@@ -261,10 +263,11 @@ defmodule Qlarius.Qai.OnboardingTest do
                  }
                })
 
-      [b1, vcard, b2, card] = Local.list_messages(phone)
+      [b1, vcard, card, b2] = Local.list_messages(phone)
       assert b1.content =~ "Save my contact card below"
       assert vcard.kind == :vcard
       assert b2.content =~ "1 Sponster ad offering $1.25"
+      assert b2.content =~ "Click above."
       refute b2.content =~ "~$"
       assert b2.content =~ "Later"
       assert card.content =~ ~r|^https?://[^/]+/go/ads$|
@@ -284,8 +287,12 @@ defmodule Qlarius.Qai.OnboardingTest do
                  args: %{"connection_id" => conn.id, "trigger" => "ads_collected"}
                })
 
-      [celebrate_bubble, survey_card] = Local.list_messages(phone)
-      assert celebrate_bubble.content =~ "Looks like you found the ads and added $1.25 to your wallet. Woohoo!"
+      [survey_card, celebrate_bubble] = Local.list_messages(phone)
+
+      assert celebrate_bubble.content =~
+               "Looks like you found the ads and added $1.25 to your wallet. Woohoo!"
+
+      assert celebrate_bubble.content =~ "Click above."
       assert celebrate_bubble.content =~ "ESSENTIALS"
       refute celebrate_bubble.content =~ "Strong Start"
       refute celebrate_bubble.content =~ "~$"
@@ -304,7 +311,11 @@ defmodule Qlarius.Qai.OnboardingTest do
 
       assert :ok =
                ProcessQaiInboundMessageWorker.perform(%Oban.Job{
-                 args: %{"external_id" => "onb_ess_a", "from_number" => phone_a, "content" => "Yo Qai"}
+                 args: %{
+                   "external_id" => "onb_ess_a",
+                   "from_number" => phone_a,
+                   "content" => "Yo Qai"
+                 }
                })
 
       conn_a = Messaging.get_connection_by_me_file(me_file_a.id)
@@ -319,9 +330,11 @@ defmodule Qlarius.Qai.OnboardingTest do
                  args: %{"connection_id" => conn_a.id, "trigger" => "essentials_completed"}
                })
 
-      [new_ads_bubble, ads_card] = Local.list_messages(phone_a)
+      [ads_card, new_ads_bubble] = Local.list_messages(phone_a)
       assert new_ads_bubble.content =~ "ESSENTIALS"
-      assert new_ads_bubble.content =~ "1 new Sponster ad ($2.50)"
+      assert new_ads_bubble.content =~ "1 new Sponster ad, $2.50"
+      assert new_ads_bubble.content =~ "Click above."
+      refute new_ads_bubble.content =~ "($"
       refute new_ads_bubble.content =~ "~$"
       assert ads_card.content =~ ~r|^https?://[^/]+/go/ads$|
 
@@ -331,7 +344,11 @@ defmodule Qlarius.Qai.OnboardingTest do
 
       assert :ok =
                ProcessQaiInboundMessageWorker.perform(%Oban.Job{
-                 args: %{"external_id" => "onb_ess_b", "from_number" => phone_b, "content" => "Yo Qai"}
+                 args: %{
+                   "external_id" => "onb_ess_b",
+                   "from_number" => phone_b,
+                   "content" => "Yo Qai"
+                 }
                })
 
       conn_b = Messaging.get_connection_by_me_file(me_file_b.id)
@@ -343,7 +360,7 @@ defmodule Qlarius.Qai.OnboardingTest do
                  args: %{"connection_id" => conn_b.id, "trigger" => "essentials_completed"}
                })
 
-      [tags_bubble, mefile_card] = Local.list_messages(phone_b)
+      [mefile_card, tags_bubble] = Local.list_messages(phone_b)
       assert tags_bubble.content =~ "ESSENTIALS"
       assert tags_bubble.content =~ "25 tags"
       assert tags_bubble.content =~ "tap an empty tag and fill it in"
@@ -361,14 +378,22 @@ defmodule Qlarius.Qai.OnboardingTest do
 
       assert :ok =
                ProcessQaiInboundMessageWorker.perform(%Oban.Job{
-                 args: %{"external_id" => "onb_later_hs", "from_number" => phone, "content" => "Yo Qai"}
+                 args: %{
+                   "external_id" => "onb_later_hs",
+                   "from_number" => phone,
+                   "content" => "Yo Qai"
+                 }
                })
 
       Local.clear()
 
       assert :ok =
                ProcessQaiInboundMessageWorker.perform(%Oban.Job{
-                 args: %{"external_id" => "onb_later_1", "from_number" => phone, "content" => "Later"}
+                 args: %{
+                   "external_id" => "onb_later_1",
+                   "from_number" => phone,
+                   "content" => "Later"
+                 }
                })
 
       [reply] = Local.list_messages(phone)
@@ -394,7 +419,11 @@ defmodule Qlarius.Qai.OnboardingTest do
           provider: "local",
           status: "active",
           connected_at: DateTime.utc_now() |> DateTime.truncate(:second),
-          onboarding_state: %{"status" => "in_progress", "essentials_was_complete" => true, "steps" => %{}}
+          onboarding_state: %{
+            "status" => "in_progress",
+            "essentials_was_complete" => true,
+            "steps" => %{}
+          }
         })
 
       {:ok, grant} = Qai.enable(me_file.id, user.id)
@@ -442,7 +471,9 @@ defmodule Qlarius.Qai.OnboardingTest do
       assert is_nil(final["next_step"])
 
       # Prompt never leaks "Strong Start" as survey title
-      {:ok, prompt} = Qai.messages_system_prompt(grant, connection: fresh_conn, true_user: fresh_user)
+      {:ok, prompt} =
+        Qai.messages_system_prompt(grant, connection: fresh_conn, true_user: fresh_user)
+
       assert prompt =~ "ESSENTIALS"
     end
   end
@@ -455,7 +486,8 @@ defmodule Qlarius.Qai.OnboardingTest do
       now = DateTime.utc_now() |> DateTime.truncate(:second)
       four_days_ago = DateTime.add(now, -4 * 86_400, :second)
 
-      current_hour = Qlarius.DateTime.current_hour_in_timezone(user.timezone || "America/New_York")
+      current_hour =
+        Qlarius.DateTime.current_hour_in_timezone(user.timezone || "America/New_York")
 
       {:ok, _pref} =
         Notifications.update_preference(me_file.id, "qai_messages", "ad_count", %{
@@ -478,7 +510,7 @@ defmodule Qlarius.Qai.OnboardingTest do
       assert {:ok, %{sent: 1}} =
                SendQaiCheckInWorker.perform(%Oban.Job{args: %{"now" => DateTime.to_iso8601(now)}})
 
-      [checkin_bubble, survey_card] = Local.list_messages(phone)
+      [survey_card, checkin_bubble] = Local.list_messages(phone)
       assert checkin_bubble.content =~ "ESSENTIALS"
       assert checkin_bubble.content =~ "Later"
       assert survey_card.content =~ ~r|^https?://[^/]+/go/survey/|
@@ -496,11 +528,20 @@ defmodule Qlarius.Qai.OnboardingTest do
       assert Local.list_messages(phone) == []
 
       # Escalating backoff reaches 60d cap after 4+ unanswered, and resets on reply
-      {:ok, conn2} = Onboarding.record_checkin_sent(conn_after, :onboarding_essentials, now, onboarding?: true)
-      {:ok, conn3} = Onboarding.record_checkin_sent(conn2, :onboarding_essentials, now, onboarding?: true)
-      {:ok, conn4} = Onboarding.record_checkin_sent(conn3, :onboarding_essentials, now, onboarding?: true)
+      {:ok, conn2} =
+        Onboarding.record_checkin_sent(conn_after, :onboarding_essentials, now, onboarding?: true)
+
+      {:ok, conn3} =
+        Onboarding.record_checkin_sent(conn2, :onboarding_essentials, now, onboarding?: true)
+
+      {:ok, conn4} =
+        Onboarding.record_checkin_sent(conn3, :onboarding_essentials, now, onboarding?: true)
+
       assert conn4.onboarding_state["checkin_unanswered"] == 4
-      {:ok, backoff_dt, _} = DateTime.from_iso8601(conn4.onboarding_state["checkin_backoff_until"])
+
+      {:ok, backoff_dt, _} =
+        DateTime.from_iso8601(conn4.onboarding_state["checkin_backoff_until"])
+
       assert DateTime.diff(backoff_dt, now, :day) == 60
 
       {:ok, reset_conn} = Onboarding.reset_checkin_backoff(conn4)
@@ -516,7 +557,9 @@ defmodule Qlarius.Qai.OnboardingTest do
 
       now = DateTime.utc_now() |> DateTime.truncate(:second)
       five_days_ago = DateTime.add(now, -5 * 86_400, :second)
-      current_hour = Qlarius.DateTime.current_hour_in_timezone(user.timezone || "America/New_York")
+
+      current_hour =
+        Qlarius.DateTime.current_hour_in_timezone(user.timezone || "America/New_York")
 
       {:ok, _pref} =
         Notifications.update_preference(me_file.id, "qai_messages", "ad_count", %{

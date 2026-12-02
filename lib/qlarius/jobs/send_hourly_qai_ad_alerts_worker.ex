@@ -162,13 +162,13 @@ defmodule Qlarius.Jobs.SendHourlyQaiAdAlertsWorker do
     base =
       case rem(count + unanswered, 3) do
         0 ->
-          "Hey #{user_alias} — you have #{count} Sponster #{plural} ready ($#{total} up for grabs): #{url}"
+          "Hey #{user_alias} — you have #{count} Sponster #{plural} ready, $#{total} up for grabs: #{url}"
 
         1 ->
-          "Quick heads up from Qai: #{count} live Sponster #{plural} waiting for your wallet ($#{total}): #{url}"
+          "Quick heads up from Qai: #{count} live Sponster #{plural} waiting for your wallet, $#{total}: #{url}"
 
         _ ->
-          "#{count} Sponster #{plural} ready for you ($#{total}). Tap whenever you've got a minute: #{url}"
+          "#{count} Sponster #{plural} ready for you, $#{total}. Tap whenever you've got a minute: #{url}"
       end
 
     if unanswered >= 3 do

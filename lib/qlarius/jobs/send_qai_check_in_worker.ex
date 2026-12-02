@@ -126,7 +126,7 @@ defmodule Qlarius.Jobs.SendQaiCheckInWorker do
 
     cond do
       days_quiet >= @onboarding_quiet_days and
-          eval.status in ["in_progress", "deferred"] and
+        eval.status in ["in_progress", "deferred"] and
           has_unfinished_onboarding?(eval) ->
         build_onboarding_checkin(active_user.alias, eval, footer)
 
@@ -150,10 +150,12 @@ defmodule Qlarius.Jobs.SendQaiCheckInWorker do
     cond do
       not eval.essentials.complete? ->
         survey_line =
-          if is_binary(eval.essentials.survey_url), do: "\n#{eval.essentials.survey_url}", else: ""
+          if is_binary(eval.essentials.survey_url),
+            do: "\n#{eval.essentials.survey_url}",
+            else: ""
 
         {:onboarding_essentials, true,
-         "Hey #{user_alias} — quick check-in! Finishing your #{eval.essentials.survey_name} tags (#{eval.essentials.remaining} left) is the fastest way to unlock more paying Sponster ads. Want to knock out a couple here or tap below in the app?#{footer}#{survey_line}"}
+         "Hey #{user_alias} — quick check-in! Finishing your #{eval.essentials.survey_name} tags (#{eval.essentials.remaining} left) is the fastest way to unlock more paying Sponster ads. Want to knock out a couple here or tap above in the app?#{footer}#{survey_line}"}
 
       eval.tags.count < eval.tags.goal ->
         {:onboarding_tag_goal, true,
@@ -182,10 +184,12 @@ defmodule Qlarius.Jobs.SendQaiCheckInWorker do
     cond do
       warnings != [] ->
         first = hd(warnings)
-        url = if first.status == :red, do: public_url("/go/warnings"), else: public_url("/go/review")
+
+        url =
+          if first.status == :red, do: public_url("/go/warnings"), else: public_url("/go/review")
 
         {:integrity_refresh, false,
-         "Hey #{user_alias} — quick MeFile tune-up: #{length(warnings)} #{if length(warnings) == 1, do: "tag is", else: "tags are"} ready for a quick refresh (like #{first.trait_name}) so you keep qualifying for top Sponster offers. Want to confirm here or tap below?#{footer}\n#{url}"}
+         "Hey #{user_alias} — quick MeFile tune-up: #{length(warnings)} #{if length(warnings) == 1, do: "tag is", else: "tags are"} ready for a quick refresh (like #{first.trait_name}) so you keep qualifying for top Sponster offers. Want to confirm here or tap above?#{footer}\n#{url}"}
 
       true ->
         high_value =

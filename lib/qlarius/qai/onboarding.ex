@@ -151,7 +151,9 @@ defmodule Qlarius.Qai.Onboarding do
 
     new_offers_total =
       new_offers_after_tags
-      |> Enum.reduce(Decimal.new(0), fn o, acc -> Decimal.add(acc, o.offer_amt || Decimal.new(0)) end)
+      |> Enum.reduce(Decimal.new(0), fn o, acc ->
+        Decimal.add(acc, o.offer_amt || Decimal.new(0))
+      end)
       |> Decimal.round(2)
       |> Decimal.to_string()
 
@@ -266,7 +268,7 @@ defmodule Qlarius.Qai.Onboarding do
         survey_line =
           if is_binary(essentials.survey_url), do: "\n#{essentials.survey_url}", else: ""
 
-        "If you have a couple minutes now, I'd love to start you off right — completing your #{essentials.survey_name} tags (#{essentials.remaining} quick ones) unlocks Sponster ads that pay into your wallet. Want to knock them out here or tap below to zip through in the app? (Text 'Later' anytime if you'd rather pick this up another time.)#{survey_line}"
+        "If you have a couple minutes now, I'd love to start you off right — completing your #{essentials.survey_name} tags (#{essentials.remaining} quick ones) unlocks Sponster ads that pay into your wallet. Want to knock them out here or tap above to zip through in the app? (Text 'Later' anytime if you'd rather pick this up another time.)#{survey_line}"
 
       tag_count < tag_goal ->
         "If you have a couple minutes now, I'd love to start you off right — you're at #{tag_count}/#{tag_goal} tags! Reaching #{tag_goal} unlocks even more relevant Sponster offers. I can pick the best remaining ones for you here, though the app is often easier — just tap an empty tag and fill it in. (Text 'Later' anytime.)\n#{public_url("/go/mefile")}"
@@ -340,7 +342,9 @@ defmodule Qlarius.Qai.Onboarding do
 
     if is_nil(eval.next_step) and eval.status == "in_progress" do
       {:ok, completed_conn, _reply} = complete_onboarding(updated, now)
-      {:ok, completed_conn, evaluate(me_file, connection: completed_conn, true_user: Keyword.get(opts, :true_user))}
+
+      {:ok, completed_conn,
+       evaluate(me_file, connection: completed_conn, true_user: Keyword.get(opts, :true_user))}
     else
       {:ok, updated, eval}
     end
@@ -518,7 +522,7 @@ defmodule Qlarius.Qai.Onboarding do
     do: "CURRENT RECOMMENDED NEXT STEP: All steps done — thank them and wrap up warmly!"
 
   defp format_next_step_guidance(%{next_step: "initial_ads", live_ads: ads}) do
-    "CURRENT RECOMMENDED NEXT STEP: initial_ads — #{ads.ad_count} live Sponster ads ($#{ads.total_value}) ready at #{ads.ads_url}. Encourage collecting that money into their wallet first."
+    "CURRENT RECOMMENDED NEXT STEP: initial_ads — #{ads.ad_count} live Sponster ads, $#{ads.total_value}, ready at #{ads.ads_url}. Encourage collecting that money into their wallet first."
   end
 
   defp format_next_step_guidance(%{next_step: "essentials", essentials: ess}) do
@@ -532,7 +536,7 @@ defmodule Qlarius.Qai.Onboarding do
          new_offers_after_tags: new_ads,
          live_ads: ads
        }) do
-    "CURRENT RECOMMENDED NEXT STEP: post_essentials_ads — #{new_ads.count} newly matched Sponster ads ($#{new_ads.total_value}) appeared right after their new tags! Celebrate how adding tags unlocked relevant ads and share #{ads.ads_url}."
+    "CURRENT RECOMMENDED NEXT STEP: post_essentials_ads — #{new_ads.count} newly matched Sponster ads, $#{new_ads.total_value}, appeared right after their new tags! Celebrate how adding tags unlocked relevant ads and share #{ads.ads_url}."
   end
 
   defp format_next_step_guidance(%{
@@ -706,16 +710,26 @@ defmodule Qlarius.Qai.Onboarding do
 
   defp resolve_initial_ads_status(stored_steps, state, live_ads) do
     case Map.get(stored_steps, "initial_ads") do
-      status when status in ["done", "skipped", "skipped_empty"] -> status
-      _ -> if Map.get(state, "handshake_ad_count", live_ads.ad_count) == 0, do: "skipped_empty", else: "pending"
+      status when status in ["done", "skipped", "skipped_empty"] ->
+        status
+
+      _ ->
+        if Map.get(state, "handshake_ad_count", live_ads.ad_count) == 0,
+          do: "skipped_empty",
+          else: "pending"
     end
   end
 
   defp resolve_essentials_status(stored_steps, essentials) do
     cond do
-      essentials.complete? -> "done"
-      Map.get(stored_steps, "essentials") in ["done", "skipped"] -> Map.get(stored_steps, "essentials")
-      true -> "pending"
+      essentials.complete? ->
+        "done"
+
+      Map.get(stored_steps, "essentials") in ["done", "skipped"] ->
+        Map.get(stored_steps, "essentials")
+
+      true ->
+        "pending"
     end
   end
 
@@ -736,33 +750,53 @@ defmodule Qlarius.Qai.Onboarding do
 
   defp resolve_tag_goal_status(stored_steps, tag_count, tag_goal) do
     cond do
-      tag_count >= tag_goal -> "done"
-      Map.get(stored_steps, "tag_goal_25") in ["done", "skipped"] -> Map.get(stored_steps, "tag_goal_25")
-      true -> "pending"
+      tag_count >= tag_goal ->
+        "done"
+
+      Map.get(stored_steps, "tag_goal_25") in ["done", "skipped"] ->
+        Map.get(stored_steps, "tag_goal_25")
+
+      true ->
+        "pending"
     end
   end
 
   defp resolve_notifications_status(stored_steps, web_push_enabled?) do
     cond do
-      web_push_enabled? -> "done"
-      Map.get(stored_steps, "notifications") in ["done", "skipped"] -> Map.get(stored_steps, "notifications")
-      true -> "pending"
+      web_push_enabled? ->
+        "done"
+
+      Map.get(stored_steps, "notifications") in ["done", "skipped"] ->
+        Map.get(stored_steps, "notifications")
+
+      true ->
+        "pending"
     end
   end
 
   defp resolve_referrals_status(stored_steps, referral_count) do
     cond do
-      referral_count > 0 -> "done"
-      Map.get(stored_steps, "referrals") in ["done", "skipped"] -> Map.get(stored_steps, "referrals")
-      true -> "pending"
+      referral_count > 0 ->
+        "done"
+
+      Map.get(stored_steps, "referrals") in ["done", "skipped"] ->
+        Map.get(stored_steps, "referrals")
+
+      true ->
+        "pending"
     end
   end
 
   defp resolve_install_app_status(stored_steps, pwa_installed?) do
     cond do
-      pwa_installed? -> "done"
-      Map.get(stored_steps, "install_app") in ["done", "skipped"] -> Map.get(stored_steps, "install_app")
-      true -> "pending"
+      pwa_installed? ->
+        "done"
+
+      Map.get(stored_steps, "install_app") in ["done", "skipped"] ->
+        Map.get(stored_steps, "install_app")
+
+      true ->
+        "pending"
     end
   end
 

@@ -322,25 +322,28 @@ defmodule Qlarius.Qai.Messaging do
 
   @doc """
   Splits an outbound Messages reply containing internal Qadabra app links into:
-    1. A clean conversational bubble (inline raw URLs stripped, proxy-prefixed
-       when needed).
-    2. Up to 2 standalone short `https://` card bubbles (no proxy prefix or extra
+    1. Up to 2 standalone short `https://` card bubbles (no proxy prefix or extra
        text) so Apple Messages / RCS replaces each bubble with a rich link card
        and hides the raw URL completely.
+    2. The conversational summary after the card, ending with "Click above."
+       so the text — not the link preview — is what the conversation list and
+       push notification show. Proxy prefix is applied to that summary.
 
   Replies with no internal app links are returned as a single-element list.
   """
   def prepare_outbound_messages(text, true_user, active_user) when is_binary(text) do
     {cleaned, urls} = extract_internal_app_links(text)
+    urls = Enum.take(urls, 2)
 
     text_bubbles =
       if cleaned != "" do
-        [maybe_prefix_proxy(cleaned, true_user, active_user)]
+        body = if urls == [], do: cleaned, else: cleaned <> "\n\nClick above."
+        [maybe_prefix_proxy(body, true_user, active_user)]
       else
         []
       end
 
-    text_bubbles ++ Enum.take(urls, 2)
+    urls ++ text_bubbles
   end
 
   def prepare_outbound_messages(other, _true_user, _active_user), do: [to_string(other || "")]

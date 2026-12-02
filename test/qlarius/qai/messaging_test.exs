@@ -296,8 +296,9 @@ defmodule Qlarius.Qai.MessagingTest do
       # 3 invites × 2 bubbles (prose + standalone /go/connect link card)
       assert length(msgs) == 6
 
-      [prose, link_bubble | _] = msgs
+      [link_bubble, prose | _] = msgs
       assert prose.content =~ "Sign in or create your Qadabra account in under 2 minutes"
+      assert prose.content =~ "Click above."
       refute prose.content =~ "http"
       refute String.downcase(prose.content) =~ "don't recognize"
       refute String.downcase(prose.content) =~ "not registered"
@@ -320,11 +321,14 @@ defmodule Qlarius.Qai.MessagingTest do
                  }
                })
 
-      [welcome_bubble, vcard_bubble, kickoff_bubble, ads_link_bubble] = Local.list_messages(phone)
+      [welcome_bubble, vcard_bubble, ads_link_bubble, kickoff_bubble] =
+        Local.list_messages(phone)
+
       assert welcome_bubble.content =~ "Save my contact card below"
       refute welcome_bubble.content =~ "http"
       assert vcard_bubble.kind == :vcard
       assert kickoff_bubble.content =~ "1 Sponster ad offering $3.91"
+      assert kickoff_bubble.content =~ "Click above."
       refute kickoff_bubble.content =~ "~$"
       assert kickoff_bubble.content =~ "Later"
       refute kickoff_bubble.content =~ "http"
@@ -375,8 +379,9 @@ defmodule Qlarius.Qai.MessagingTest do
       refute Enum.at(outbound, 0).content =~ "[Proxy:"
       assert Enum.at(outbound, 1).kind == :vcard
       assert Enum.at(outbound, 1).media_url =~ "/qai/contact.vcf"
-      assert Enum.at(outbound, 2).content =~ "Later"
-      assert Enum.at(outbound, 3).content =~ ~r|^https?://[^/]+/go/|
+      assert Enum.at(outbound, 2).content =~ ~r|^https?://[^/]+/go/|
+      assert Enum.at(outbound, 3).content =~ "Later"
+      assert Enum.at(outbound, 3).content =~ "Click above."
 
       # PAUSE command disables alerts
       assert :ok =
@@ -559,11 +564,12 @@ defmodule Qlarius.Qai.MessagingTest do
       assert is_nil(Notifications.get_preference(admin_me_file.id, "qai_messages", "ad_count"))
 
       # Outbound bubbles delivered to admin's phone with [Proxy: @alias] footer
-      [welcome, vcard, kickoff, link_card] = Local.list_messages(admin_phone)
+      [welcome, vcard, link_card, kickoff] = Local.list_messages(admin_phone)
       assert welcome.content =~ "[Proxy: @#{proxy.alias}]"
       assert welcome.content =~ "Yo #{proxy.alias}"
       assert vcard.kind == :vcard
       assert kickoff.content =~ "[Proxy: @#{proxy.alias}]"
+      assert kickoff.content =~ "Click above."
       assert link_card.content =~ ~r|^https?://[^/]+/go/|
     end
 
@@ -1085,8 +1091,10 @@ defmodule Qlarius.Qai.MessagingTest do
 
       messages = Local.list_messages(phone)
       assert length(messages) == 2
-      [prose, link_bubble] = messages
+      [link_bubble, prose] = messages
       assert prose.content =~ "$1.50"
+      assert prose.content =~ "Click above."
+      refute prose.content =~ "($"
       refute prose.content =~ "http"
       assert link_bubble.content =~ ~r|^https?://[^/]+/go/ads$|
 
@@ -1208,9 +1216,11 @@ defmodule Qlarius.Qai.MessagingTest do
       assert {:ok, %{sent: 1, skipped: 0, failed: 0}} =
                SendHourlyQaiAdAlertsWorker.perform(%Oban.Job{args: %{}})
 
-      [alert, link_bubble] = Local.list_messages(admin_phone)
+      [link_bubble, alert] = Local.list_messages(admin_phone)
       assert alert.content =~ "[Proxy: @#{active_proxy.alias}]"
       assert alert.content =~ "$2.25"
+      assert alert.content =~ "Click above."
+      refute alert.content =~ "($"
       refute alert.content =~ "http"
       refute alert.content =~ "$9.99"
       refute alert.content =~ "$5.55"
@@ -1260,11 +1270,11 @@ defmodule Qlarius.Qai.MessagingTest do
       assert [bubble_1, bubble_2] =
                Messaging.prepare_outbound_messages(raw, true_user, proxy_user)
 
-      assert bubble_1 ==
-               "Ha, it is! Might be easiest to knock it out in the app — just tap what fits and come back when done.\n\n[Proxy: @big-bend-male]"
+      assert bubble_1 =~ ~r|^https?://[^/]+/go/trait/1675$|
+      refute bubble_1 =~ "[Proxy:"
 
-      assert bubble_2 =~ ~r|^https?://[^/]+/go/trait/1675$|
-      refute bubble_2 =~ "[Proxy:"
+      assert bubble_2 ==
+               "Ha, it is! Might be easiest to knock it out in the app — just tap what fits and come back when done.\n\nClick above.\n\n[Proxy: @big-bend-male]"
     end
 
     test "cleans parenthesized URLs and keeps messages without internal URLs as a single bubble" do
@@ -1277,8 +1287,8 @@ defmodule Qlarius.Qai.MessagingTest do
                  user
                )
 
-      assert b1 == "Too many tags — trim in app or reply Confirm all."
-      assert b2 =~ ~r|^https?://[^/]+/go/warnings$|
+      assert b1 =~ ~r|^https?://[^/]+/go/warnings$|
+      assert b2 == "Too many tags — trim in app or reply Confirm all.\n\nClick above."
 
       assert ["Tagged Daily Diet: Balanced in your MeFile."] =
                Messaging.prepare_outbound_messages(
@@ -1294,8 +1304,8 @@ defmodule Qlarius.Qai.MessagingTest do
                  user
                )
 
-      assert c1 == "Link Claude via MeCP so I stay your private source."
-      assert c2 =~ ~r|^https?://[^/]+/go/connectors$|
+      assert c1 =~ ~r|^https?://[^/]+/go/connectors$|
+      assert c2 == "Link Claude via MeCP so I stay your private source.\n\nClick above."
     end
   end
 
@@ -1639,8 +1649,9 @@ defmodule Qlarius.Qai.MessagingTest do
       assert unreg_log =~ "Qai.RateLimiter check_bucket failed open"
       assert unreg_log =~ "undefined_table"
 
-      [invite, invite_link] = Local.list_messages(unreg_phone)
+      [invite_link, invite] = Local.list_messages(unreg_phone)
       assert invite.content =~ "Sign in or create your Qadabra account"
+      assert invite.content =~ "Click above."
       refute invite.content =~ "http"
       assert invite_link.content =~ ~r|^https?://[^/]+/go/connect$|
 
