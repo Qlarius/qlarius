@@ -69,6 +69,11 @@ defmodule Qlarius.Qai.Messaging.Tools do
               reason: %{
                 type: "string",
                 description: "Short note explaining why this tag was proposed."
+              },
+              next_trait: %{
+                type: "string",
+                description:
+                  "Optional exact parent trait name to follow up on right after the user confirms this proposal — ONLY set when the user's message already hinted at another topic/trait (e.g. 'Health Goals' if they said they want to eat healthier). Omit if no second topic was mentioned."
               }
             },
             required: ["trait", "values"]
@@ -714,6 +719,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
     trait_name = Map.get(input, "trait", "")
     proposed_values = List.wrap(Map.get(input, "values", []))
     reason = Map.get(input, "reason")
+    raw_next_trait = Map.get(input, "next_trait")
 
     case resolve_parent_trait(trait_name) do
       {:error, err_reason} ->
@@ -721,6 +727,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
          true}
 
       {:ok, parent} ->
+        next_trait = normalize_next_trait(raw_next_trait, parent.trait_name)
         answer_texts = survey_answer_texts_by_trait_id(parent.child_traits)
 
         {matched, unmatched} =
@@ -746,14 +753,16 @@ defmodule Qlarius.Qai.Messaging.Tools do
              true}
 
           stale_refresh? ->
-            proposal = %{
-              "kind" => "refresh_stale",
-              "trait_id" => parent.id,
-              "trait_name" => parent.trait_name,
-              "child_traits" => Enum.map(matched, &%{"id" => &1.id, "name" => &1.trait_name}),
-              "proposed_at" =>
-                DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
-            }
+            proposal =
+              %{
+                "kind" => "refresh_stale",
+                "trait_id" => parent.id,
+                "trait_name" => parent.trait_name,
+                "child_traits" => Enum.map(matched, &%{"id" => &1.id, "name" => &1.trait_name}),
+                "proposed_at" =>
+                  DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+              }
+              |> maybe_put_proposal_field("next_trait", next_trait)
 
             fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
             {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: proposal})
@@ -769,15 +778,17 @@ defmodule Qlarius.Qai.Messaging.Tools do
             suggestion_id =
               upsert_pending_tag_suggestion(me_file.id, grant, parent.id, proposed_names, reason)
 
-            proposal = %{
-              "kind" => "tag_update",
-              "trait_id" => parent.id,
-              "trait_name" => parent.trait_name,
-              "child_traits" => Enum.map(matched, &%{"id" => &1.id, "name" => &1.trait_name}),
-              "suggestion_id" => suggestion_id,
-              "proposed_at" =>
-                DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
-            }
+            proposal =
+              %{
+                "kind" => "tag_update",
+                "trait_id" => parent.id,
+                "trait_name" => parent.trait_name,
+                "child_traits" => Enum.map(matched, &%{"id" => &1.id, "name" => &1.trait_name}),
+                "suggestion_id" => suggestion_id,
+                "proposed_at" =>
+                  DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+              }
+              |> maybe_put_proposal_field("next_trait", next_trait)
 
             fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
             {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: proposal})
@@ -789,6 +800,35 @@ defmodule Qlarius.Qai.Messaging.Tools do
         end
     end
   end
+
+  defp normalize_next_trait(raw, current_trait_name) when is_binary(raw) do
+    trimmed = String.trim(raw)
+
+    cond do
+      trimmed == "" ->
+        nil
+
+      String.downcase(trimmed) == String.downcase(current_trait_name || "") ->
+        nil
+
+      true ->
+        case resolve_parent_trait(trimmed) do
+          {:ok, parent} ->
+            if String.downcase(parent.trait_name) == String.downcase(current_trait_name || ""),
+              do: nil,
+              else: parent.trait_name
+
+          {:error, _} ->
+            trimmed
+        end
+    end
+  end
+
+  defp normalize_next_trait(_, _), do: nil
+
+  defp maybe_put_proposal_field(map, _key, nil), do: map
+  defp maybe_put_proposal_field(map, _key, ""), do: map
+  defp maybe_put_proposal_field(map, key, val), do: Map.put(map, key, val)
 
   defp upsert_pending_tag_suggestion(me_file_id, grant, parent_id, proposed_names, reason) do
     case Suggestions.create_suggestion(grant, parent_id, %{
@@ -1107,8 +1147,20 @@ defmodule Qlarius.Qai.Messaging.Tools do
   end
 
   def format_fast_confirmation_reply(%{kind: kind} = result, _me_file_id)
-      when kind in [:confirm_count, :confirm_conflict, :refresh_stale] do
+      when kind in [:confirm_count, :confirm_conflict] do
     confirmation_reply(result)
+  end
+
+  def format_fast_confirmation_reply(%{kind: :refresh_stale} = result, _me_file_id) do
+    followup =
+      if is_nil(result[:integrity_warning]) and is_binary(result[:next_trait]) and
+           result[:next_trait] != "" do
+        {:user_hinted_next, result[:next_trait]}
+      else
+        nil
+      end
+
+    confirmation_reply(Map.put(result, :followup, followup))
   end
 
   def format_fast_confirmation_reply(
@@ -1116,9 +1168,16 @@ defmodule Qlarius.Qai.Messaging.Tools do
         me_file_id
       ) do
     followup =
-      if is_nil(warning),
-        do: follow_up_context(me_file_id, parent_trait_id_or(parent_id), 2),
-        else: nil
+      cond do
+        not is_nil(warning) ->
+          nil
+
+        is_binary(result[:next_trait]) and result[:next_trait] != "" ->
+          {:user_hinted_next, result[:next_trait]}
+
+        true ->
+          follow_up_context(me_file_id, parent_trait_id_or(parent_id), 2)
+      end
 
     confirmation_reply(Map.put(result, :followup, followup))
   end
@@ -1146,14 +1205,16 @@ defmodule Qlarius.Qai.Messaging.Tools do
     "Confirmed — I marked your #{trait_name} combination as verified in your MeFile."
   end
 
-  def confirmation_reply(%{
-        kind: :refresh_stale,
-        trait_name: trait_name,
-        names: names,
-        integrity_warning: warning
-      }) do
+  def confirmation_reply(
+        %{
+          kind: :refresh_stale,
+          trait_name: trait_name,
+          names: names,
+          integrity_warning: warning
+        } = result
+      ) do
     base = "Refreshed #{trait_name}: #{names} as current in your MeFile."
-    append_integrity_followup(base, warning, nil)
+    append_integrity_followup(base, warning, result[:followup])
   end
 
   def confirmation_reply(%{
@@ -1205,6 +1266,11 @@ defmodule Qlarius.Qai.Messaging.Tools do
 
   defp append_integrity_followup(base, %{check: :conflict, confirmable?: true} = w, _followup) do
     "#{base} Heads up — #{w.text} Let me know if one changed, reply 'Confirm' if both are accurate, or adjust in the app: #{w.builder_url}"
+  end
+
+  defp append_integrity_followup(base, nil, {:user_hinted_next, next_trait})
+       when is_binary(next_trait) and next_trait != "" do
+    "#{base} Next up from what you mentioned — want to tag #{next_trait} now?"
   end
 
   defp append_integrity_followup(base, nil, {:same_context, category_name, traits})
@@ -1411,7 +1477,8 @@ defmodule Qlarius.Qai.Messaging.Tools do
            parent_id: parent_id,
            trait_name: trait_name,
            names: names,
-           integrity_warning: warning
+           integrity_warning: warning,
+           next_trait: proposal["next_trait"]
          }}
 
       _ ->
@@ -1795,6 +1862,11 @@ defmodule Qlarius.Qai.Messaging.Tools do
                integrity_warning: warning,
                related: []
              }), false}
+
+          {:ok, %{trait_name: trait_name, names: names, next_trait: next_trait}}
+          when is_binary(next_trait) and next_trait != "" ->
+            {"Tagged #{trait_name}: #{names} in the user's MeFile. Next user-hinted trait to follow up on: #{next_trait}.",
+             false}
 
           {:ok, %{trait_name: trait_name, names: names}} ->
             {"Tagged #{trait_name}: #{names} in the user's MeFile.", false}

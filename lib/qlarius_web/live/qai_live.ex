@@ -267,6 +267,13 @@ defmodule QlariusWeb.QaiLive do
     end
   end
 
+  def handle_info(:qai_reset, socket) do
+    case socket.assigns.stream do
+      nil -> {:noreply, socket}
+      stream -> {:noreply, assign(socket, :stream, %{stream | parts: []})}
+    end
+  end
+
   def handle_info({ref, result}, socket) when is_reference(ref) do
     Process.demonitor(ref, [:flush])
 
@@ -463,6 +470,7 @@ defmodule QlariusWeb.QaiLive do
           Sessions.add_message(session, "assistant", "", model: Router.model_for(tier))
 
         lv = self()
+        true_user = socket.assigns.current_scope.true_user || active_user
 
         task =
           Task.async(fn ->
@@ -472,16 +480,21 @@ defmodule QlariusWeb.QaiLive do
                 tier: tier,
                 max_tokens: Messaging.messages_max_tokens(),
                 wall_clock_timeout_ms: 85_000,
+                final_round_only: true,
                 system: system,
                 session_id: session.id,
                 tools: Tools.definitions(),
                 tool_handler:
                   Tools.handler(active_user, mf, grant, connection,
                     latest_user_message: latest_user_message,
-                    had_pending_proposal?: had_pending?
+                    had_pending_proposal?: had_pending?,
+                    true_user: true_user
                   )
               ],
-              fn {:delta, text} -> send(lv, {:qai_delta, text}) end
+              fn
+                {:delta, text} -> send(lv, {:qai_delta, text})
+                :reset -> send(lv, :qai_reset)
+              end
             )
           end)
 
@@ -522,12 +535,16 @@ defmodule QlariusWeb.QaiLive do
                 session_id: session.id,
                 max_tokens: web_max_tokens(),
                 wall_clock_timeout_ms: 110_000,
+                final_round_only: true,
                 # Same MeCP tool surface external connectors get, dispatched
                 # in-process under Qai's grant (logged, budgeted, revocable).
                 tools: Qai.tool_definitions(),
                 tool_handler: Qai.tool_handler(grant)
               ],
-              fn {:delta, text} -> send(lv, {:qai_delta, text}) end
+              fn
+                {:delta, text} -> send(lv, {:qai_delta, text})
+                :reset -> send(lv, :qai_reset)
+              end
             )
           end)
 

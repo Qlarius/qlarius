@@ -1770,5 +1770,130 @@ defmodule Qlarius.Qai.MessagingTest do
       assert limit_err
       assert limit_text =~ "limit reached"
     end
+
+    test "propose_tag next_trait preserves user-hinted follow-up trait across fast-path Yes confirmation",
+         %{male: male, age: age} do
+      alias Qlarius.YouData.Traits.TraitCategory
+
+      phone = "+15550109872"
+      {user, mf} = create_user!(male, age, phone)
+      {:ok, grant} = Qai.enable(mf.id, user.id)
+
+      eat_cat =
+        Repo.insert!(%TraitCategory{
+          name: "Eating & Drinking #{System.unique_integer([:positive])}",
+          display_order: 1,
+          added_by: 0,
+          modified_by: 0
+        })
+
+      health_cat =
+        Repo.insert!(%TraitCategory{
+          name: "Health #{System.unique_integer([:positive])}",
+          display_order: 2,
+          added_by: 0,
+          modified_by: 0
+        })
+
+      daily_diet =
+        Repo.insert!(%Trait{
+          trait_name: "Daily Diet",
+          trait_category_id: eat_cat.id,
+          input_type: "multi_select",
+          is_active: true,
+          display_order: 1,
+          added_by: 0,
+          modified_by: 0
+        })
+
+      Repo.insert!(%Trait{
+        trait_name: "Omnivore",
+        parent_trait_id: daily_diet.id,
+        input_type: "multi_select",
+        is_active: true,
+        display_order: 1,
+        added_by: 0,
+        modified_by: 0
+      })
+
+      # Unrelated sibling trait in Eating & Drinking that used to hijack follow-up
+      sibling =
+        Repo.insert!(%Trait{
+          trait_name: "Weekly Dining Out Frequency",
+          trait_category_id: eat_cat.id,
+          input_type: "single_select",
+          is_active: true,
+          display_order: 2,
+          added_by: 0,
+          modified_by: 0
+        })
+
+      Repo.insert!(%Trait{
+        trait_name: "Once a week",
+        parent_trait_id: sibling.id,
+        input_type: "single_select",
+        is_active: true,
+        display_order: 1,
+        added_by: 0,
+        modified_by: 0
+      })
+
+      health_goals =
+        Repo.insert!(%Trait{
+          trait_name: "Health Goals",
+          trait_category_id: health_cat.id,
+          input_type: "multi_select",
+          is_active: true,
+          display_order: 1,
+          added_by: 0,
+          modified_by: 0
+        })
+
+      Repo.insert!(%Trait{
+        trait_name: "More energy",
+        parent_trait_id: health_goals.id,
+        input_type: "multi_select",
+        is_active: true,
+        display_order: 1,
+        added_by: 0,
+        modified_by: 0
+      })
+
+      {:ok, conn} =
+        Messaging.upsert_connection(mf.id, %{
+          provider: "local",
+          status: "active",
+          connected_at: DateTime.utc_now() |> DateTime.truncate(:second)
+        })
+
+      handler = Qlarius.Qai.Messaging.Tools.handler(user, mf, grant, conn, true_user: user)
+
+      {_tool_msg, is_err} =
+        handler.("propose_tag", %{
+          "trait" => "Daily Diet",
+          "values" => ["Omnivore"],
+          "next_trait" => "Health Goals"
+        })
+
+      refute is_err
+
+      assert Messaging.get_connection_by_me_file(mf.id).pending_tag_proposal["next_trait"] ==
+               "Health Goals"
+
+      # User replies "Yes" -> fast-path saves Daily Diet and follows up with Health Goals!
+      assert :ok =
+               ProcessQaiInboundMessageWorker.perform(%Oban.Job{
+                 args: %{
+                   "external_id" => "next_trait_yes_1",
+                   "from_number" => phone,
+                   "content" => "Yes"
+                 }
+               })
+
+      [reply] = Local.list_messages(phone)
+      assert reply.content =~ "Tagged Daily Diet: Omnivore"
+      assert reply.content =~ "Next up from what you mentioned — want to tag Health Goals now?"
+      refute reply.content =~ "Weekly Dining Out Frequency"
+    end
   end
 end
