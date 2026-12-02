@@ -113,16 +113,17 @@ defmodule Qlarius.Jobs.SendHourlyQaiAdAlertsWorker do
     next_unanswered = (conn.consecutive_unanswered_alerts || 0) + 1
     backoff_until = compute_backoff(next_unanswered, now)
 
-    body =
-      build_alert_text(active_user.alias, summary, next_unanswered)
-      |> Messaging.maybe_prefix_proxy(true_user, active_user)
+    clean_body = build_alert_text(active_user.alias, summary, next_unanswered)
 
-    case Messaging.send_message(true_user.mobile_number_encrypted, body) do
+    outbound_messages =
+      Messaging.prepare_outbound_messages(clean_body, true_user, active_user)
+
+    case Messaging.send_outbound_messages(true_user.mobile_number_encrypted, outbound_messages) do
       {:ok, meta} ->
         {:ok, session} = Sessions.get_or_create_messages_session(me_file.id)
 
         {:ok, msg} =
-          Sessions.add_message(session, "assistant", body,
+          Sessions.add_message(session, "assistant", clean_body,
             external_id: meta[:external_id],
             delivery_status: meta[:status],
             metadata: %{

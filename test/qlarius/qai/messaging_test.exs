@@ -293,14 +293,38 @@ defmodule Qlarius.Qai.MessagingTest do
                })
 
       msgs = Local.list_messages(phone)
-      assert length(msgs) == 3
+      # 3 invites × 2 bubbles (prose + standalone /go/connect link card)
+      assert length(msgs) == 6
 
-      [msg | _] = msgs
-      assert msg.content =~ "Sign in or create your Qadabra account in under 2 minutes"
-      assert msg.content =~ "/connect"
-      refute String.downcase(msg.content) =~ "don't recognize"
-      refute String.downcase(msg.content) =~ "not registered"
-      refute String.downcase(msg.content) =~ "no account"
+      [prose, link_bubble | _] = msgs
+      assert prose.content =~ "Sign in or create your Qadabra account in under 2 minutes"
+      refute prose.content =~ "http"
+      refute String.downcase(prose.content) =~ "don't recognize"
+      refute String.downcase(prose.content) =~ "not registered"
+      refute String.downcase(prose.content) =~ "no account"
+      assert link_bubble.content =~ ~r|^https?://[^/]+/go/connect$|
+    end
+
+    test "first Yo Qai handshake with live Sponster ads sends welcome prose + standalone /go/ads card + vCard",
+         %{male: male, age: age} do
+      phone = "+15550109905"
+      {_user, me_file} = create_user!(male, age, phone)
+      insert_live_offer!(me_file, "3.91")
+
+      assert :ok =
+               ProcessQaiInboundMessageWorker.perform(%Oban.Job{
+                 args: %{
+                   "external_id" => "yo_qai_with_ads",
+                   "from_number" => phone,
+                   "content" => "Yo Qai"
+                 }
+               })
+
+      [welcome_bubble, ads_link_bubble, vcard_bubble] = Local.list_messages(phone)
+      assert welcome_bubble.content =~ "1 Sponster ad ready (~$3.91)"
+      refute welcome_bubble.content =~ "http"
+      assert ads_link_bubble.content =~ ~r|^https?://[^/]+/go/ads$|
+      assert vcard_bubble.kind == :vcard
     end
 
     test "first Yo Qai handshake creates MeFile connection, enables MeCP grant, sends welcome + vCard, and handles STOP/PAUSE/START/FORGET",
@@ -1050,9 +1074,11 @@ defmodule Qlarius.Qai.MessagingTest do
                SendHourlyQaiAdAlertsWorker.perform(%Oban.Job{args: %{}})
 
       messages = Local.list_messages(phone)
-      assert length(messages) == 1
-      assert hd(messages).content =~ "$1.50"
-      assert hd(messages).content =~ "/ads"
+      assert length(messages) == 2
+      [prose, link_bubble] = messages
+      assert prose.content =~ "$1.50"
+      refute prose.content =~ "http"
+      assert link_bubble.content =~ ~r|^https?://[^/]+/go/ads$|
 
       reloaded = Repo.reload!(conn)
       assert reloaded.consecutive_unanswered_alerts == 3
@@ -1065,7 +1091,7 @@ defmodule Qlarius.Qai.MessagingTest do
       assert {:ok, %{sent: 0, skipped: 1, failed: 0}} =
                SendHourlyQaiAdAlertsWorker.perform(%Oban.Job{args: %{}})
 
-      assert length(Local.list_messages(phone)) == 1
+      assert length(Local.list_messages(phone)) == 2
     end
 
     test "enforces configurable daily proactive follow-up cap", %{male: male, age: age} do
@@ -1172,11 +1198,13 @@ defmodule Qlarius.Qai.MessagingTest do
       assert {:ok, %{sent: 1, skipped: 0, failed: 0}} =
                SendHourlyQaiAdAlertsWorker.perform(%Oban.Job{args: %{}})
 
-      [alert] = Local.list_messages(admin_phone)
+      [alert, link_bubble] = Local.list_messages(admin_phone)
       assert alert.content =~ "[Proxy: @#{active_proxy.alias}]"
       assert alert.content =~ "$2.25"
+      refute alert.content =~ "http"
       refute alert.content =~ "$9.99"
       refute alert.content =~ "$5.55"
+      assert link_bubble.content =~ ~r|^https?://[^/]+/go/ads$|
     end
   end
 
@@ -1601,9 +1629,10 @@ defmodule Qlarius.Qai.MessagingTest do
       assert unreg_log =~ "Qai.RateLimiter check_bucket failed open"
       assert unreg_log =~ "undefined_table"
 
-      [invite] = Local.list_messages(unreg_phone)
+      [invite, invite_link] = Local.list_messages(unreg_phone)
       assert invite.content =~ "Sign in or create your Qadabra account"
-      assert invite.content =~ "/connect"
+      refute invite.content =~ "http"
+      assert invite_link.content =~ ~r|^https?://[^/]+/go/connect$|
 
       # 2. Registered sender conversation turn still receives Qai reply
       reg_phone = "+15550109889"

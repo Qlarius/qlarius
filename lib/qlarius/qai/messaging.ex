@@ -467,6 +467,8 @@ defmodule Qlarius.Qai.Messaging do
 
   defp shorten_internal_path("/ads", query) when query in [nil, ""], do: "/go/ads"
 
+  defp shorten_internal_path("/connect", query) when query in [nil, ""], do: "/go/connect"
+
   defp shorten_internal_path(path, query) do
     if is_binary(query) and query != "", do: "#{path}?#{query}", else: path
   end
@@ -497,8 +499,8 @@ defmodule Qlarius.Qai.Messaging do
       |> String.replace(~r/\s+([.,!?;:])/u, "\\1")
       |> String.trim()
     end)
-    |> Enum.reject(&(&1 == ""))
     |> Enum.join("\n")
+    |> String.replace(~r/\n{3,}/, "\n\n")
     |> String.trim()
   end
 

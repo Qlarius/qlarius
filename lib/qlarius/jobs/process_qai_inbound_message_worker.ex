@@ -203,13 +203,13 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
 
     case RateLimiter.check_bucket("qai:unregistered:#{phone_hash}", 86_400, 3) do
       :ok ->
-        connect_url = public_url("/connect")
+        connect_url = public_url("/go/connect")
 
-        _ =
-          Messaging.send_message(
-            from_number,
-            "Yo! I'm Qai, the Qadabra concierge. Sign in or create your Qadabra account in under 2 minutes to get started here, then text me right back: #{connect_url}"
-          )
+        invite_text =
+          "Yo! I'm Qai, the Qadabra concierge. Sign in or create your Qadabra account in under 2 minutes to get started here, then text me right back:\n#{connect_url}"
+
+        outbound_messages = Messaging.prepare_outbound_messages(invite_text, nil, nil)
+        _ = Messaging.send_outbound_messages(from_number, outbound_messages)
 
         :ok
 
@@ -675,10 +675,11 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
           "Yo #{active_user.alias}! I'm Qai — your Qadabra concierge. Save my contact card below so you always know it's me.\n\nI'll only text when it's worth your time (like when Sponster ads are ready), and you can text me anytime to check offers, update your MeFile, or say PAUSE or STOP." <>
             offer_line
 
-        welcome_text = Messaging.maybe_prefix_proxy(clean_welcome_text, true_user, active_user)
+        outbound_messages =
+          Messaging.prepare_outbound_messages(clean_welcome_text, true_user, active_user)
 
         outbound_meta =
-          case Messaging.send_message(from_number, welcome_text) do
+          case Messaging.send_outbound_messages(from_number, outbound_messages) do
             {:ok, meta} -> meta
             {:error, _} -> %{external_id: nil, status: "error"}
           end

@@ -19,7 +19,7 @@ defmodule QlariusWeb.QaiLinkController do
   alias Qlarius.YouData.Traits.Trait
   alias QlariusWeb.UserAuth
 
-  @preview_bot_regex ~r/facebookexternalhit|facebot|twitterbot|applebot|whatsapp|slackbot|discordbot|telegrambot|linkedinbot|pinterest|googlebot|bingpreview|embedly|vkshare|outbrain|quora|messagesviewservice|cfnetwork/i
+  @preview_bot_regex ~r/facebookexternalhit|facebot|twitterbot|applebot|whatsapp|slackbot|discordbot|telegrambot|linkedinbot|pinterest|googlebot|bingpreview|embedly|vkshare|outbrain|quora|messagesviewservice|linkpresentation|cfnetwork/i
 
   def trait(conn, %{"id" => raw_id}) do
     case parse_positive_int(raw_id) do
@@ -121,6 +121,13 @@ defmodule QlariusWeb.QaiLinkController do
     respond_or_redirect(conn, "/qai", %{
       title: "Chat with Qai — Qadabra",
       description: "Open Qai directly inside the Qadabra app."
+    })
+  end
+
+  def connect(conn, _params) do
+    respond_or_redirect(conn, "/connect", %{
+      title: "Sign in or Create Account — Qadabra",
+      description: "Set up or sign in to your Qadabra account in under 2 minutes."
     })
   end
 
