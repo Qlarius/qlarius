@@ -1337,4 +1337,206 @@ defmodule Qlarius.Qai.MessagingTest do
       assert opts_after =~ "Currently tagged on this MeFile: Beef, Fish"
     end
   end
+
+  describe "hardening: preferences, revoked grants, crash retries, soft stop, and PII-free job args" do
+    test "updating hours on a paused/disabled preference keeps alerts off and requires explicit intent to re-enable",
+         %{male: male, age: age} do
+      {user, mf} = create_user!(male, age, "+15559990101")
+      {:ok, grant} = Qai.enable(mf.id, user.id)
+
+      {:ok, conn} =
+        Messaging.upsert_connection(mf.id, %{
+          provider: "local",
+          status: "paused",
+          connected_at: DateTime.utc_now() |> DateTime.truncate(:second)
+        })
+
+      {:ok, pref} =
+        Notifications.update_preference(mf.id, "qai_messages", "ad_count", %{
+          enabled: false,
+          preferred_hours: [9, 18]
+        })
+
+      # Changing preferred_hours must keep enabled: false and status: "paused"
+      handler_hours =
+        Qlarius.Qai.Messaging.Tools.handler(user, mf, grant, conn,
+          latest_user_message: "set my preferred hours to 10am"
+        )
+
+      {json, false} =
+        handler_hours.("update_messaging_preferences", %{"preferred_hours" => [10]})
+
+      decoded = Jason.decode!(json)
+      assert decoded["enabled"] == false
+      assert decoded["preferred_hours"] == [10]
+      assert Repo.reload!(pref).enabled == false
+      assert Messaging.get_connection_by_me_file(mf.id).status == "paused"
+
+      # Trying to set enabled: true without explicit re-enable intent is refused
+      {refused, true} =
+        handler_hours.("update_messaging_preferences", %{"enabled" => true})
+
+      assert refused =~ "currently off or paused"
+      assert Repo.reload!(pref).enabled == false
+      assert Messaging.get_connection_by_me_file(mf.id).status == "paused"
+
+      # Explicit re-enable intent succeeds and resumes paused connection
+      handler_enable =
+        Qlarius.Qai.Messaging.Tools.handler(user, mf, grant, conn,
+          latest_user_message: "yes, turn alerts back on please"
+        )
+
+      {ok_json, false} =
+        handler_enable.("update_messaging_preferences", %{"enabled" => true})
+
+      assert Jason.decode!(ok_json)["enabled"] == true
+      assert Repo.reload!(pref).enabled == true
+      assert Messaging.get_connection_by_me_file(mf.id).status == "active"
+    end
+
+    test "texting after revoking Qai grant does NOT recreate the grant and points user to app", %{
+      male: male,
+      age: age
+    } do
+      phone = "+15559990102"
+      {user, mf} = create_user!(male, age, phone)
+      {:ok, grant} = Qai.enable(mf.id, user.id)
+      {:ok, _revoked} = Qlarius.MeCP.Grants.revoke_grant(grant)
+      assert Qai.grant_status(user.id, mf.id) == :revoked
+
+      {:ok, _conn} =
+        Messaging.upsert_connection(mf.id, %{
+          provider: "local",
+          status: "active",
+          connected_at: DateTime.utc_now() |> DateTime.truncate(:second)
+        })
+
+      assert :ok =
+               ProcessQaiInboundMessageWorker.perform(%Oban.Job{
+                 args: %{
+                   "external_id" => "revoked_grant_msg_1",
+                   "from_number" => phone,
+                   "content" => "Any offers today?"
+                 }
+               })
+
+      # Grant must STILL be revoked (never recreated!)
+      assert Qai.grant_status(user.id, mf.id) == :revoked
+      assert is_nil(Qai.active_grant(user.id, mf.id))
+
+      messages = Local.list_messages(phone)
+      assert Enum.any?(messages, &(&1.content =~ "turned off"))
+      assert Enum.any?(messages, &(&1.content =~ "/go/qai"))
+    end
+
+    test "crashed inbound job with stored user message and no reply completes on retry without duplicate",
+         %{male: male, age: age} do
+      phone = "+15559990103"
+      {user, mf} = create_user!(male, age, phone)
+      {:ok, _grant} = Qai.enable(mf.id, user.id)
+
+      {:ok, _conn} =
+        Messaging.upsert_connection(mf.id, %{
+          provider: "local",
+          status: "active",
+          connected_at: DateTime.utc_now() |> DateTime.truncate(:second)
+        })
+
+      {:ok, session} = Sessions.get_or_create_messages_session(mf.id)
+
+      # Simulate attempt 1 storing the user message and crashing before replying
+      {:ok, stored_msg} =
+        Sessions.add_message(session, "user", "How many ads do I have?",
+          external_id: "crashed_retry_ext_1",
+          delivery_status: "received"
+        )
+
+      Req.Test.stub(Qlarius.Qai.Anthropic, fn conn ->
+        Req.Test.json(conn, %{
+          "content" => [%{"type" => "text", "text" => "Recovered reply on attempt 2!"}],
+          "model" => "claude-sonnet-4-6",
+          "stop_reason" => "end_turn",
+          "usage" => %{"input_tokens" => 25, "output_tokens" => 10}
+        })
+      end)
+
+      # Retry using message_id (new PII-free args path) finishes and sends reply
+      job = %Oban.Job{
+        args: %{
+          "message_id" => stored_msg.id,
+          "external_id" => "crashed_retry_ext_1",
+          "provider" => "local"
+        }
+      }
+
+      assert :ok = ProcessQaiInboundMessageWorker.perform(job)
+      assert [reply] = Local.list_messages(phone)
+      assert reply.content == "Recovered reply on attempt 2!"
+
+      # Still only 1 user message + 1 assistant message (no duplicate inbound)
+      msgs = Sessions.list_messages(session.id)
+      assert length(Enum.filter(msgs, &(&1.role == "user"))) == 1
+      assert length(Enum.filter(msgs, &(&1.role == "assistant"))) == 1
+
+      # Second retry after assistant reply exists is a clean no-op
+      assert :ok = ProcessQaiInboundMessageWorker.perform(job)
+      assert length(Local.list_messages(phone)) == 1
+    end
+
+    test "replying cancel with a pending proposal dismisses only the proposal and does not opt out",
+         %{male: male, age: age} do
+      phone = "+15559990104"
+      {user, mf} = create_user!(male, age, phone)
+      {:ok, _grant} = Qai.enable(mf.id, user.id)
+
+      {:ok, _conn} =
+        Messaging.upsert_connection(mf.id, %{
+          provider: "local",
+          status: "active",
+          connected_at: DateTime.utc_now() |> DateTime.truncate(:second),
+          pending_tag_proposal: %{
+            "kind" => "tag_update",
+            "trait_id" => 123,
+            "trait_name" => "Pets",
+            "child_traits" => [%{"id" => 124, "name" => "Dog"}]
+          }
+        })
+
+      assert :ok =
+               ProcessQaiInboundMessageWorker.perform(%Oban.Job{
+                 args: %{
+                   "external_id" => "soft_stop_cancel_1",
+                   "from_number" => phone,
+                   "content" => "Cancel"
+                 }
+               })
+
+      conn = Messaging.get_connection_by_me_file(mf.id)
+      assert conn.status == "active"
+      assert is_nil(conn.pending_tag_proposal)
+
+      [reply] = Local.list_messages(phone)
+      assert reply.content =~ "cancelled that tag proposal"
+      assert reply.content =~ "STOP"
+
+      # Replying "cancel" with NO pending proposal clarifies instead of opting out
+      assert :ok =
+               ProcessQaiInboundMessageWorker.perform(%Oban.Job{
+                 args: %{
+                   "external_id" => "soft_stop_cancel_2",
+                   "from_number" => phone,
+                   "content" => "cancel"
+                 }
+               })
+
+      assert Messaging.get_connection_by_me_file(mf.id).status == "active"
+      assert List.last(Local.list_messages(phone)).content =~ "reply STOP"
+    end
+
+    test "ProcessQaiInboundMessageWorker runs on dedicated :qai_inbound queue with 2m timeout" do
+      job = ProcessQaiInboundMessageWorker.build_job(%{"message_id" => 1})
+      assert job.changes.queue == "qai_inbound"
+      assert ProcessQaiInboundMessageWorker.timeout(%Oban.Job{}) == 120_000
+    end
+  end
 end

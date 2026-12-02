@@ -47,6 +47,8 @@ When reviewing or updating Qai's guides, reinforce Qadabra's core messaging:
   Optional filters: `search`, `audience` (`public` or `qai_only`), `published`
   (`true` or `false`), and `always_in_prompt` (`true` or `false`).
 - `GET /api/admin/qai_guides/:id` — inspect one guide by `id` or `slug`.
+- `GET /api/admin/qai_guides/:id/revisions` — inspect recent change history
+  (action, actor, changed fields, snapshots) by `id` or `slug`.
 - `GET /api/admin/qai_guides/prompt_preview` — inspect the exact
   `QAI COACHING PLAYBOOK` and `QADABRA GUIDES & REFERENCE` text currently
   injected into Qai's system prompts. Use this before and after edits to verify
@@ -74,7 +76,8 @@ The consumer-facing public guide is hosted externally (for example on
 unset, blank, 404, or unreachable, public URLs and sync are silently ignored.
 
 - `POST /api/admin/qai_guides/sync` — trigger an immediate check of
-  `QAI_PUBLIC_GUIDES_URL`. If the page content changed (checked via SHA-256
-  hash), Qlarius strips HTML boilerplate and digests it into the
-  `public-guide-digest` guide for Qai. Pass `{"force": true}` to re-digest even
-  when the content hash is unchanged.
+  `QAI_PUBLIC_GUIDES_URL` (HTTPS only, public IPs only via `SafeFetch`). If the
+  page content changed (checked via SHA-256 hash), Qlarius strips HTML
+  boilerplate and digests it into `public-guide-digest` as an **unpublished
+  draft** (`published: false`, `always_in_prompt: false`) for admin review.
+  Pass `{"force": true}` to re-digest even when the content hash is unchanged.

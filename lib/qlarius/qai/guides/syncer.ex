@@ -1,9 +1,13 @@
 defmodule Qlarius.Qai.Guides.Syncer do
   @moduledoc """
   Fetches the optional external consumer-facing Qadabra guide configured via the
-  `QAI_PUBLIC_GUIDES_URL` Global Variable, detects content changes via SHA-256,
-  and digests updates into the `public-guide-digest` row in `qai_guides` so Qai
-  stays aligned with `qadabra.co` automatically.
+  `QAI_PUBLIC_GUIDES_URL` Global Variable using `SafeFetch` (HTTPS only, public
+  IPs only, redirect/size/time capped), detects content changes via SHA-256,
+  and digests updates into the `public-guide-digest` row in `qai_guides`.
+
+  Synced digests are always kept out of `always_in_prompt` and saved as
+  unpublished drafts (`published: false`) on creation/update so an admin can
+  review and approve external content before Qai speaks from it.
 
   When `QAI_PUBLIC_GUIDES_URL` is unset, blank, invalid, returns 404, or is
   temporarily unreachable, this module silently skips without raising or
@@ -12,12 +16,14 @@ defmodule Qlarius.Qai.Guides.Syncer do
 
   require Logger
 
+  alias Qlarius.AdminApi.SafeFetch
   alias Qlarius.Qai.{Guide, Guides, Router}
 
   @digest_slug "public-guide-digest"
   @digest_title "Public Qadabra Guide (Synced Digest)"
   @digest_summary "Auto-synced digest of the official public consumer guide on qadabra.co."
   @max_fallback_chars 4_000
+  @max_fetch_bytes 1 * 1024 * 1024
 
   def digest_slug, do: @digest_slug
 
@@ -30,6 +36,8 @@ defmodule Qlarius.Qai.Guides.Syncer do
     * `:force` — re-digest even if the SHA-256 content hash matches (default `false`)
     * `:fetcher` — `fn url -> {:ok, %{status: int, headers: map, body: bin}} | {:error, term}`
     * `:summarizer` — `fn text, opts -> {:ok, markdown} | {:error, term}`
+    * `:actor_type` — revision actor label (default `"syncer"`)
+    * `:actor_user_id` — optional admin user id when triggered manually
   """
   def sync_from_public_url(opts \\ []) do
     url = resolve_fetch_url(Keyword.get(opts, :url))
@@ -50,7 +58,7 @@ defmodule Qlarius.Qai.Guides.Syncer do
             Logger.info("Qai public guide sync skipped: empty content at #{url}")
             {:ok, {:skipped, :empty_content}}
           else
-            upsert_if_changed(url, extracted, summarizer, force?)
+            upsert_if_changed(url, extracted, summarizer, force?, opts)
           end
 
         {:ok, %{status: status}} ->
@@ -104,32 +112,40 @@ defmodule Qlarius.Qai.Guides.Syncer do
     end
   end
 
-  defp upsert_if_changed(url, extracted, summarizer, force?) do
+  defp upsert_if_changed(url, extracted, summarizer, force?, opts) do
     hash = :crypto.hash(:sha256, extracted) |> Base.encode16(case: :lower)
     now = DateTime.utc_now() |> DateTime.truncate(:second)
     existing = Guides.get_guide_by_slug(@digest_slug)
 
+    revision_opts = [
+      action: "synced",
+      actor_type: Keyword.get(opts, :actor_type, "syncer"),
+      actor_user_id: Keyword.get(opts, :actor_user_id)
+    ]
+
     if not force? and match?(%Guide{source_url: ^url, source_content_hash: ^hash}, existing) do
-      {:ok, updated} = Guides.update_guide(existing, %{last_synced_at: now})
+      {:ok, updated} = Guides.update_guide(existing, %{last_synced_at: now}, [])
       {:ok, :unchanged, updated}
     else
-      body_markdown =
+      {body_markdown, digest_mode} =
         case summarizer.(extracted, source_url: url) do
           {:ok, digest} when is_binary(digest) and digest != "" ->
-            String.trim(digest)
+            {String.slice(String.trim(digest), 0, Guide.max_body_chars()), :digested}
 
           _ ->
-            fallback_digest(extracted)
+            {fallback_digest(extracted), :raw_fallback}
         end
 
+      # Synced external content is always saved as an unpublished draft for
+      # admin review/approval and is never placed in always_in_prompt.
       attrs = %{
         slug: @digest_slug,
         title: (existing && existing.title) || @digest_title,
         summary: (existing && existing.summary != "" && existing.summary) || @digest_summary,
         body_markdown: body_markdown,
         audience: "public",
-        always_in_prompt: (existing && existing.always_in_prompt) || false,
-        published: if(existing, do: existing.published, else: true),
+        always_in_prompt: false,
+        published: false,
         display_order: (existing && existing.display_order) || 5,
         source_url: url,
         source_content_hash: hash,
@@ -138,13 +154,20 @@ defmodule Qlarius.Qai.Guides.Syncer do
 
       result =
         case existing do
-          nil -> Guides.create_guide(attrs)
-          guide -> Guides.update_guide(guide, attrs)
+          nil -> Guides.create_guide(attrs, revision_opts)
+          guide -> Guides.update_guide(guide, attrs, revision_opts)
         end
 
       case result do
-        {:ok, guide} -> {:ok, :updated, guide}
-        {:error, changeset} -> {:error, changeset}
+        {:ok, guide} ->
+          Logger.info(
+            "Qai public guide synced as draft for review: slug=#{guide.slug} mode=#{digest_mode} chars=#{String.length(body_markdown)} hash=#{String.slice(hash, 0, 12)}"
+          )
+
+          {:ok, :updated, guide}
+
+        {:error, changeset} ->
+          {:error, changeset}
       end
     end
   end
@@ -160,8 +183,7 @@ defmodule Qlarius.Qai.Guides.Syncer do
     trimmed = String.trim(raw)
 
     case URI.parse(trimmed) do
-      %URI{scheme: scheme, host: host}
-      when scheme in ["http", "https"] and is_binary(host) and host != "" ->
+      %URI{scheme: "https", host: host} when is_binary(host) and host != "" ->
         strip_slug_placeholder(trimmed)
 
       _ ->
@@ -185,18 +207,11 @@ defmodule Qlarius.Qai.Guides.Syncer do
   end
 
   defp default_fetch(url) do
-    case Req.get(url,
-           headers: [{"user-agent", "Qlarius-Qai-GuideSync/1.0"}],
-           receive_timeout: 10_000,
-           retry: false,
-           decode_body: false
-         ) do
-      {:ok, %Req.Response{status: status, headers: headers, body: body}} ->
-        {:ok, %{status: status, headers: headers, body: IO.iodata_to_binary(body || "")}}
-
-      {:error, reason} ->
-        {:error, reason}
-    end
+    SafeFetch.fetch_text(url,
+      max_bytes: @max_fetch_bytes,
+      timeout: 10_000,
+      user_agent: "Qlarius-Qai-GuideSync/1.0"
+    )
   end
 
   defp default_summarize(text, opts) do

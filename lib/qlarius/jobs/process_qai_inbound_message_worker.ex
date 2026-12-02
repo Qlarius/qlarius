@@ -1,34 +1,72 @@
 defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
   @moduledoc """
-  Processes an inbound text message sent to Qai:
-    1. Matches sender phone against `users.mobile_number_hash` (`true_user`),
-       then resolves the active persona (`User.active_proxy_user_or_self/1`)
-       and its `MeFile`.
-    2. Handles unregistered numbers with a rate-limited `/connect` invite.
-    3. Handles zero-LLM instant commands (STOP, START, PAUSE, FORGET).
-    4. Runs the first-time "Yo Qai" handshake (enables MeCP grant under
-       `true_user` for the active `me_file`, seeds `me_file` `qai_messages`
-       preferences, sends welcome bubble + `Qai.vcf` card).
-    5. Runs ongoing 2-way Qai concierge turns via `Qai.Router.complete_conversation/2`.
+  Processes an inbound text message sent to Qai on the dedicated `:qai_inbound`
+  queue (bounded concurrency and 2-minute worker timeout):
+
+    1. Loads inbound payload from a retention-controlled `qai_messages` row
+       (`message_id`) — keeping plaintext message bodies and phone numbers out
+       of `oban_jobs.args` (with safe fallback for encrypted unregistered-sender
+       tokens and legacy in-flight job args).
+    2. Crash-safe retry: if an inbound message was already persisted on attempt
+       1 before a crash and no assistant reply went out yet, retries finish the
+       turn and deliver the reply without duplicating the inbound row.
+    3. Handles zero-LLM instant commands (STOP, START, PAUSE, FORGET) with
+       context-aware handling for ambiguous words (`cancel`, `quit`, `end`) so
+       declining a pending tag proposal does not opt the user out of all texts.
+    4. Respects revoked Qai grants — never auto-recreates a grant the user
+       revoked in the app.
+    5. Runs ongoing 2-way Qai concierge turns via `Qai.Router.complete_conversation/2`
+       with a wall-clock deadline, persistent DB rate limits, and PII-free
+       timing logs (`prompt_ms`, `ai_ms`, `total_ms`).
   """
 
   use Oban.Worker,
-    queue: :default,
+    queue: :qai_inbound,
     max_attempts: 3
 
   require Logger
 
+  alias Qlarius.Accounts.User
   alias Qlarius.Auth
   alias Qlarius.Notifications
   alias Qlarius.Qai
   alias Qlarius.Qai.Messaging
   alias Qlarius.Qai.Messaging.{Connection, Tools}
-  alias Qlarius.Qai.{Router, Sessions}
+  alias Qlarius.Qai.{Message, RateLimiter, Router, Sessions}
+  alias Qlarius.Repo
+  alias Qlarius.YouData.MeFiles.MeFile
 
-  @stop_words MapSet.new(~w(stop unsubscribe optout cancel quit end))
+  @hard_stop_words MapSet.new(~w(stop stopall unsubscribe optout))
+  @soft_stop_words MapSet.new(~w(cancel quit end))
   @start_words MapSet.new(~w(start resume unstop))
   @pause_words MapSet.new(~w(pause quiet mute))
   @forget_words MapSet.new(~w(forget clear reset))
+
+  @phone_token_salt "qai-inbound-phone-v1"
+  @phone_token_max_age 86_400
+  @ai_wall_clock_timeout_ms 85_000
+
+  @impl Oban.Worker
+  def timeout(_job), do: :timer.seconds(120)
+
+  @doc """
+  Encrypts a phone number for transient unregistered-sender Oban args so raw
+  phone numbers are never stored in `oban_jobs`.
+  """
+  def encrypt_phone(phone) when is_binary(phone) do
+    Phoenix.Token.encrypt(QlariusWeb.Endpoint, @phone_token_salt, phone)
+  end
+
+  def decrypt_phone(token) when is_binary(token) do
+    case Phoenix.Token.decrypt(QlariusWeb.Endpoint, @phone_token_salt, token,
+           max_age: @phone_token_max_age
+         ) do
+      {:ok, phone} when is_binary(phone) -> {:ok, phone}
+      _ -> :error
+    end
+  end
+
+  def decrypt_phone(_), do: :error
 
   @doc """
   Builds an Oban job changeset, enabling uniqueness on `:external_id` only when
@@ -49,13 +87,59 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
   end
 
   @impl Oban.Worker
+  def perform(%Oban.Job{args: %{"message_id" => msg_id} = args}) when is_integer(msg_id) do
+    provider = args["provider"] || Messaging.adapter().provider_name()
+
+    case Sessions.get_message_with_session(msg_id) do
+      nil ->
+        # Message was already deleted (e.g. via FORGET or retention sweep).
+        :ok
+
+      %Message{session: session} = user_msg ->
+        if already_handled_message?(session.id, user_msg) do
+          :ok
+        else
+          case resolve_target_for_session(session) do
+            {:ok, target, from_number} ->
+              handle_registered_sender(
+                target,
+                from_number,
+                String.trim(user_msg.content || ""),
+                user_msg.external_id,
+                provider,
+                user_msg
+              )
+
+            :not_found ->
+              :ok
+          end
+        end
+    end
+  end
+
+  def perform(%Oban.Job{args: %{"unregistered" => true, "encrypted_from" => token}}) do
+    case decrypt_phone(token) do
+      {:ok, from_number} ->
+        case Messaging.resolve_active_target_for_phone(from_number) do
+          :not_found -> handle_unregistered_sender(from_number)
+          {:ok, _target} -> :ok
+        end
+
+      :error ->
+        :ok
+    end
+  end
+
+  # Legacy args fallback (supports tests and any jobs enqueued before deploy).
   def perform(%Oban.Job{args: args}) do
     from_number = Auth.normalize_phone(args["from_number"] || "")
     content = String.trim(args["content"] || "")
     external_id = normalize_external_id(args["external_id"])
     provider = args["provider"] || Messaging.adapter().provider_name()
 
-    if external_id && Sessions.message_exists_by_external_id?(external_id) do
+    existing_msg = if external_id, do: Sessions.get_message_by_external_id(external_id), else: nil
+
+    if existing_msg && already_handled_message?(existing_msg.qai_session_id, existing_msg) do
       :ok
     else
       case Messaging.resolve_active_target_for_phone(from_number) do
@@ -63,14 +147,61 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
           handle_unregistered_sender(from_number)
 
         {:ok, target} ->
-          handle_registered_sender(target, from_number, content, external_id, provider)
+          handle_registered_sender(
+            target,
+            from_number,
+            content,
+            external_id,
+            provider,
+            existing_msg
+          )
       end
     end
   end
 
+  defp already_handled_message?(session_id, %Message{} = user_msg) do
+    meta = user_msg.metadata || %{}
+
+    meta["handled"] == true or
+      meta["kind"] == "command" or
+      Sessions.has_assistant_reply_after?(session_id, user_msg.id)
+  end
+
+  defp resolve_target_for_session(%{me_file_id: me_file_id}) do
+    case Repo.get(MeFile, me_file_id) |> Repo.preload(:user) do
+      %MeFile{user: %User{} = active_user} = me_file ->
+        true_user = resolve_true_user(active_user)
+        raw_phone = true_user.mobile_number_encrypted || active_user.mobile_number_encrypted
+
+        if is_binary(raw_phone) and raw_phone != "" do
+          {:ok, %{true_user: true_user, active_user: active_user, me_file: me_file},
+           Auth.normalize_phone(raw_phone)}
+        else
+          :not_found
+        end
+
+      _ ->
+        :not_found
+    end
+  end
+
+  defp resolve_true_user(%User{} = active_user) do
+    import Ecto.Query
+
+    from(u in User,
+      join: pu in Qlarius.Accounts.UserProxy,
+      on: pu.true_user_id == u.id,
+      where: pu.proxy_user_id == ^active_user.id and pu.active == true,
+      limit: 1
+    )
+    |> Repo.one() || active_user
+  end
+
   defp handle_unregistered_sender(from_number) do
-    case Hammer.check_rate("qai_unregistered:#{from_number}", 86_400_000, 3) do
-      {:allow, _count} ->
+    phone_hash = :crypto.hash(:sha256, from_number) |> Base.encode16(case: :lower)
+
+    case RateLimiter.check_bucket("qai:unregistered:#{phone_hash}", 86_400, 3) do
+      :ok ->
         connect_url = public_url("/connect")
 
         _ =
@@ -81,7 +212,7 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
 
         :ok
 
-      {:deny, _limit} ->
+      {:deny, _} ->
         :ok
     end
   end
@@ -91,14 +222,34 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
          from_number,
          content,
          external_id,
-         provider
+         provider,
+         existing_msg
        ) do
     normalized_cmd = normalize_command(content)
     connection = Messaging.get_connection_by_me_file(me_file.id)
 
     cond do
-      MapSet.member?(@stop_words, normalized_cmd) ->
-        handle_stop(target, from_number, content, external_id, normalized_cmd, connection)
+      MapSet.member?(@hard_stop_words, normalized_cmd) ->
+        handle_stop(
+          target,
+          from_number,
+          content,
+          external_id,
+          normalized_cmd,
+          connection,
+          existing_msg
+        )
+
+      MapSet.member?(@soft_stop_words, normalized_cmd) ->
+        handle_soft_stop(
+          target,
+          from_number,
+          content,
+          external_id,
+          normalized_cmd,
+          connection,
+          existing_msg
+        )
 
       MapSet.member?(@start_words, normalized_cmd) ->
         handle_start(
@@ -108,14 +259,31 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
           external_id,
           normalized_cmd,
           connection,
-          provider
+          provider,
+          existing_msg
         )
 
       MapSet.member?(@pause_words, normalized_cmd) ->
-        handle_pause(target, from_number, content, external_id, normalized_cmd, connection)
+        handle_pause(
+          target,
+          from_number,
+          content,
+          external_id,
+          normalized_cmd,
+          connection,
+          existing_msg
+        )
 
       MapSet.member?(@forget_words, normalized_cmd) ->
-        handle_forget(target, from_number, content, external_id, normalized_cmd, connection)
+        handle_forget(
+          target,
+          from_number,
+          content,
+          external_id,
+          normalized_cmd,
+          connection,
+          existing_msg
+        )
 
       is_nil(connection) or is_nil(connection.connected_at) ->
         handle_first_handshake(
@@ -125,7 +293,8 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
           from_number,
           content,
           external_id,
-          provider
+          provider,
+          existing_msg
         )
 
       connection.status == "opted_out" ->
@@ -137,9 +306,11 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
             from_number,
             content,
             external_id,
-            provider
+            provider,
+            existing_msg
           )
         else
+          mark_message_handled(existing_msg, %{"kind" => "opted_out_ignored"})
           :ok
         end
 
@@ -151,7 +322,8 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
           from_number,
           content,
           external_id,
-          connection
+          connection,
+          existing_msg
         )
     end
   end
@@ -162,13 +334,15 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
          content,
          external_id,
          normalized_cmd,
-         connection
+         connection,
+         existing_msg
        ) do
     {:ok, session} = Sessions.get_or_create_messages_session(me_file.id)
 
-    case claim_inbound_message(session, content, external_id, %{
+    case ensure_inbound_message(session, content, external_id, existing_msg, %{
            "kind" => "command",
-           "command" => normalized_cmd
+           "command" => normalized_cmd,
+           "handled" => true
          }) do
       :duplicate ->
         :ok
@@ -193,6 +367,63 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
     end
   end
 
+  # Ambiguous words ("cancel", "quit", "end") should NEVER silently opt out a
+  # user who was cancelling a pending tag proposal. Dismiss any pending proposal
+  # or ask a short clarifying question pointing them to STOP / PAUSE.
+  defp handle_soft_stop(
+         %{true_user: true_user, active_user: active_user, me_file: me_file},
+         from_number,
+         content,
+         external_id,
+         normalized_cmd,
+         connection,
+         existing_msg
+       ) do
+    {:ok, session} = Sessions.get_or_create_messages_session(me_file.id)
+
+    case ensure_inbound_message(session, content, external_id, existing_msg, %{
+           "kind" => "command",
+           "command" => normalized_cmd,
+           "handled" => true
+         }) do
+      :duplicate ->
+        :ok
+
+      {:ok, _} ->
+        had_pending? = connection != nil and not is_nil(connection.pending_tag_proposal)
+
+        reply =
+          if had_pending? do
+            {:ok, _} = Tools.dismiss_pending_tag_proposal(me_file, connection)
+
+            "No problem — cancelled that tag proposal. If you ever want to stop all Qai texts, reply STOP."
+          else
+            "Just to be sure — reply STOP if you want to opt out of all Qai texts, or PAUSE to only mute proactive alerts."
+          end
+
+        if connection do
+          deliver_assistant_reply(
+            true_user,
+            active_user,
+            connection,
+            session,
+            from_number,
+            reply,
+            metadata: %{"kind" => "soft_stop_clarification"}
+          )
+        else
+          _ =
+            Messaging.send_message(
+              from_number,
+              Messaging.maybe_prefix_proxy(reply, true_user, active_user)
+            )
+
+          Messaging.broadcast_session_updated(session.id)
+          :ok
+        end
+    end
+  end
+
   defp handle_start(
          %{true_user: true_user, active_user: active_user, me_file: me_file},
          from_number,
@@ -200,13 +431,15 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
          external_id,
          normalized_cmd,
          connection,
-         provider
+         provider,
+         existing_msg
        ) do
     {:ok, session} = Sessions.get_or_create_messages_session(me_file.id)
 
-    case claim_inbound_message(session, content, external_id, %{
+    case ensure_inbound_message(session, content, external_id, existing_msg, %{
            "kind" => "command",
-           "command" => normalized_cmd
+           "command" => normalized_cmd,
+           "handled" => true
          }) do
       :duplicate ->
         :ok
@@ -246,13 +479,15 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
          content,
          external_id,
          normalized_cmd,
-         connection
+         connection,
+         existing_msg
        ) do
     {:ok, session} = Sessions.get_or_create_messages_session(me_file.id)
 
-    case claim_inbound_message(session, content, external_id, %{
+    case ensure_inbound_message(session, content, external_id, existing_msg, %{
            "kind" => "command",
-           "command" => normalized_cmd
+           "command" => normalized_cmd,
+           "handled" => true
          }) do
       :duplicate ->
         :ok
@@ -283,14 +518,16 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
          content,
          external_id,
          normalized_cmd,
-         connection
+         connection,
+         existing_msg
        ) do
     with :ok <- claim_forget_window(external_id),
          {:ok, session} <- Sessions.get_or_create_messages_session(me_file.id),
          {:ok, _} <-
-           claim_inbound_message(session, content, external_id, %{
+           ensure_inbound_message(session, content, external_id, existing_msg, %{
              "kind" => "command",
-             "command" => normalized_cmd
+             "command" => normalized_cmd,
+             "handled" => true
            }) do
       _ = Sessions.clear_messages_session(me_file.id)
 
@@ -314,8 +551,8 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
   defp claim_forget_window(nil), do: :ok
 
   defp claim_forget_window(external_id) do
-    case Hammer.check_rate("qai_forget:#{external_id}", 300_000, 1) do
-      {:allow, _} -> :ok
+    case RateLimiter.check_bucket("qai:forget:#{external_id}", 300, 1) do
+      :ok -> :ok
       {:deny, _} -> :duplicate
     end
   end
@@ -327,13 +564,14 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
          from_number,
          content,
          external_id,
-         provider
+         provider,
+         existing_msg
        ) do
     {:ok, session} = Sessions.get_or_create_messages_session(me_file.id)
 
-    # Atomically claim this external_id BEFORE sending any outbound message so
-    # two concurrent webhook deliveries can never double-send welcome bubbles.
-    case claim_inbound_message(session, content, external_id, %{"kind" => "handshake"}) do
+    case ensure_inbound_message(session, content, external_id, existing_msg, %{
+           "kind" => "handshake"
+         }) do
       :duplicate ->
         :ok
 
@@ -351,7 +589,12 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
             paused_until: nil
           })
 
-        _ = ensure_qai_grant(true_user, me_file)
+        # Enable Qai on first-ever handshake ONLY; never silently recreate a
+        # grant the user explicitly revoked in the app.
+        if Qai.grant_status(true_user.id, me_file.id) == :none do
+          _ = Qai.enable(me_file.id, true_user.id)
+        end
+
         enable_qai_preferences(me_file.id)
 
         summary = Tools.sponster_summary(me_file)
@@ -408,12 +651,12 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
          from_number,
          content,
          external_id,
-         connection
+         connection,
+         existing_msg
        ) do
     {:ok, session} = Sessions.get_or_create_messages_session(me_file.id)
 
-    # Atomically claim this external_id BEFORE invoking the LLM or sending a reply.
-    case claim_inbound_message(session, content, external_id, %{}) do
+    case ensure_inbound_message(session, content, external_id, existing_msg, %{}) do
       :duplicate ->
         :ok
 
@@ -428,60 +671,89 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
             backoff_until: nil
           })
 
-        grant = ensure_qai_grant(true_user, me_file)
         Messaging.broadcast_session_updated(session.id)
 
-        cond do
-          had_pending_proposal? and
-              Tools.confirms_pending_proposal?(connection.pending_tag_proposal, content) ->
-            handle_fast_tag_confirmation(
-              true_user,
-              active_user,
-              me_file,
-              grant,
-              connection,
-              session,
-              from_number
-            )
+        case Qai.grant_status(true_user.id, me_file.id) do
+          :revoked ->
+            reply_revoked_grant(true_user, active_user, connection, session, from_number)
 
-          had_pending_proposal? and Tools.later_confirmation?(content) ->
-            handle_fast_tag_deferral(
-              true_user,
-              active_user,
-              me_file,
-              grant,
-              connection,
-              session,
-              from_number
-            )
+          status ->
+            grant =
+              case status do
+                {:active, active_grant} ->
+                  active_grant
 
-          had_pending_proposal? and Tools.negative_confirmation?(content) ->
-            {:ok, _} = Tools.dismiss_pending_tag_proposal(me_file, connection)
+                :none ->
+                  case Qai.enable(me_file.id, true_user.id) do
+                    {:ok, created_grant} -> created_grant
+                    _ -> nil
+                  end
+              end
 
-            deliver_assistant_reply(
-              true_user,
-              active_user,
-              connection,
-              session,
-              from_number,
-              Tools.skip_reply(),
-              metadata: %{"kind" => "tag_declined_fast_path"}
-            )
+            cond do
+              had_pending_proposal? and
+                  Tools.confirms_pending_proposal?(connection.pending_tag_proposal, content) ->
+                handle_fast_tag_confirmation(
+                  true_user,
+                  active_user,
+                  me_file,
+                  grant,
+                  connection,
+                  session,
+                  from_number
+                )
 
-          true ->
-            run_llm_conversation_turn(
-              true_user,
-              active_user,
-              me_file,
-              grant,
-              connection,
-              session,
-              from_number,
-              content,
-              had_pending_proposal?
-            )
+              had_pending_proposal? and Tools.later_confirmation?(content) ->
+                handle_fast_tag_deferral(
+                  true_user,
+                  active_user,
+                  me_file,
+                  grant,
+                  connection,
+                  session,
+                  from_number
+                )
+
+              had_pending_proposal? and Tools.negative_confirmation?(content) ->
+                {:ok, _} = Tools.dismiss_pending_tag_proposal(me_file, connection)
+
+                deliver_assistant_reply(
+                  true_user,
+                  active_user,
+                  connection,
+                  session,
+                  from_number,
+                  Tools.skip_reply(),
+                  metadata: %{"kind" => "tag_declined_fast_path"}
+                )
+
+              true ->
+                run_llm_conversation_turn(
+                  true_user,
+                  active_user,
+                  me_file,
+                  grant,
+                  connection,
+                  session,
+                  from_number,
+                  content,
+                  had_pending_proposal?
+                )
+            end
         end
     end
+  end
+
+  defp reply_revoked_grant(true_user, active_user, connection, session, from_number) do
+    deliver_assistant_reply(
+      true_user,
+      active_user,
+      connection,
+      session,
+      from_number,
+      "Your Qai access is turned off right now in Qadabra. Re-enable Qai in the app whenever you want to chat again.\n#{public_url("/go/qai")}",
+      metadata: %{"kind" => "grant_revoked_notice"}
+    )
   end
 
   defp handle_fast_tag_confirmation(
@@ -556,8 +828,19 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
          content,
          had_pending_proposal?
        ) do
-    case check_daily_llm_turn_limit(me_file.id) do
-      :deny ->
+    case RateLimiter.check_turn(me_file.id, :messages) do
+      {:error, :burst_limit} ->
+        deliver_assistant_reply(
+          true_user,
+          active_user,
+          connection,
+          session,
+          from_number,
+          "Give me just a minute — you're sending messages faster than I can keep up. Text me again in a moment.",
+          metadata: %{"kind" => "burst_limit_notice"}
+        )
+
+      {:error, :daily_limit} ->
         deliver_assistant_reply(
           true_user,
           active_user,
@@ -568,7 +851,9 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
           metadata: %{"kind" => "daily_limit_notice"}
         )
 
-      :allow ->
+      :ok ->
+        t0 = System.monotonic_time(:millisecond)
+
         typing_task =
           Task.async(fn ->
             _ = Messaging.send_typing_indicator(from_number)
@@ -598,10 +883,13 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
               end
           end
 
+        t_prompt = System.monotonic_time(:millisecond)
+
         reply_result =
           Router.complete_conversation(transcript,
             tier: Messaging.messages_tier(),
             max_tokens: Messaging.messages_max_tokens(),
+            wall_clock_timeout_ms: @ai_wall_clock_timeout_ms,
             system: system_prompt,
             session_id: session.id,
             tools: Tools.definitions(),
@@ -612,15 +900,28 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
               )
           )
 
+        t_ai = System.monotonic_time(:millisecond)
         _ = Task.yield(typing_task, 100) || Task.shutdown(typing_task, :brutal_kill)
+
+        Logger.info(
+          "QaiMessages turn complete me_file_id=#{me_file.id} prompt_ms=#{t_prompt - t0} ai_ms=#{t_ai - t_prompt} total_ms=#{t_ai - t0}"
+        )
 
         {reply_text, model, usage} =
           case reply_result do
             {:ok, %{content: text} = meta} when is_binary(text) and text != "" ->
               {String.trim(text), meta[:model], meta[:usage] || %{}}
 
+            {:error, :wall_clock_timeout} ->
+              Logger.warning("QaiMessages turn hit wall-clock cap me_file_id=#{me_file.id}")
+
+              {"That took a bit too long on my end — text me again in a second and I'll pick right up.",
+               nil, %{}}
+
             {:error, reason} ->
-              Logger.error("Qai Messages completion failed: #{inspect(reason)}")
+              Logger.error(
+                "QaiMessages completion failed me_file_id=#{me_file.id} reason=#{sanitize_error_reason(reason)}"
+              )
 
               {"I hit a quick snag thinking that through — try texting me again in a moment.",
                nil, %{}}
@@ -677,18 +978,21 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
     :ok
   end
 
-  defp check_daily_llm_turn_limit(me_file_id) do
-    case Hammer.check_rate(
-           "qai_messages_llm:#{me_file_id}",
-           86_400_000,
-           Messaging.daily_llm_turn_limit()
-         ) do
-      {:allow, _} -> :allow
-      {:deny, _} -> :deny
+  # When retrying a previously persisted (but unanswered) inbound message, reuse
+  # it instead of inserting a duplicate row; stamp any command/handshake metadata.
+  defp ensure_inbound_message(_session, _content, _external_id, %Message{} = existing, metadata) do
+    if metadata != %{} do
+      merged = Map.merge(existing.metadata || %{}, metadata)
+
+      existing
+      |> Message.changeset(%{metadata: merged})
+      |> Repo.update()
+    else
+      {:ok, existing}
     end
   end
 
-  defp claim_inbound_message(session, content, external_id, metadata) do
+  defp ensure_inbound_message(session, content, external_id, nil, metadata) do
     case Sessions.add_message(session, "user", content,
            external_id: external_id,
            delivery_status: "received",
@@ -706,17 +1010,12 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
     end
   end
 
-  defp ensure_qai_grant(true_user, me_file) do
-    case Qai.active_grant(true_user.id, me_file.id) do
-      nil ->
-        case Qai.enable(me_file.id, true_user.id) do
-          {:ok, grant} -> grant
-          _ -> nil
-        end
+  defp mark_message_handled(nil, _extra), do: :ok
 
-      grant ->
-        grant
-    end
+  defp mark_message_handled(%Message{} = msg, extra) do
+    merged = Map.merge(msg.metadata || %{}, Map.put(extra, "handled", true))
+    _ = msg |> Message.changeset(%{metadata: merged}) |> Repo.update()
+    :ok
   end
 
   defp enable_qai_preferences(me_file_id) do
@@ -733,6 +1032,11 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
         Notifications.update_preference(me_file_id, "qai_messages", "ad_count", %{enabled: true})
     end
   end
+
+  defp sanitize_error_reason({:http, status, _body}), do: "http_#{status}"
+  defp sanitize_error_reason({:transport, %mod{}}), do: "transport_#{inspect(mod)}"
+  defp sanitize_error_reason(atom) when is_atom(atom), do: Atom.to_string(atom)
+  defp sanitize_error_reason(_), do: "error"
 
   defp strip_proxy_prefix(text) when is_binary(text) do
     text

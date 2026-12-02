@@ -160,12 +160,32 @@ defmodule Qlarius.Qai do
   not been enabled or the grant was revoked.
   """
   def active_grant(user_id, me_file_id) do
-    Grants.list_grants_for_owner(user_id, me_file_id)
-    |> Enum.find(fn grant ->
-      grant.mecp_client.client_type == "qai" and
-        grant.mecp_client.name == @client_name and
-        Grants.check(grant, :capsule) == :ok
-    end)
+    case grant_status(user_id, me_file_id) do
+      {:active, grant} -> grant
+      _ -> nil
+    end
+  end
+
+  @doc """
+  Distinguishes whether Qai has an active grant (`{:active, grant}`), was
+  explicitly revoked by the user (`:revoked`), or has never been enabled
+  (`:none`). Never auto-recreate a `:revoked` grant on inbound texts.
+  """
+  def grant_status(user_id, me_file_id) do
+    qai_grants =
+      Grants.list_grants_for_owner(user_id, me_file_id)
+      |> Enum.filter(fn grant ->
+        grant.mecp_client.client_type == "qai" and
+          grant.mecp_client.name == @client_name
+      end)
+
+    case Enum.find(qai_grants, &(Grants.check(&1, :capsule) == :ok)) do
+      %{} = active ->
+        {:active, active}
+
+      nil ->
+        if qai_grants == [], do: :none, else: :revoked
+    end
   end
 
   @doc """

@@ -239,7 +239,7 @@ defmodule Qlarius.Qai.GuidesTest do
       assert msg_result =~ "https://qadabra.co/faq"
     end
 
-    test "Guide.changeset validates slug format and audience" do
+    test "Guide.changeset validates slug format, audience, length caps, and synced always_in_prompt" do
       cs =
         Guide.changeset(%Guide{}, %{
           slug: "!!!",
@@ -250,6 +250,45 @@ defmodule Qlarius.Qai.GuidesTest do
 
       refute cs.valid?
       assert errors_on(cs)[:audience]
+
+      # Rejects body_markdown over max_body_chars
+      too_long =
+        Guide.changeset(%Guide{}, %{
+          slug: "too-long-guide",
+          title: "Too Long",
+          body_markdown: String.duplicate("a", Guide.max_body_chars() + 1),
+          audience: "public"
+        })
+
+      refute too_long.valid?
+      assert errors_on(too_long)[:body_markdown]
+
+      # Rejects always_in_prompt over max_always_in_prompt_chars
+      too_long_always =
+        Guide.changeset(%Guide{}, %{
+          slug: "too-long-always",
+          title: "Too Long Always",
+          body_markdown: String.duplicate("b", Guide.max_always_in_prompt_chars() + 1),
+          audience: "qai_only",
+          always_in_prompt: true
+        })
+
+      refute too_long_always.valid?
+      assert errors_on(too_long_always)[:body_markdown]
+
+      # Rejects synced external guides marked always_in_prompt
+      synced_always =
+        Guide.changeset(%Guide{}, %{
+          slug: "public-guide-digest",
+          title: "Synced Digest",
+          body_markdown: "Short body",
+          audience: "public",
+          source_url: "https://qadabra.co/guides",
+          always_in_prompt: true
+        })
+
+      refute synced_always.valid?
+      assert errors_on(synced_always)[:always_in_prompt]
     end
   end
 end

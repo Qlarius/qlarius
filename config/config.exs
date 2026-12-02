@@ -11,7 +11,9 @@ config :qlarius, Oban,
   engine: Oban.Engines.Basic,
   notifier: Oban.Notifiers.Postgres,
   # activations is 1 so ActivatePendingOffersWorker cannot overlap itself.
-  queues: [default: 10, targets: 5, offers: 10, activations: 1, maintenance: 3],
+  # qai_inbound is isolated with small concurrency so long AI turns never starve
+  # :default or exhaust the DB pool.
+  queues: [default: 6, targets: 3, offers: 5, activations: 1, maintenance: 2, qai_inbound: 4],
   repo: Qlarius.Repo,
   plugins: [
     {Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 7},
@@ -22,8 +24,8 @@ config :qlarius, Oban,
        {"0 0 * * *", Qlarius.Jobs.UpdateAgeTagsWorker},
        {"0 2 * * *", Qlarius.Jobs.CleanupInvalidOffersWorker},
        {"0 * * * *", Qlarius.Jobs.BackfillMissingSnapshotsWorker},
-       {"0 * * * *", Qlarius.Jobs.SendHourlyAdNotificationsWorker},
-       {"0 * * * *", Qlarius.Jobs.SendHourlyQaiAdAlertsWorker},
+       {"4 * * * *", Qlarius.Jobs.SendHourlyAdNotificationsWorker},
+       {"8 * * * *", Qlarius.Jobs.SendHourlyQaiAdAlertsWorker},
        {"0 0 * * 5", Qlarius.Jobs.ProcessReferralPayoutsWorker},
        {"*/15 * * * *", Qlarius.Jobs.AutoFleetTiqitsWorker},
        {"*/10 * * * *", Qlarius.Jobs.ExpireWillCallGiftsWorker},

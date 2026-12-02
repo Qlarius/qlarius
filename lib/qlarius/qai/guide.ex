@@ -3,6 +3,9 @@ defmodule Qlarius.Qai.Guide do
   import Ecto.Changeset
 
   @audiences ~w(public qai_only)
+  @max_body_chars 12_000
+  @max_always_in_prompt_chars 3_000
+  @max_total_always_in_prompt_chars 6_000
 
   schema "qai_guides" do
     field :slug, :string
@@ -21,6 +24,9 @@ defmodule Qlarius.Qai.Guide do
   end
 
   def audiences, do: @audiences
+  def max_body_chars, do: @max_body_chars
+  def max_always_in_prompt_chars, do: @max_always_in_prompt_chars
+  def max_total_always_in_prompt_chars, do: @max_total_always_in_prompt_chars
 
   def changeset(guide, attrs) do
     guide
@@ -46,6 +52,8 @@ defmodule Qlarius.Qai.Guide do
     |> validate_length(:slug, min: 2, max: 80)
     |> validate_length(:title, min: 2, max: 140)
     |> validate_length(:summary, max: 320)
+    |> validate_length(:body_markdown, min: 1, max: @max_body_chars)
+    |> validate_always_in_prompt_rules()
     |> unique_constraint(:slug)
   end
 
@@ -58,6 +66,39 @@ defmodule Qlarius.Qai.Guide do
   end
 
   def slugify(_), do: ""
+
+  defp validate_always_in_prompt_rules(changeset) do
+    always? = get_field(changeset, :always_in_prompt) == true
+    source_url = get_field(changeset, :source_url)
+    slug = get_field(changeset, :slug)
+    body = get_field(changeset, :body_markdown) || ""
+
+    cond do
+      always? and (is_binary(source_url) and source_url != "") ->
+        add_error(
+          changeset,
+          :always_in_prompt,
+          "synced external guides cannot be marked always_in_prompt"
+        )
+
+      always? and slug == "public-guide-digest" ->
+        add_error(
+          changeset,
+          :always_in_prompt,
+          "synced public digest cannot be marked always_in_prompt"
+        )
+
+      always? and String.length(body) > @max_always_in_prompt_chars ->
+        add_error(
+          changeset,
+          :body_markdown,
+          "always_in_prompt guides must be at most #{@max_always_in_prompt_chars} characters"
+        )
+
+      true ->
+        changeset
+    end
+  end
 
   defp normalize_slug(changeset) do
     case get_change(changeset, :slug) do

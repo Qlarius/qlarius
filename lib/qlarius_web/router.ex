@@ -640,6 +640,7 @@ defmodule QlariusWeb.Router do
     get "/qai_guides/prompt_preview", QaiGuideController, :prompt_preview
     post "/qai_guides/sync", QaiGuideController, :sync
     post "/qai_guides", QaiGuideController, :create
+    get "/qai_guides/:id/revisions", QaiGuideController, :revisions
     get "/qai_guides/:id", QaiGuideController, :show
     patch "/qai_guides/:id", QaiGuideController, :update
     delete "/qai_guides/:id", QaiGuideController, :delete

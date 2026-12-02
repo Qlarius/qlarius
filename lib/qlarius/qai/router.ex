@@ -16,7 +16,10 @@ defmodule Qlarius.Qai.Router do
   alias Qlarius.Qai.Anthropic
 
   @default_models [cheap: "claude-haiku-4-5", frontier: "claude-sonnet-4-6"]
-  @conversation_max_tokens 8192
+  @conversation_max_tokens 2048
+  @default_stream_wall_clock_ms 110_000
+  @default_complete_wall_clock_ms 85_000
+  @max_round_receive_timeout_ms 45_000
   @title_max_tokens 64
   # Tool rounds per turn: enough for search + a few suggestions, low enough
   # that a confused model cannot spin.
@@ -89,6 +92,8 @@ defmodule Qlarius.Qai.Router do
       |> put_tools(Keyword.get(opts, :tools))
 
     final_round_only? = Keyword.get(opts, :final_round_only, false)
+    wall_clock_ms = Keyword.get(opts, :wall_clock_timeout_ms, @default_stream_wall_clock_ms)
+    deadline_ms = System.monotonic_time(:millisecond) + wall_clock_ms
 
     run_turn(
       base,
@@ -98,86 +103,108 @@ defmodule Qlarius.Qai.Router do
       "",
       %{},
       final_round_only?,
+      deadline_ms,
       fun
     )
   end
 
-  defp run_turn(base, messages, handler, rounds_left, text_acc, usage_acc, final_round_only?, fun) do
-    round_fun =
-      if not final_round_only? and text_acc != "" and
-           not String.ends_with?(text_acc, [" ", "\n", "\t"]) do
-        needs_sep_key = {__MODULE__, :needs_round_sep}
-        Process.put(needs_sep_key, true)
+  defp run_turn(
+         base,
+         messages,
+         handler,
+         rounds_left,
+         text_acc,
+         usage_acc,
+         final_round_only?,
+         deadline_ms,
+         fun
+       ) do
+    case remaining_timeout_ms(deadline_ms) do
+      {:error, :wall_clock_timeout} ->
+        {:error, :wall_clock_timeout}
 
-        fn
-          {:delta, chunk} = event when is_binary(chunk) and chunk != "" ->
-            if Process.delete(needs_sep_key) && not String.starts_with?(chunk, [" ", "\n", "\t"]) do
-              fun.({:delta, "\n\n"})
+      {:ok, round_timeout_ms} ->
+        round_fun =
+          if not final_round_only? and text_acc != "" and
+               not String.ends_with?(text_acc, [" ", "\n", "\t"]) do
+            needs_sep_key = {__MODULE__, :needs_round_sep}
+            Process.put(needs_sep_key, true)
+
+            fn
+              {:delta, chunk} = event when is_binary(chunk) and chunk != "" ->
+                if Process.delete(needs_sep_key) &&
+                     not String.starts_with?(chunk, [" ", "\n", "\t"]) do
+                  fun.({:delta, "\n\n"})
+                end
+
+                fun.(event)
+
+              event ->
+                fun.(event)
+            end
+          else
+            fun
+          end
+
+        case Anthropic.stream(Map.put(base, :messages, messages), round_fun,
+               receive_timeout: round_timeout_ms
+             ) do
+          {:ok, %{stop_reason: "tool_use", blocks: blocks} = result}
+          when is_function(handler, 2) and rounds_left > 0 ->
+            tool_results =
+              for %{type: "tool_use"} = tool_use <- blocks do
+                {text, is_error} = handler.(tool_use.name, tool_use.input)
+
+                %{
+                  type: "tool_result",
+                  tool_use_id: tool_use.id,
+                  content: text,
+                  is_error: is_error
+                }
+              end
+
+            messages =
+              messages ++
+                [
+                  %{role: "assistant", content: replayable_blocks(blocks, final_round_only?)},
+                  %{role: "user", content: tool_results}
+                ]
+
+            if final_round_only? and is_binary(result.content) and result.content != "" do
+              fun.(:reset)
             end
 
-            fun.(event)
+            run_turn(
+              base,
+              messages,
+              handler,
+              rounds_left - 1,
+              join_round_text(text_acc, result.content),
+              sum_usage(usage_acc, result.usage),
+              final_round_only?,
+              deadline_ms,
+              fun
+            )
 
-          event ->
-            fun.(event)
+          {:ok, result} ->
+            final_content =
+              if final_round_only? and is_binary(result.content) and
+                   String.trim(result.content) != "" do
+                result.content
+              else
+                join_round_text(text_acc, result.content)
+              end
+
+            {:ok,
+             %{
+               result
+               | content: final_content,
+                 usage: sum_usage(usage_acc, result.usage)
+             }}
+
+          error ->
+            error
         end
-      else
-        fun
-      end
-
-    case Anthropic.stream(Map.put(base, :messages, messages), round_fun) do
-      {:ok, %{stop_reason: "tool_use", blocks: blocks} = result}
-      when is_function(handler, 2) and rounds_left > 0 ->
-        tool_results =
-          for %{type: "tool_use"} = tool_use <- blocks do
-            {text, is_error} = handler.(tool_use.name, tool_use.input)
-
-            %{
-              type: "tool_result",
-              tool_use_id: tool_use.id,
-              content: text,
-              is_error: is_error
-            }
-          end
-
-        messages =
-          messages ++
-            [
-              %{role: "assistant", content: replayable_blocks(blocks, final_round_only?)},
-              %{role: "user", content: tool_results}
-            ]
-
-        if final_round_only? and is_binary(result.content) and result.content != "" do
-          fun.(:reset)
-        end
-
-        run_turn(
-          base,
-          messages,
-          handler,
-          rounds_left - 1,
-          join_round_text(text_acc, result.content),
-          sum_usage(usage_acc, result.usage),
-          final_round_only?,
-          fun
-        )
-
-      {:ok, result} ->
-        final_content =
-          if final_round_only? and is_binary(result.content) and String.trim(result.content) != "" do
-            result.content
-          else
-            join_round_text(text_acc, result.content)
-          end
-
-        {:ok,
-         %{
-           result
-           | content: final_content,
-             usage: sum_usage(usage_acc, result.usage)
-         }}
-
-      error ->
-        error
     end
   end
 
@@ -238,58 +265,88 @@ defmodule Qlarius.Qai.Router do
       |> put_metadata(Keyword.get(opts, :session_id))
       |> put_tools(Keyword.get(opts, :tools))
 
-    run_complete_turn(base, messages, Keyword.get(opts, :tool_handler), @max_tool_rounds, "", %{})
+    wall_clock_ms = Keyword.get(opts, :wall_clock_timeout_ms, @default_complete_wall_clock_ms)
+    deadline_ms = System.monotonic_time(:millisecond) + wall_clock_ms
+
+    run_complete_turn(
+      base,
+      messages,
+      Keyword.get(opts, :tool_handler),
+      @max_tool_rounds,
+      "",
+      %{},
+      deadline_ms
+    )
   end
 
-  defp run_complete_turn(base, messages, handler, rounds_left, text_acc, usage_acc) do
-    case Anthropic.complete(Map.put(base, :messages, messages)) do
-      {:ok, %{stop_reason: "tool_use", blocks: blocks} = result}
-      when is_function(handler, 2) and rounds_left > 0 ->
-        tool_results =
-          for %{type: "tool_use"} = tool_use <- blocks do
-            {text, is_error} = handler.(tool_use.name, tool_use.input)
+  defp run_complete_turn(base, messages, handler, rounds_left, text_acc, usage_acc, deadline_ms) do
+    case remaining_timeout_ms(deadline_ms) do
+      {:error, :wall_clock_timeout} ->
+        {:error, :wall_clock_timeout}
 
-            %{
-              type: "tool_result",
-              tool_use_id: tool_use.id,
-              content: text,
-              is_error: is_error
-            }
-          end
+      {:ok, round_timeout_ms} ->
+        case Anthropic.complete(Map.put(base, :messages, messages),
+               receive_timeout: round_timeout_ms
+             ) do
+          {:ok, %{stop_reason: "tool_use", blocks: blocks} = result}
+          when is_function(handler, 2) and rounds_left > 0 ->
+            tool_results =
+              for %{type: "tool_use"} = tool_use <- blocks do
+                {text, is_error} = handler.(tool_use.name, tool_use.input)
 
-        messages =
-          messages ++
-            [
-              %{role: "assistant", content: replayable_blocks(blocks, true)},
-              %{role: "user", content: tool_results}
-            ]
+                %{
+                  type: "tool_result",
+                  tool_use_id: tool_use.id,
+                  content: text,
+                  is_error: is_error
+                }
+              end
 
-        run_complete_turn(
-          base,
-          messages,
-          handler,
-          rounds_left - 1,
-          join_round_text(text_acc, result.content),
-          sum_usage(usage_acc, result.usage)
-        )
+            messages =
+              messages ++
+                [
+                  %{role: "assistant", content: replayable_blocks(blocks, true)},
+                  %{role: "user", content: tool_results}
+                ]
 
-      {:ok, result} ->
-        final_content =
-          if is_binary(result.content) and String.trim(result.content) != "" do
-            result.content
-          else
-            text_acc
-          end
+            run_complete_turn(
+              base,
+              messages,
+              handler,
+              rounds_left - 1,
+              join_round_text(text_acc, result.content),
+              sum_usage(usage_acc, result.usage),
+              deadline_ms
+            )
 
-        {:ok,
-         %{
-           result
-           | content: final_content,
-             usage: sum_usage(usage_acc, result.usage)
-         }}
+          {:ok, result} ->
+            final_content =
+              if is_binary(result.content) and String.trim(result.content) != "" do
+                result.content
+              else
+                text_acc
+              end
 
-      error ->
-        error
+            {:ok,
+             %{
+               result
+               | content: final_content,
+                 usage: sum_usage(usage_acc, result.usage)
+             }}
+
+          error ->
+            error
+        end
+    end
+  end
+
+  defp remaining_timeout_ms(deadline_ms) do
+    remaining = deadline_ms - System.monotonic_time(:millisecond)
+
+    if remaining <= 0 do
+      {:error, :wall_clock_timeout}
+    else
+      {:ok, min(remaining, @max_round_receive_timeout_ms)}
     end
   end
 

@@ -96,10 +96,15 @@ defmodule QlariusWeb.Admin.QaiGuidesLive do
 
   @impl true
   def handle_event("save_guide", %{"guide" => params}, socket) do
+    actor_opts = [
+      actor_type: "admin_ui",
+      actor_user_id: socket.assigns.current_scope.user.id
+    ]
+
     result =
       case socket.assigns.editing_guide do
-        nil -> Guides.create_guide(params)
-        guide -> Guides.update_guide(guide, params)
+        nil -> Guides.create_guide(params, actor_opts)
+        guide -> Guides.update_guide(guide, params, actor_opts)
       end
 
     case result do
@@ -118,7 +123,12 @@ defmodule QlariusWeb.Admin.QaiGuidesLive do
   @impl true
   def handle_event("delete_guide", %{"id" => id}, socket) do
     guide = Guides.get_guide!(id)
-    {:ok, _} = Guides.delete_guide(guide)
+
+    {:ok, _} =
+      Guides.delete_guide(guide,
+        actor_type: "admin_ui",
+        actor_user_id: socket.assigns.current_scope.user.id
+      )
 
     {:noreply,
      socket
@@ -129,7 +139,10 @@ defmodule QlariusWeb.Admin.QaiGuidesLive do
   @impl true
   def handle_event("sync_public_guide", _params, socket) do
     flash =
-      case Syncer.sync_from_public_url() do
+      case Syncer.sync_from_public_url(
+             actor_type: "admin_ui",
+             actor_user_id: socket.assigns.current_scope.user.id
+           ) do
         {:ok, :not_configured} ->
           {:info, "No QAI_PUBLIC_GUIDES_URL is configured yet — nothing to sync."}
 
@@ -140,7 +153,8 @@ defmodule QlariusWeb.Admin.QaiGuidesLive do
           {:info, "Public guide is already up to date (content unchanged)."}
 
         {:ok, :updated, guide} ->
-          {:info, "Synced and digested \"#{guide.title}\" from #{guide.source_url}."}
+          {:info,
+           "Synced \"#{guide.title}\" from #{guide.source_url} as a Draft — review and publish when ready."}
 
         {:error, _reason} ->
           {:error, "Could not save synced guide digest."}
@@ -283,7 +297,7 @@ defmodule QlariusWeb.Admin.QaiGuidesLive do
                     <div class="font-semibold">{guide.title}</div>
                     <div class="mt-0.5 text-xs text-base-content/60">
                       <span class="font-mono">{guide.slug}</span>
-                      <span :if={guide.summary != ""}> ·    {guide.summary}</span>
+                      <span :if={guide.summary != ""}> ·     {guide.summary}</span>
                       <span :if={guide.last_synced_at} class="ml-1 badge badge-ghost badge-xs">
                         Synced {Calendar.strftime(guide.last_synced_at, "%b %-d, %Y")}
                       </span>

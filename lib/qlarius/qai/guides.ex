@@ -2,7 +2,7 @@ defmodule Qlarius.Qai.Guides do
   @moduledoc """
   Knowledge base & coaching playbook for Qai (`get_qadabra_guide` + always-on
   coaching principles in Qai's system prompts), managed live from
-  `/admin/qai_guides`.
+  `/admin/qai_guides` and `/api/admin/qai_guides`.
 
   When a consumer-facing public doc is hosted externally (e.g. on `qadabra.co`),
   set the Global Variable `QAI_PUBLIC_GUIDES_URL` (either a single URL such as
@@ -12,12 +12,14 @@ defmodule Qlarius.Qai.Guides do
   """
 
   import Ecto.Query
+  require Logger
 
-  alias Qlarius.Qai.Guide
+  alias Qlarius.Qai.{Guide, GuideRevision}
   alias Qlarius.Repo
   alias Qlarius.System, as: QlariusSystem
 
   @public_url_var "QAI_PUBLIC_GUIDES_URL"
+  @snapshot_fields ~w(slug title summary body_markdown audience always_in_prompt published display_order source_url source_content_hash)a
 
   def public_url_var_name, do: @public_url_var
 
@@ -52,6 +54,24 @@ defmodule Qlarius.Qai.Guides do
     |> Repo.all()
   end
 
+  def list_revisions(guide_or_slug, opts \\ []) do
+    limit = Keyword.get(opts, :limit, 25)
+
+    query =
+      case guide_or_slug do
+        %Guide{id: id} ->
+          from(r in GuideRevision, where: r.qai_guide_id == ^id)
+
+        slug when is_binary(slug) ->
+          from(r in GuideRevision, where: r.slug == ^Guide.slugify(slug))
+      end
+
+    query
+    |> order_by([r], desc: r.inserted_at, desc: r.id)
+    |> limit(^limit)
+    |> Repo.all()
+  end
+
   def get_guide!(id), do: Repo.get!(Guide, id)
 
   def get_guide_by_slug(slug) when is_binary(slug) do
@@ -60,19 +80,66 @@ defmodule Qlarius.Qai.Guides do
 
   def get_guide_by_slug(_), do: nil
 
-  def create_guide(attrs) do
-    %Guide{}
-    |> Guide.changeset(attrs)
-    |> Repo.insert()
+  def create_guide(attrs, opts \\ []) do
+    changeset =
+      %Guide{}
+      |> Guide.changeset(attrs)
+      |> validate_total_always_in_prompt_budget(nil)
+
+    with {:ok, guide} <- Repo.insert(changeset) do
+      record_revision(
+        guide,
+        Keyword.get(opts, :action, "created"),
+        nil,
+        snapshot(guide),
+        opts
+      )
+
+      {:ok, guide}
+    end
   end
 
-  def update_guide(%Guide{} = guide, attrs) do
-    guide
-    |> Guide.changeset(attrs)
-    |> Repo.update()
+  def update_guide(%Guide{} = guide, attrs, opts \\ []) do
+    prev = snapshot(guide)
+
+    changeset =
+      guide
+      |> Guide.changeset(attrs)
+      |> validate_total_always_in_prompt_budget(guide.id)
+
+    with {:ok, updated} <- Repo.update(changeset) do
+      next = snapshot(updated)
+      changed = diff_fields(prev, next)
+
+      if changed != [] or Keyword.get(opts, :action) == "synced" do
+        record_revision(
+          updated,
+          Keyword.get(opts, :action, "updated"),
+          prev,
+          next,
+          Keyword.put(opts, :changed_fields, changed)
+        )
+      end
+
+      {:ok, updated}
+    end
   end
 
-  def delete_guide(%Guide{} = guide), do: Repo.delete(guide)
+  def delete_guide(%Guide{} = guide, opts \\ []) do
+    prev = snapshot(guide)
+
+    with {:ok, deleted} <- Repo.delete(guide) do
+      record_revision(
+        deleted,
+        Keyword.get(opts, :action, "deleted"),
+        prev,
+        nil,
+        opts
+      )
+
+      {:ok, deleted}
+    end
+  end
 
   def change_guide(%Guide{} = guide, attrs \\ %{}), do: Guide.changeset(guide, attrs)
 
@@ -159,7 +226,8 @@ defmodule Qlarius.Qai.Guides do
   def lookup_for_qai(_), do: {:index, list_qai_guides()}
 
   @doc """
-  Formats the tool response for Qai's `get_qadabra_guide` tool.
+  Formats the tool response for Qai's `get_qadabra_guide` tool. Fail-safe on DB
+  errors so a guides lookup failure never crashes a Qai turn.
   """
   def format_tool_result(query, _opts \\ []) do
     case lookup_for_qai(query || "") do
@@ -189,12 +257,20 @@ defmodule Qlarius.Qai.Guides do
       {:not_found, guides} ->
         {"No guide matched #{inspect(query)}.\n\n" <> format_guide_index(guides), false}
     end
+  rescue
+    e ->
+      Logger.error("Qai.Guides.format_tool_result failed: #{Exception.message(e)}")
+      {"Qadabra guides are temporarily unavailable right now.", true}
   end
 
   @doc """
   Formats the prompt block injected into Qai's system prompts:
-    1. Always-on coaching rules (`always_in_prompt: true` guides, full text)
+    1. Always-on coaching rules (`always_in_prompt: true` guides, bounded to
+       `Guide.max_total_always_in_prompt_chars/0`)
     2. Compact topic index of all other published guides (fetched on demand via `get_qadabra_guide`)
+
+  Fail-safe: rescues database/table errors and returns `nil` so a guides issue
+  never prevents Qai from replying.
   """
   def format_prompt_section(_opts \\ []) do
     guides = list_qai_guides()
@@ -207,9 +283,11 @@ defmodule Qlarius.Qai.Guides do
 
         list ->
           body =
-            Enum.map_join(list, "\n\n", fn g ->
+            list
+            |> Enum.map_join("\n\n", fn g ->
               "### #{g.title}\n#{String.trim(g.body_markdown)}"
             end)
+            |> String.slice(0, Guide.max_total_always_in_prompt_chars())
 
           "QAI COACHING PLAYBOOK (authoritative rules — follow strictly on every reply):\n#{body}"
       end
@@ -251,6 +329,10 @@ defmodule Qlarius.Qai.Guides do
       [] -> nil
       blocks -> Enum.join(blocks, "\n\n")
     end
+  rescue
+    e ->
+      Logger.error("Qai.Guides.format_prompt_section failed: #{Exception.message(e)}")
+      nil
   end
 
   def render_markdown(markdown) when is_binary(markdown) do
@@ -263,6 +345,80 @@ defmodule Qlarius.Qai.Guides do
   end
 
   def render_markdown(_), do: ""
+
+  defp validate_total_always_in_prompt_budget(changeset, exclude_id) do
+    if changeset.valid? and
+         Ecto.Changeset.get_field(changeset, :always_in_prompt) == true and
+         Ecto.Changeset.get_field(changeset, :published) == true do
+      body_len = String.length(Ecto.Changeset.get_field(changeset, :body_markdown) || "")
+
+      other_len =
+        from(g in Guide,
+          where: g.published == true and g.always_in_prompt == true,
+          select: {g.id, g.body_markdown}
+        )
+        |> Repo.all()
+        |> Enum.reject(fn {id, _} -> id == exclude_id end)
+        |> Enum.reduce(0, fn {_id, body}, acc -> acc + String.length(body || "") end)
+
+      max_total = Guide.max_total_always_in_prompt_chars()
+
+      if other_len + body_len > max_total do
+        Ecto.Changeset.add_error(
+          changeset,
+          :body_markdown,
+          "combined always_in_prompt guides cannot exceed #{max_total} characters (currently #{other_len} used by other guides)"
+        )
+      else
+        changeset
+      end
+    else
+      changeset
+    end
+  end
+
+  defp record_revision(%Guide{} = guide, action, prev_snapshot, new_snapshot, opts) do
+    changed =
+      Keyword.get_lazy(opts, :changed_fields, fn ->
+        diff_fields(prev_snapshot, new_snapshot)
+      end)
+
+    attrs = %{
+      qai_guide_id: if(action == "deleted", do: nil, else: guide.id),
+      slug: guide.slug,
+      action: action,
+      actor_type: Keyword.get(opts, :actor_type, "system"),
+      actor_user_id: Keyword.get(opts, :actor_user_id),
+      changed_fields: changed,
+      previous_snapshot: prev_snapshot,
+      new_snapshot: new_snapshot,
+      inserted_at: DateTime.utc_now() |> DateTime.truncate(:second)
+    }
+
+    case %GuideRevision{} |> GuideRevision.changeset(attrs) |> Repo.insert() do
+      {:ok, rev} ->
+        rev
+
+      {:error, cs} ->
+        Logger.warning("Failed to record qai_guide_revision: #{inspect(cs.errors)}")
+        nil
+    end
+  end
+
+  defp snapshot(%Guide{} = guide) do
+    Map.new(@snapshot_fields, fn field -> {Atom.to_string(field), Map.get(guide, field)} end)
+  end
+
+  defp diff_fields(nil, %{} = next), do: Map.keys(next)
+  defp diff_fields(%{} = prev, nil), do: Map.keys(prev)
+
+  defp diff_fields(%{} = prev, %{} = next) do
+    next
+    |> Map.keys()
+    |> Enum.filter(fn key -> Map.get(prev, key) != Map.get(next, key) end)
+  end
+
+  defp diff_fields(_, _), do: []
 
   defp format_guide_index([]), do: "No Qadabra guides are published yet."
 

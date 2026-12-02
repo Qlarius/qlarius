@@ -27,11 +27,16 @@ defmodule Qlarius.Qai.Anthropic do
   `%{type: "tool_use", id:, name:, input:}`), which callers running a tool
   loop echo back as the assistant turn.
   """
-  def stream(params, fun) when is_map(params) and is_function(fun, 1) do
+  def stream(params, fun, opts \\ [])
+      when is_map(params) and is_function(fun, 1) and is_list(opts) do
     with {:ok, api_key} <- fetch_api_key() do
+      extra =
+        [into: &collect_sse(&1, &2, fun)]
+        |> maybe_put_receive_timeout(Keyword.get(opts, :receive_timeout))
+
       params
       |> Map.put(:stream, true)
-      |> request(api_key, into: &collect_sse(&1, &2, fun))
+      |> request(api_key, extra)
       |> case do
         {:ok, %Req.Response{status: 200} = resp} ->
           finish(Req.Response.get_private(resp, :qai, initial_state()))
@@ -46,9 +51,11 @@ defmodule Qlarius.Qai.Anthropic do
   end
 
   @doc "One-shot (non-streaming) Messages API call for utility and headless Messages turns."
-  def complete(params) when is_map(params) do
+  def complete(params, opts \\ []) when is_map(params) and is_list(opts) do
     with {:ok, api_key} <- fetch_api_key() do
-      case request(params, api_key, []) do
+      extra = maybe_put_receive_timeout([], Keyword.get(opts, :receive_timeout))
+
+      case request(params, api_key, extra) do
         {:ok, %Req.Response{status: 200, body: body}} ->
           blocks = parse_blocks(body["content"])
 
@@ -101,6 +108,11 @@ defmodule Qlarius.Qai.Anthropic do
     |> Keyword.merge(Keyword.get(config(), :req_options, []))
     |> Req.post()
   end
+
+  defp maybe_put_receive_timeout(opts, ms) when is_integer(ms) and ms > 0,
+    do: Keyword.put(opts, :receive_timeout, ms)
+
+  defp maybe_put_receive_timeout(opts, _), do: opts
 
   ## SSE collection
 

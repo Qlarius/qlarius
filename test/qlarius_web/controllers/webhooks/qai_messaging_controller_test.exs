@@ -98,15 +98,13 @@ defmodule QlariusWeb.Webhooks.QaiMessagingControllerTest do
 
       assert conn1.status == 200
 
-      assert_enqueued(
-        worker: ProcessQaiInboundMessageWorker,
-        args: %{
-          "external_id" => "sb_msg_dedup_1",
-          "from_number" => "+15551112222",
-          "content" => "Yo Qai",
-          "provider" => "sendblue"
-        }
-      )
+      [job] = all_enqueued(worker: ProcessQaiInboundMessageWorker)
+      assert job.args["external_id"] == "sb_msg_dedup_1"
+      assert job.args["provider"] == "sendblue"
+      assert job.args["unregistered"] == true
+      assert is_binary(job.args["encrypted_from"])
+      refute Map.has_key?(job.args, "from_number")
+      refute Map.has_key?(job.args, "content")
 
       # Persist a message with the same external_id to test webhook idempotency
       me_file = Repo.insert!(%MeFile{})
@@ -124,6 +122,44 @@ defmodule QlariusWeb.Webhooks.QaiMessagingControllerTest do
       assert conn2.status == 200
       assert json_response(conn2, 200) == %{"ok" => true}
       assert length(all_enqueued(worker: ProcessQaiInboundMessageWorker)) == 1
+    end
+
+    test "registered sender stores message in qai_messages and enqueues only message_id (no PII in Oban args)",
+         %{conn: conn} do
+      phone = "+15551113344"
+
+      {:ok, %{user: _user, me_file: me_file}} =
+        Qlarius.Accounts.register_new_user(%{
+          alias: "webhook-reg-#{System.unique_integer([:positive])}",
+          mobile_number: phone
+        })
+
+      payload = %{
+        "message_handle" => "sb_reg_msg_1",
+        "from_number" => phone,
+        "to_number" => "+15550199999",
+        "content" => "Secret private text",
+        "is_outbound" => false
+      }
+
+      resp =
+        conn
+        |> put_req_header("content-type", "application/json")
+        |> put_req_header("sb-signing-secret", "test-sendblue-secret")
+        |> post(~p"/webhooks/qai/sendblue", payload)
+
+      assert resp.status == 200
+
+      [job] = all_enqueued(worker: ProcessQaiInboundMessageWorker)
+      assert is_integer(job.args["message_id"])
+      assert job.args["external_id"] == "sb_reg_msg_1"
+      assert job.args["provider"] == "sendblue"
+      refute Map.has_key?(job.args, "from_number")
+      refute Map.has_key?(job.args, "content")
+
+      stored = Sessions.get_message_with_session(job.args["message_id"])
+      assert stored.content == "Secret private text"
+      assert stored.session.me_file_id == me_file.id
     end
 
     test "ignores outbound echo webhooks", %{conn: conn} do

@@ -421,9 +421,15 @@ defmodule QlariusWeb.Api.Admin.AgentGuideController do
       purpose: "Delete a Qai guide by id or slug (supports dry_run: true)"
     },
     %{
+      method: "GET",
+      path: "/api/admin/qai_guides/:id/revisions",
+      purpose: "Inspect revision/audit history for a Qai guide by id or slug"
+    },
+    %{
       method: "POST",
       path: "/api/admin/qai_guides/sync",
-      purpose: "Check QAI_PUBLIC_GUIDES_URL and digest updated public guide content for Qai"
+      purpose:
+        "Check QAI_PUBLIC_GUIDES_URL and digest updated public guide content into a draft for review"
     }
   ]
 

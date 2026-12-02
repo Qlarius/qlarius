@@ -1,72 +1,79 @@
 defmodule Qlarius.Jobs.CleanupInvalidOffersWorker do
-  # Oban does not check out a connection for perform/1. Each Repo call checks
-  # one out and returns it when that query finishes.
-  #
-  # Finding the offers is a read, and that checkout ends when the read does.
-  # Deleting them used to be one statement per cleanup, so the connection and
-  # its row locks stayed until every matching offer was gone. Web requests
-  # waiting on a connection or on those rows were dropped from the pool queue.
-  # Deletes run in small batches. Each batch commits, releases its locks, and
-  # returns the connection before the next batch starts.
-  use Oban.Worker, queue: :default, max_attempts: 1
+  @moduledoc """
+  Nightly cleanup of invalid Sponster offers (deactivated campaigns, orphaned
+  target populations, and completed media runs).
+
+  Both reads and deletes run in bounded keyset pages (`o.id > cursor`) under a
+  per-page Postgres `statement_timeout`. Each page's matching offers are deleted
+  in small batches before reading the next page so no single checkout holds long
+  locks or exhausts the DB connection pool. If any page is cancelled by Postgres,
+  the step logs an alert and yields so the other independent cleanup steps still
+  complete.
+  """
+
+  use Oban.Worker, queue: :maintenance, max_attempts: 1
 
   import Ecto.Query
+  require Logger
+
   alias Qlarius.Repo
-  alias Qlarius.Sponster.{Offer, AdEvent}
+  alias Qlarius.Sponster.{AdEvent, Offer}
   alias Qlarius.Sponster.Campaigns.{Campaign, TargetPopulation}
 
+  @read_batch 500
   @delete_batch 200
-
-  # Postgres cancels a delete that runs past this, and the connection goes
-  # back to the pool. The pool timeout sits above it as a backstop. The reads
-  # that find the ids are not under this cap: cancelling the completion scan
-  # would skip the rest of the day's cleanup (max_attempts: 1).
-  @statement_timeout_ms 4_000
+  @read_statement_timeout_ms 4_000
+  @delete_statement_timeout_ms 4_000
   @query_timeout_ms 5_000
 
   @impl Oban.Worker
   def perform(%Oban.Job{}) do
-    require Logger
     Logger.info("CleanupInvalidOffersWorker: Starting cleanup")
 
-    {deactivated_count, orphaned_count, completed_count} = cleanup_invalid_offers()
+    {deactivated_count, deactivated_status} = cleanup_offers_for_deactivated_campaigns()
+    {orphaned_count, orphaned_status} = cleanup_orphaned_offers()
+    {completed_count, completed_status} = cleanup_completed_media_run_offers()
 
-    Logger.info(
-      "CleanupInvalidOffersWorker: Cleanup complete - deactivated campaigns: #{deactivated_count}, orphaned: #{orphaned_count}, completed media runs: #{completed_count}"
-    )
+    skipped_steps =
+      [
+        if(deactivated_status == :timed_out, do: :deactivated_campaigns),
+        if(orphaned_status == :timed_out, do: :orphaned_offers),
+        if(completed_status == :timed_out, do: :completed_media_runs)
+      ]
+      |> Enum.reject(&is_nil/1)
+
+    if skipped_steps != [] do
+      Logger.warning(
+        "CleanupInvalidOffersWorker: Completed with partial skips steps=#{inspect(skipped_steps)} deactivated=#{deactivated_count} orphaned=#{orphaned_count} completed=#{completed_count}"
+      )
+    else
+      Logger.info(
+        "CleanupInvalidOffersWorker: Cleanup complete - deactivated campaigns: #{deactivated_count}, orphaned: #{orphaned_count}, completed media runs: #{completed_count}"
+      )
+    end
 
     :ok
   end
 
-  defp cleanup_invalid_offers do
-    deactivated_count = cleanup_offers_for_deactivated_campaigns()
-    orphaned_count = cleanup_orphaned_offers()
-    completed_count = cleanup_completed_media_run_offers()
-
-    {deactivated_count, orphaned_count, completed_count}
-  end
-
   defp cleanup_offers_for_deactivated_campaigns do
-    require Logger
-
-    ids =
-      from(o in Offer,
-        join: c in Campaign,
-        on: o.campaign_id == c.id,
-        where: not is_nil(c.deactivated_at),
-        select: o.id
-      )
-      |> Repo.all()
-
-    count = delete_ids(ids)
+    {count, status} =
+      paginate_and_delete("deactivated campaigns", 0, 0, fn cursor ->
+        from(o in Offer,
+          join: c in Campaign,
+          on: o.campaign_id == c.id,
+          where: o.id > ^cursor and not is_nil(c.deactivated_at),
+          order_by: [asc: o.id],
+          limit: @read_batch,
+          select: o.id
+        )
+        |> Repo.all()
+      end)
 
     Logger.info("CleanupInvalidOffersWorker: Deleted #{count} offers for deactivated campaigns")
-    count
+    {count, status}
   end
 
   defp cleanup_orphaned_offers do
-    require Logger
-
     missing_population =
       from(tp in TargetPopulation,
         where:
@@ -74,95 +81,168 @@ defmodule Qlarius.Jobs.CleanupInvalidOffersWorker do
             tp.target_band_id == parent_as(:offer).target_band_id
       )
 
-    ids =
-      from(o in Offer, as: :offer, where: not exists(missing_population), select: o.id)
-      |> Repo.all()
-
-    count = delete_ids(ids)
+    {count, status} =
+      paginate_and_delete("orphaned offers", 0, 0, fn cursor ->
+        from(o in Offer,
+          as: :offer,
+          where: o.id > ^cursor and not exists(missing_population),
+          order_by: [asc: o.id],
+          limit: @read_batch,
+          select: o.id
+        )
+        |> Repo.all()
+      end)
 
     Logger.info("CleanupInvalidOffersWorker: Deleted #{count} orphaned offers")
-    count
+    {count, status}
   end
 
-  # One grouped count of completed ad events, as a read. A count per live
-  # offer also queried the pairs that are still under their frequency. The
-  # matching offer ids are deleted afterwards, in batches, so the scan does
-  # not hold row locks.
+  # Pages through offers with a media_run frequency by keyset `o.id > cursor`,
+  # queries completed AdEvent counts strictly for that page's `(me_file_id,
+  # media_run_id)` pairs, and deletes completed offers immediately before
+  # moving to the next page.
   defp cleanup_completed_media_run_offers do
-    require Logger
-
-    completions =
-      from(ae in AdEvent,
-        where: ae.is_offer_complete == true,
-        group_by: [ae.me_file_id, ae.media_run_id],
-        select: %{
-          me_file_id: ae.me_file_id,
-          media_run_id: ae.media_run_id,
-          completed_count: count(ae.id)
-        }
-      )
-
-    ids =
-      from(o in Offer,
-        join: mr in assoc(o, :media_run),
-        join: c in subquery(completions),
-        on: c.me_file_id == o.me_file_id and c.media_run_id == o.media_run_id,
-        where: not is_nil(mr.frequency) and c.completed_count >= mr.frequency,
-        select: o.id
-      )
-      |> Repo.all()
-
-    count = delete_ids(ids)
+    {count, status} = page_completed_media_runs(0, 0)
 
     Logger.info("CleanupInvalidOffersWorker: Deleted #{count} offers for completed media runs")
-    count
+    {count, status}
   end
 
-  defp delete_ids([]), do: 0
+  defp page_completed_media_runs(cursor, total_deleted) do
+    case bounded(
+           "read completed media run candidates (cursor=#{cursor})",
+           @read_statement_timeout_ms,
+           fn ->
+             from(o in Offer,
+               join: mr in assoc(o, :media_run),
+               where: o.id > ^cursor and not is_nil(mr.frequency),
+               order_by: [asc: o.id],
+               limit: @read_batch,
+               select: {o.id, o.me_file_id, o.media_run_id, mr.frequency}
+             )
+             |> Repo.all()
+           end
+         ) do
+      {:error, :query_canceled} ->
+        {total_deleted, :timed_out}
 
-  defp delete_ids(ids) do
+      {:ok, []} ->
+        {total_deleted, :ok}
+
+      {:ok, candidates} ->
+        next_cursor = candidates |> List.last() |> elem(0)
+        me_file_ids = candidates |> Enum.map(&elem(&1, 1)) |> Enum.uniq()
+        media_run_ids = candidates |> Enum.map(&elem(&1, 2)) |> Enum.uniq()
+
+        case bounded(
+               "count completed ad_events (cursor=#{cursor})",
+               @read_statement_timeout_ms,
+               fn ->
+                 from(ae in AdEvent,
+                   where:
+                     ae.is_offer_complete == true and
+                       ae.me_file_id in ^me_file_ids and
+                       ae.media_run_id in ^media_run_ids,
+                   group_by: [ae.me_file_id, ae.media_run_id],
+                   select: {{ae.me_file_id, ae.media_run_id}, count(ae.id)}
+                 )
+                 |> Repo.all()
+                 |> Map.new()
+               end
+             ) do
+          {:error, :query_canceled} ->
+            {total_deleted, :timed_out}
+
+          {:ok, counts_by_pair} ->
+            ids_to_delete =
+              candidates
+              |> Enum.filter(fn {_id, mf_id, mr_id, freq} ->
+                Map.get(counts_by_pair, {mf_id, mr_id}, 0) >= freq
+              end)
+              |> Enum.map(&elem(&1, 0))
+
+            case delete_ids_bounded(ids_to_delete) do
+              {:ok, deleted} ->
+                if length(candidates) < @read_batch do
+                  {total_deleted + deleted, :ok}
+                else
+                  page_completed_media_runs(next_cursor, total_deleted + deleted)
+                end
+
+              {:error, :query_canceled, partial_deleted} ->
+                {total_deleted + partial_deleted, :timed_out}
+            end
+        end
+    end
+  end
+
+  defp paginate_and_delete(step, cursor, total_deleted, fetch_page_fun) do
+    case bounded("read #{step} (cursor=#{cursor})", @read_statement_timeout_ms, fn ->
+           fetch_page_fun.(cursor)
+         end) do
+      {:error, :query_canceled} ->
+        {total_deleted, :timed_out}
+
+      {:ok, []} ->
+        {total_deleted, :ok}
+
+      {:ok, ids} ->
+        next_cursor = List.last(ids)
+
+        case delete_ids_bounded(ids) do
+          {:ok, deleted} ->
+            if length(ids) < @read_batch do
+              {total_deleted + deleted, :ok}
+            else
+              paginate_and_delete(step, next_cursor, total_deleted + deleted, fetch_page_fun)
+            end
+
+          {:error, :query_canceled, partial_deleted} ->
+            {total_deleted + partial_deleted, :timed_out}
+        end
+    end
+  end
+
+  defp delete_ids_bounded([]), do: {:ok, 0}
+
+  defp delete_ids_bounded(ids) do
     ids
     |> Enum.chunk_every(@delete_batch)
-    |> Enum.reduce(0, fn batch, count ->
-      count + delete_batch(batch)
+    |> Enum.reduce_while({:ok, 0}, fn batch, {:ok, acc} ->
+      case bounded("delete offers", @delete_statement_timeout_ms, fn ->
+             {deleted, _} =
+               from(o in Offer, where: o.id in ^batch)
+               |> Repo.delete_all()
+
+             deleted
+           end) do
+        {:ok, deleted} -> {:cont, {:ok, acc + deleted}}
+        {:error, :query_canceled} -> {:halt, {:error, :query_canceled, acc}}
+      end
     end)
   end
 
-  defp delete_batch(ids) do
-    bounded("delete offers", fn ->
-      {deleted, _} =
-        from(o in Offer, where: o.id in ^ids)
-        |> Repo.delete_all()
-
-      deleted
-    end)
-  end
-
-  # One delete on one checkout. A cancelled statement fails this run. Batches
-  # already committed stay deleted, and the next night continues.
-  defp bounded(step, fun) do
+  defp bounded(step, timeout_ms, fun) do
     {:ok, result} =
       Repo.transaction(
         fn ->
-          Repo.query!("SET LOCAL statement_timeout = #{@statement_timeout_ms}")
+          Repo.query!("SET LOCAL statement_timeout = #{timeout_ms}")
           fun.()
         end,
         timeout: @query_timeout_ms
       )
 
-    result
+    {:ok, result}
   rescue
     error in Postgrex.Error ->
-      require Logger
-
       if match?(%{postgres: %{code: :query_canceled}}, error) do
         Logger.error(
-          "CleanupInvalidOffersWorker: #{step} was cancelled by Postgres after " <>
-            "#{@statement_timeout_ms}ms. The connection went back to the pool. " <>
-            "Offers already deleted stay deleted; the next run continues."
+          "CleanupInvalidOffersWorker: #{step} was cancelled by Postgres after #{timeout_ms}ms. Connection returned to pool; skipping remainder of this step."
         )
-      end
 
-      reraise error, __STACKTRACE__
+        {:error, :query_canceled}
+      else
+        reraise error, __STACKTRACE__
+      end
   end
 end

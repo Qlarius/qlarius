@@ -99,11 +99,18 @@ defmodule Qlarius.Qai.Sessions do
         0
 
       %Session{id: session_id} ->
+        refs =
+          Message
+          |> where([m], m.qai_session_id == ^session_id)
+          |> select([m], {m.id, m.external_id})
+          |> Repo.all()
+
         {count, _} =
           Message
           |> where([m], m.qai_session_id == ^session_id)
           |> Repo.delete_all()
 
+        purge_inbound_oban_jobs_for_messages(refs)
         count
     end
   end
@@ -197,6 +204,42 @@ defmodule Qlarius.Qai.Sessions do
     |> where([m], m.external_id == ^external_id)
     |> Repo.exists?()
   end
+
+  def get_message_by_external_id(nil), do: nil
+
+  def get_message_by_external_id(external_id) when is_binary(external_id) do
+    Message
+    |> where([m], m.external_id == ^external_id)
+    |> order_by([m], asc: m.id)
+    |> limit(1)
+    |> Repo.one()
+  end
+
+  def get_message_with_session(id) when is_integer(id) do
+    Message
+    |> where([m], m.id == ^id)
+    |> preload(:session)
+    |> Repo.one()
+  end
+
+  def get_message_with_session(_), do: nil
+
+  @doc """
+  True when an assistant message was already persisted in `session_id` after
+  `user_message_id`. Used on Oban retry so a crashed turn finishes and sends a
+  reply instead of silently returning `:ok` on duplicate `external_id`.
+  """
+  def has_assistant_reply_after?(session_id, user_message_id)
+      when is_integer(session_id) and is_integer(user_message_id) do
+    Message
+    |> where(
+      [m],
+      m.qai_session_id == ^session_id and m.role == "assistant" and m.id > ^user_message_id
+    )
+    |> Repo.exists?()
+  end
+
+  def has_assistant_reply_after?(_, _), do: false
 
   def update_delivery_status(external_id, status)
       when is_binary(external_id) and is_binary(status) do
@@ -296,13 +339,100 @@ defmodule Qlarius.Qai.Sessions do
     Enum.reduce(sessions_with_days, 0, fn {session_id, days}, acc ->
       cutoff = DateTime.add(now, -days * 86_400, :second)
 
+      refs =
+        Message
+        |> where([m], m.qai_session_id == ^session_id and m.inserted_at <= ^cutoff)
+        |> select([m], {m.id, m.external_id})
+        |> Repo.all()
+
       {deleted, _} =
         Message
         |> where([m], m.qai_session_id == ^session_id and m.inserted_at <= ^cutoff)
         |> Repo.delete_all()
 
+      purge_inbound_oban_jobs_for_messages(refs)
       acc + deleted
     end)
+  end
+
+  @doc """
+  Deletes finished `ProcessQaiInboundMessageWorker` Oban job rows that belong to
+  the given `{message_id, external_id}` tuples (called on `FORGET` and during
+  per-user retention pruning so message references do not linger in `oban_jobs`).
+  """
+  def purge_inbound_oban_jobs_for_messages([]), do: 0
+
+  def purge_inbound_oban_jobs_for_messages(refs) when is_list(refs) do
+    worker = "Elixir.Qlarius.Jobs.ProcessQaiInboundMessageWorker"
+    finished_states = ["completed", "discarded", "cancelled"]
+
+    msg_ids =
+      refs
+      |> Enum.map(fn {id, _ext} -> to_string(id) end)
+      |> Enum.uniq()
+
+    ext_ids =
+      refs
+      |> Enum.map(fn {_id, ext} -> ext end)
+      |> Enum.reject(&(&1 in [nil, ""]))
+      |> Enum.uniq()
+
+    deleted_by_msg =
+      if msg_ids != [] do
+        {n, _} =
+          from(j in "oban_jobs",
+            where:
+              j.worker == ^worker and
+                j.state in ^finished_states and
+                fragment("?->>'message_id' = ANY(?)", j.args, ^msg_ids)
+          )
+          |> Repo.delete_all()
+
+        n
+      else
+        0
+      end
+
+    deleted_by_ext =
+      if ext_ids != [] do
+        {n, _} =
+          from(j in "oban_jobs",
+            where:
+              j.worker == ^worker and
+                j.state in ^finished_states and
+                fragment("?->>'external_id' = ANY(?)", j.args, ^ext_ids)
+          )
+          |> Repo.delete_all()
+
+        n
+      else
+        0
+      end
+
+    deleted_by_msg + deleted_by_ext
+  end
+
+  @doc """
+  Deletes completed/discarded/cancelled `ProcessQaiInboundMessageWorker` Oban
+  jobs older than `max_age_hours` (default 24h) so inbound job args never sit
+  in `oban_jobs` for Oban Pruner's 7-day window.
+  """
+  def purge_expired_inbound_oban_jobs(now \\ nil, max_age_hours \\ 24) do
+    now = now || now()
+    cutoff = DateTime.add(now, -max_age_hours * 3600, :second)
+    worker = "Elixir.Qlarius.Jobs.ProcessQaiInboundMessageWorker"
+    finished_states = ["completed", "discarded", "cancelled"]
+
+    {deleted, _} =
+      from(j in "oban_jobs",
+        where:
+          j.worker == ^worker and
+            j.state in ^finished_states and
+            j.inserted_at <= ^cutoff
+      )
+      |> Repo.delete_all()
+
+    deleted
   end
 
   defp maybe_put_default_expiry(attrs, "messages", _fleet_hours) do

@@ -67,7 +67,10 @@ defmodule Qlarius.Qai.Guides.SyncerTest do
       assert guide.source_url == "https://qadabra.co/guides"
       assert is_binary(guide.source_content_hash)
       assert guide.last_synced_at != nil
+      assert guide.published == false
+      assert guide.always_in_prompt == false
       assert guide.body_markdown =~ "Honest, specific, fresh tags earn better Sponster offers."
+      assert [%{action: "synced", actor_type: "syncer"} | _] = Guides.list_revisions(guide)
 
       assert_received {:summarized, extracted, [source_url: "https://qadabra.co/guides"]}
       assert extracted =~ "MeFile Tagging Best Practices"
@@ -113,7 +116,21 @@ defmodule Qlarius.Qai.Guides.SyncerTest do
       assert {:ok, :updated, guide} =
                Syncer.sync_from_public_url(fetcher: fetcher, summarizer: failing_summarizer)
 
+      assert guide.published == false
+      assert guide.always_in_prompt == false
       assert guide.body_markdown =~ "Never stuff tags"
+    end
+
+    test "SafeFetch blocks non-HTTPS and private/loopback addresses cleanly" do
+      {:ok, _} =
+        QlariusSystem.set_global_variable("QAI_PUBLIC_GUIDES_URL", "http://qadabra.co/guides")
+
+      assert {:ok, {:skipped, :image_not_https}} = Syncer.sync_from_public_url()
+
+      {:ok, _} =
+        QlariusSystem.set_global_variable("QAI_PUBLIC_GUIDES_URL", "https://127.0.0.1/guides")
+
+      assert {:ok, {:skipped, :image_host_blocked}} = Syncer.sync_from_public_url()
     end
   end
 end

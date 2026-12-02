@@ -265,9 +265,23 @@ defmodule Qlarius.Qai.TagIntegrityTest do
 
       assert err_text =~ "did not explicitly confirm"
 
-      # Succeeds once user explicitly confirms
+      # Must refuse confirm_tag_quality even with "confirm both" if no matching
+      # pending integrity proposal was queued for that trait
       handler_confirmed =
         Tools.handler(user, me_file, grant, connection, latest_user_message: "confirm both")
+
+      {no_pending_err, true} =
+        handler_confirmed.("confirm_tag_quality", %{
+          "action" => "confirm_conflict",
+          "trait" => parent_a.trait_name
+        })
+
+      assert no_pending_err =~ "No fresh pending integrity confirmation"
+
+      # Queueing the trait warning via get_integrity_warnings(trait: ...) then
+      # allows explicit confirmation to succeed
+      {_trait_warnings, false} =
+        handler_unconfirmed.("get_integrity_warnings", %{"trait" => parent_a.trait_name})
 
       {ok_text, false} =
         handler_confirmed.("confirm_tag_quality", %{

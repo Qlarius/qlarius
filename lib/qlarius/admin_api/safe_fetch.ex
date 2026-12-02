@@ -11,6 +11,7 @@ defmodule Qlarius.AdminApi.SafeFetch do
   """
 
   @max_bytes 10 * 1024 * 1024
+  @max_text_bytes 1 * 1024 * 1024
   @max_redirects 3
   @timeout 10_000
 
@@ -22,6 +23,17 @@ defmodule Qlarius.AdminApi.SafeFetch do
 
   def fetch(url, opts \\ []) do
     fetch_hop(url, opts, 0)
+  end
+
+  @doc """
+  Fetches a public HTTPS text/HTML/Markdown document with full SSRF protection:
+  HTTPS only, DNS resolved & checked against private/loopback/link-local ranges
+  before connecting, pinned-IP request, at most #{@max_redirects} checked
+  redirects, strict timeout, and a streaming byte cap (default 1 MB).
+  """
+  def fetch_text(url, opts \\ []) do
+    max_bytes = Keyword.get(opts, :max_bytes, @max_text_bytes)
+    fetch_text_hop(url, Keyword.put(opts, :max_bytes, max_bytes), 0)
   end
 
   @doc "Checks image bytes that were already read, for example from a multipart upload."
@@ -53,6 +65,29 @@ defmodule Qlarius.AdminApi.SafeFetch do
 
         true ->
           type(resp.body)
+      end
+    end
+  end
+
+  defp fetch_text_hop(_url, _opts, hops) when hops > @max_redirects,
+    do: {:error, :redirect_limit}
+
+  defp fetch_text_hop(url, opts, hops) do
+    with {:ok, uri} <- https_uri(url),
+         {:ok, ip} <- checked_address(uri.host, opts),
+         {:ok, resp} <- request(uri, ip, opts) do
+      cond do
+        resp.status in 300..399 ->
+          case location(resp, uri) do
+            nil -> {:error, :redirect_without_location}
+            next -> fetch_text_hop(next, opts, hops + 1)
+          end
+
+        resp.body == :too_big ->
+          {:error, :response_too_large}
+
+        true ->
+          {:ok, %{status: resp.status, headers: resp.headers, body: resp.body || ""}}
       end
     end
   end
@@ -114,16 +149,22 @@ defmodule Qlarius.AdminApi.SafeFetch do
 
   defp request(uri, ip, opts) do
     pinned = %{uri | host: ip_host(ip), authority: nil}
+    max_bytes = Keyword.get(opts, :max_bytes, @max_bytes)
+    user_agent = Keyword.get(opts, :user_agent)
+
+    headers =
+      [{"host", host_header(uri)}] ++
+        if(is_binary(user_agent), do: [{"user-agent", user_agent}], else: [])
 
     result =
       Req.get(URI.to_string(pinned),
         plug: opts[:plug],
         redirect: false,
         decode_body: false,
-        receive_timeout: @timeout,
-        headers: [{"host", host_header(uri)}],
-        connect_options: [hostname: uri.host, timeout: @timeout],
-        into: &collect_body/2
+        receive_timeout: Keyword.get(opts, :timeout, @timeout),
+        headers: headers,
+        connect_options: [hostname: uri.host, timeout: Keyword.get(opts, :timeout, @timeout)],
+        into: &collect_body(&1, &2, max_bytes)
       )
 
     case result do
@@ -132,11 +173,11 @@ defmodule Qlarius.AdminApi.SafeFetch do
     end
   end
 
-  defp collect_body({:data, data}, {req, %Req.Response{body: body} = resp}) do
+  defp collect_body({:data, data}, {req, %Req.Response{body: body} = resp}, max_bytes) do
     body = if is_binary(body), do: body, else: ""
     body = body <> data
 
-    if byte_size(body) > @max_bytes do
+    if byte_size(body) > max_bytes do
       {:halt, {req, %{resp | body: :too_big}}}
     else
       {:cont, {req, %{resp | body: body}}}

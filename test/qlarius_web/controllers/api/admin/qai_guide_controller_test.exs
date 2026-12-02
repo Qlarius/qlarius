@@ -229,6 +229,20 @@ defmodule QlariusWeb.Api.Admin.QaiGuideControllerTest do
     assert updated["result"] == "updated"
     assert updated["qai_guide"]["title"] == "Revised Title"
 
+    # Revisions endpoint returns audit history
+    revs =
+      token
+      |> authed()
+      |> get(~p"/api/admin/qai_guides/#{slug}/revisions")
+      |> json_response(200)
+
+    assert revs["count"] >= 2
+
+    assert Enum.any?(
+             revs["revisions"],
+             &(&1["action"] == "updated" and &1["actor_type"] == "admin_api")
+           )
+
     assert Guides.get_guide_by_slug(slug).body_markdown =~
              "Honest, specific, fresh tags optimize usefulness and revenue."
 

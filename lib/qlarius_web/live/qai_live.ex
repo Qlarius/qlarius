@@ -19,8 +19,11 @@ defmodule QlariusWeb.QaiLive do
   alias Qlarius.Qai
   alias Qlarius.Qai.Messaging
   alias Qlarius.Qai.Messaging.{Connection, Tools}
-  alias Qlarius.Qai.{Router, Session, Sessions}
+  alias Qlarius.Qai.{RateLimiter, Router, Session, Sessions}
   alias Qlarius.YouData.Traits
+
+  @max_web_transcript_messages 24
+  @default_web_max_tokens 2048
 
   on_mount {QlariusWeb.DetectMobile, :detect_mobile}
 
@@ -430,91 +433,118 @@ defmodule QlariusWeb.QaiLive do
          latest_user_message,
          had_pending?
        ) do
-    session = socket.assigns.session
+    case RateLimiter.check_turn(mf.id, :messages) do
+      {:error, reason} ->
+        assign(socket, :composer_error, rate_limit_error_message(reason))
 
-    {system, degraded?} =
-      case Qai.messages_system_prompt(grant,
-             pending_tag_proposal: connection && connection.pending_tag_proposal,
-             connection: connection
-           ) do
-        {:ok, prompt} -> {prompt, false}
-        {:degraded, prompt, _reason} -> {prompt, true}
-      end
+      :ok ->
+        session = socket.assigns.session
 
-    transcript =
-      socket.assigns.messages
-      |> Enum.filter(fn msg ->
-        msg.content != "" and (msg.metadata || %{})["kind"] != "command"
-      end)
-      |> Enum.take(-16)
-      |> Enum.map(&%{role: &1.role, content: &1.content})
+        {system, degraded?} =
+          case Qai.messages_system_prompt(grant,
+                 pending_tag_proposal: connection && connection.pending_tag_proposal,
+                 connection: connection
+               ) do
+            {:ok, prompt} -> {prompt, false}
+            {:degraded, prompt, _reason} -> {prompt, true}
+          end
 
-    tier = Messaging.messages_tier()
+        transcript =
+          socket.assigns.messages
+          |> Enum.filter(fn msg ->
+            msg.content != "" and (msg.metadata || %{})["kind"] != "command"
+          end)
+          |> Enum.take(-16)
+          |> Enum.map(&%{role: &1.role, content: &1.content})
 
-    {:ok, draft} =
-      Sessions.add_message(session, "assistant", "", model: Router.model_for(tier))
+        tier = Messaging.messages_tier()
 
-    lv = self()
+        {:ok, draft} =
+          Sessions.add_message(session, "assistant", "", model: Router.model_for(tier))
 
-    task =
-      Task.async(fn ->
-        Router.stream_conversation(
-          transcript,
-          [
-            tier: tier,
-            max_tokens: Messaging.messages_max_tokens(),
-            system: system,
-            session_id: session.id,
-            tools: Tools.definitions(),
-            tool_handler:
-              Tools.handler(active_user, mf, grant, connection,
-                latest_user_message: latest_user_message,
-                had_pending_proposal?: had_pending?
-              )
-          ],
-          fn {:delta, text} -> send(lv, {:qai_delta, text}) end
-        )
-      end)
+        lv = self()
 
-    socket
-    |> assign(:degraded, degraded?)
-    |> assign(:stream, %{task: task, parts: [], draft: draft})
+        task =
+          Task.async(fn ->
+            Router.stream_conversation(
+              transcript,
+              [
+                tier: tier,
+                max_tokens: Messaging.messages_max_tokens(),
+                wall_clock_timeout_ms: 85_000,
+                system: system,
+                session_id: session.id,
+                tools: Tools.definitions(),
+                tool_handler:
+                  Tools.handler(active_user, mf, grant, connection,
+                    latest_user_message: latest_user_message,
+                    had_pending_proposal?: had_pending?
+                  )
+              ],
+              fn {:delta, text} -> send(lv, {:qai_delta, text}) end
+            )
+          end)
+
+        socket
+        |> assign(:degraded, degraded?)
+        |> assign(:stream, %{task: task, parts: [], draft: draft})
+    end
   end
 
   defp start_web_stream(socket) do
-    socket = ensure_system_prompt(socket)
-    session = socket.assigns.session
+    case RateLimiter.check_turn(me_file(socket).id, :web) do
+      {:error, reason} ->
+        assign(socket, :composer_error, rate_limit_error_message(reason))
 
-    transcript =
-      socket.assigns.messages
-      |> Enum.filter(&(&1.content != ""))
-      |> Enum.map(&%{role: &1.role, content: &1.content})
+      :ok ->
+        socket = ensure_system_prompt(socket)
+        session = socket.assigns.session
 
-    {:ok, draft} =
-      Sessions.add_message(session, "assistant", "", model: Router.model_for(:frontier))
+        transcript =
+          socket.assigns.messages
+          |> Enum.filter(&(&1.content != ""))
+          |> Enum.take(-@max_web_transcript_messages)
+          |> Enum.map(&%{role: &1.role, content: &1.content})
 
-    lv = self()
-    system = socket.assigns.system_prompt
-    grant = socket.assigns.grant
+        {:ok, draft} =
+          Sessions.add_message(session, "assistant", "", model: Router.model_for(:frontier))
 
-    task =
-      Task.async(fn ->
-        Router.stream_conversation(
-          transcript,
-          [
-            system: system,
-            session_id: session.id,
-            # Same MeCP tool surface external connectors get, dispatched
-            # in-process under Qai's grant (logged, budgeted, revocable).
-            tools: Qai.tool_definitions(),
-            tool_handler: Qai.tool_handler(grant)
-          ],
-          fn {:delta, text} -> send(lv, {:qai_delta, text}) end
-        )
-      end)
+        lv = self()
+        system = socket.assigns.system_prompt
+        grant = socket.assigns.grant
 
-    assign(socket, :stream, %{task: task, parts: [], draft: draft})
+        task =
+          Task.async(fn ->
+            Router.stream_conversation(
+              transcript,
+              [
+                system: system,
+                session_id: session.id,
+                max_tokens: web_max_tokens(),
+                wall_clock_timeout_ms: 110_000,
+                # Same MeCP tool surface external connectors get, dispatched
+                # in-process under Qai's grant (logged, budgeted, revocable).
+                tools: Qai.tool_definitions(),
+                tool_handler: Qai.tool_handler(grant)
+              ],
+              fn {:delta, text} -> send(lv, {:qai_delta, text}) end
+            )
+          end)
+
+        assign(socket, :stream, %{task: task, parts: [], draft: draft})
+    end
   end
+
+  defp web_max_tokens do
+    Application.get_env(:qlarius, :qai, [])
+    |> Keyword.get(:web_max_tokens, @default_web_max_tokens)
+  end
+
+  defp rate_limit_error_message(:burst_limit),
+    do: "Slow down a touch — you're sending messages very quickly. Try again in a moment."
+
+  defp rate_limit_error_message(:daily_limit),
+    do: "You've reached today's Qai chat limit. Check back tomorrow!"
 
   defp finish_stream(socket, result) do
     %{parts: parts, draft: draft} = socket.assigns.stream
@@ -727,6 +757,10 @@ defmodule QlariusWeb.QaiLive do
   end
 
   defp error_message(:not_configured), do: "Qai is not configured on this server yet."
+
+  defp error_message(:wall_clock_timeout),
+    do: "That took too long to finish. Try sending your question again."
+
   defp error_message({:http, 429, _}), do: "Qai is busy right now. Try again in a moment."
 
   defp error_message({:api_error, %{"type" => "overloaded_error"}}),

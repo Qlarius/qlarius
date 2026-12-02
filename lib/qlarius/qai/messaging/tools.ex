@@ -230,7 +230,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
           )
 
         "get_integrity_warnings" ->
-          handle_get_integrity_warnings(me_file, grant, input)
+          handle_get_integrity_warnings(me_file, grant, connection, input)
 
         "confirm_tag_quality" ->
           handle_confirm_tag_quality(
@@ -249,7 +249,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
           handle_sponster_summary(me_file)
 
         "update_messaging_preferences" ->
-          handle_update_preferences(me_file, connection, input)
+          handle_update_preferences(me_file, connection, input, latest_user_message)
 
         "get_qadabra_guide" ->
           Guides.format_tool_result(input["topic"] || input["slug"] || "")
@@ -347,7 +347,9 @@ defmodule Qlarius.Qai.Messaging.Tools do
     |> Enum.uniq()
   end
 
-  defp handle_get_integrity_warnings(me_file, grant, input) do
+  @quality_confirmation_window_seconds 1_800
+
+  defp handle_get_integrity_warnings(me_file, grant, connection, input) do
     trait_name = Map.get(input, "trait")
 
     opts =
@@ -366,6 +368,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
       end)
 
     warnings = TagIntegrity.warnings_for_me_file(me_file.id, opts)
+    maybe_queue_integrity_proposal(connection, warnings, trait_name)
 
     case TagIntegrity.format_prompt_section(warnings, url_style: :absolute) do
       nil ->
@@ -373,6 +376,27 @@ defmodule Qlarius.Qai.Messaging.Tools do
 
       rendered ->
         {rendered, false}
+    end
+  end
+
+  defp maybe_queue_integrity_proposal(connection, warnings, trait_name) do
+    confirmable = Enum.filter(warnings, &(&1.check in [:count, :conflict] and &1.confirmable?))
+
+    target =
+      cond do
+        is_binary(trait_name) and String.trim(trait_name) != "" -> List.first(confirmable)
+        length(confirmable) == 1 -> hd(confirmable)
+        true -> nil
+      end
+
+    case build_post_update_pending(target) do
+      %{} = proposal ->
+        fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
+        _ = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: proposal})
+        :ok
+
+      nil ->
+        :ok
     end
   end
 
@@ -424,10 +448,48 @@ defmodule Qlarius.Qai.Messaging.Tools do
           {"Could not resolve trait #{trait_name}: #{inspect(reason)}.", true}
 
         {:ok, parent} ->
-          apply_tag_quality_action(action, user, me_file, grant, connection, parent, input)
+          fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
+
+          if pending_quality_proposal_matches?(fresh_conn.pending_tag_proposal, parent.id, action) do
+            apply_tag_quality_action(action, user, me_file, grant, fresh_conn, parent, input)
+          else
+            {"No fresh pending integrity confirmation matches #{parent.trait_name} (#{action}). Call get_integrity_warnings for that trait (or propose_tag for stale refreshes) and ask the user to confirm first.",
+             true}
+          end
       end
     end
   end
+
+  defp pending_quality_proposal_matches?(
+         %{"trait_id" => pid, "kind" => kind} = proposal,
+         parent_id,
+         action
+       )
+       when pid == parent_id do
+    expected_kind =
+      case action do
+        "confirm_count" -> "confirm_count"
+        "confirm_conflict" -> "confirm_conflict"
+        "refresh_tags" -> "refresh_stale"
+        _ -> nil
+      end
+
+    kind == expected_kind and proposal_within_window?(proposal["proposed_at"])
+  end
+
+  defp pending_quality_proposal_matches?(_, _, _), do: false
+
+  defp proposal_within_window?(iso) when is_binary(iso) do
+    case DateTime.from_iso8601(iso) do
+      {:ok, dt, _offset} ->
+        DateTime.diff(DateTime.utc_now(), dt, :second) <= @quality_confirmation_window_seconds
+
+      _ ->
+        false
+    end
+  end
+
+  defp proposal_within_window?(_), do: false
 
   defp apply_tag_quality_action(
          "confirm_count",
@@ -1669,56 +1731,86 @@ defmodule Qlarius.Qai.Messaging.Tools do
     {Jason.encode!(summary), false}
   end
 
-  defp handle_update_preferences(me_file, connection, input) do
+  defp handle_update_preferences(me_file, connection, input, latest_user_message) do
     fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
     existing = Notifications.get_preference(me_file.id, "qai_messages", "ad_count")
 
-    pref_attrs =
-      %{
-        enabled: Map.get(input, "enabled", (existing && existing.enabled) || true),
-        preferred_hours:
-          case Map.get(input, "preferred_hours") do
-            hours when is_list(hours) -> Enum.filter(hours, &(&1 in 0..23))
-            _ -> (existing && existing.preferred_hours) || [9, 18]
-          end,
-        quiet_hours_start:
-          parse_hour_time(
-            Map.get(input, "quiet_hours_start"),
-            (existing && existing.quiet_hours_start) || ~T[22:00:00]
-          ),
-        quiet_hours_end:
-          parse_hour_time(
-            Map.get(input, "quiet_hours_end"),
-            (existing && existing.quiet_hours_end) || ~T[07:00:00]
-          )
-      }
+    existing_enabled = if(existing, do: existing.enabled, else: true)
+    requested_enabled = Map.get(input, "enabled")
 
-    {:ok, updated_pref} =
-      Notifications.update_preference(me_file.id, "qai_messages", "ad_count", pref_attrs)
+    wants_to_enable? =
+      requested_enabled == true and (existing_enabled == false or fresh_conn.status == "paused")
 
-    case Map.get(input, "pause_days") do
-      days when is_integer(days) and days > 0 ->
-        until =
-          DateTime.utc_now()
-          |> DateTime.add(min(days, 30) * 86_400, :second)
-          |> DateTime.truncate(:second)
-
-        {:ok, _} = Messaging.pause_connection(fresh_conn, until)
-        {"Paused proactive Qai alerts for #{min(days, 30)} days.", false}
-
-      _ ->
-        if pref_attrs.enabled and fresh_conn.status == "paused" do
-          {:ok, _} = Messaging.resume_connection(fresh_conn)
+    if wants_to_enable? and not explicit_alert_enable_intent?(latest_user_message) do
+      {"Proactive alerts are currently off or paused. Ask the user to confirm explicitly (or reply START) before turning alerts back on.",
+       true}
+    else
+      enabled =
+        if is_boolean(requested_enabled) do
+          requested_enabled
+        else
+          existing_enabled
         end
 
-        {Jason.encode!(%{
-           enabled: updated_pref.enabled,
-           preferred_hours: updated_pref.preferred_hours,
-           quiet_hours_start: Time.to_string(updated_pref.quiet_hours_start),
-           quiet_hours_end: Time.to_string(updated_pref.quiet_hours_end)
-         }), false}
+      pref_attrs =
+        %{
+          enabled: enabled,
+          preferred_hours:
+            case Map.get(input, "preferred_hours") do
+              hours when is_list(hours) -> Enum.filter(hours, &(&1 in 0..23))
+              _ -> (existing && existing.preferred_hours) || [9, 18]
+            end,
+          quiet_hours_start:
+            parse_hour_time(
+              Map.get(input, "quiet_hours_start"),
+              (existing && existing.quiet_hours_start) || ~T[22:00:00]
+            ),
+          quiet_hours_end:
+            parse_hour_time(
+              Map.get(input, "quiet_hours_end"),
+              (existing && existing.quiet_hours_end) || ~T[07:00:00]
+            )
+        }
+
+      {:ok, updated_pref} =
+        Notifications.update_preference(me_file.id, "qai_messages", "ad_count", pref_attrs)
+
+      case Map.get(input, "pause_days") do
+        days when is_integer(days) and days > 0 ->
+          until =
+            DateTime.utc_now()
+            |> DateTime.add(min(days, 30) * 86_400, :second)
+            |> DateTime.truncate(:second)
+
+          {:ok, _} = Messaging.pause_connection(fresh_conn, until)
+          {"Paused proactive Qai alerts for #{min(days, 30)} days.", false}
+
+        _ ->
+          if requested_enabled == true and fresh_conn.status == "paused" and
+               explicit_alert_enable_intent?(latest_user_message) do
+            {:ok, _} = Messaging.resume_connection(fresh_conn)
+          end
+
+          {Jason.encode!(%{
+             enabled: updated_pref.enabled,
+             preferred_hours: updated_pref.preferred_hours,
+             quiet_hours_start: Time.to_string(updated_pref.quiet_hours_start),
+             quiet_hours_end: Time.to_string(updated_pref.quiet_hours_end)
+           }), false}
+      end
     end
   end
+
+  defp explicit_alert_enable_intent?(text) when is_binary(text) do
+    down = String.downcase(String.trim(text))
+
+    Regex.match?(
+      ~r/\b(turn\s+(them\s+|alerts?\s+|pings?\s+|notifications?\s+)?(back\s+)?on|re-?enable|enable\s+(alerts?|pings?|notifications?)|resume\s+(alerts?|pings?|notifications?)|unpause|start\s+(alerts?|pings?|sending)|yes[,!\s]+turn|yes[,!\s]+enable|yes[,!\s]+resume)\b/i,
+      down
+    )
+  end
+
+  defp explicit_alert_enable_intent?(_), do: false
 
   defp resolve_parent_trait(name) when is_binary(name) do
     trimmed = String.trim(name)
