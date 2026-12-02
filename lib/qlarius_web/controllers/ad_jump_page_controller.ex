@@ -82,7 +82,9 @@ defmodule QlariusWeb.AdJumpPageController do
             |> put_status(:ok)
             |> json(%{success: true, jump_url: offer.media_piece.jump_url})
 
-          {:error, _reason} ->
+          {:error, reason} ->
+            ThreeTap.log_collect_failure(:jump, offer.id, reason)
+
             conn
             |> put_status(:unprocessable_entity)
             |> json(%{error: "Failed to process payment"})

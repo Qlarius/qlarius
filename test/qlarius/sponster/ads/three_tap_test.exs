@@ -4,9 +4,12 @@ defmodule Qlarius.Sponster.Ads.ThreeTapTest do
   alias Qlarius.Accounts.{Marketer, User}
   alias Qlarius.AdCategoryFixtures
   alias Qlarius.Repo
+  alias Qlarius.Sponster.AdEvent
   alias Qlarius.Sponster.Ads.{MediaPiece, MediaPiecePhase, MediaPieceType, ThreeTap}
   alias Qlarius.Sponster.Campaigns.{Campaign, MediaRun, MediaSequence, Target, TargetBand}
   alias Qlarius.Sponster.Offer
+
+  import ExUnit.CaptureLog
   alias Qlarius.Sponster.Recipient
   alias Qlarius.Wallets
   alias Qlarius.Wallets.{LedgerEntry, LedgerHeader}
@@ -102,6 +105,38 @@ defmodule Qlarius.Sponster.Ads.ThreeTapTest do
       recipient_header = Repo.get_by!(LedgerHeader, recipient_id: ctx.recipient.id)
       assert Decimal.eq?(recipient_header.balance, Decimal.new("0.00"))
     end
+  end
+
+  test "a nil matching_tags_snapshot is stored empty and still pays both phases" do
+    ctx = build_three_tap_context!()
+
+    offer =
+      ctx.offer
+      |> Ecto.Changeset.change(matching_tags_snapshot: nil)
+      |> Repo.update!()
+
+    assert {:ok, banner} = ThreeTap.create_banner_ad_event(offer, nil, 0, "127.0.0.1")
+    assert banner.matching_tags_snapshot == %{}
+
+    assert {:ok, jump} = ThreeTap.create_jump_ad_event(offer, nil, 0, "127.0.0.1")
+    assert jump.matching_tags_snapshot == %{}
+  end
+
+  test "a missing target band fails the banner collect and writes no ad event" do
+    ctx = build_three_tap_context!()
+    offer = %{ctx.offer | target_band_id: nil}
+
+    log =
+      capture_log(fn ->
+        assert {:error, reason} = ThreeTap.create_banner_ad_event(offer, nil, 0, "127.0.0.1")
+        ThreeTap.log_collect_failure(:banner, offer.id, reason)
+      end)
+
+    assert log =~ "offer_id=#{offer.id}"
+    assert log =~ "target_band_id"
+    assert log =~ "can't be blank"
+    refute log =~ "127.0.0.1"
+    refute Repo.exists?(from a in AdEvent, where: a.offer_id == ^offer.id)
   end
 
   test "a 50% split still moves the reader's share and pays the publisher credit on both phases" do

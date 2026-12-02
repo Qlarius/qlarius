@@ -67,6 +67,8 @@ defmodule QlariusWeb.OfferHTML do
   attr :force_light, :boolean, default: false
   attr :tip_only, :boolean, default: false
 
+  attr :collect_error?, :boolean, default: false
+
   def clickable_offer(assigns) do
     phase_2_amount = Decimal.sub(assigns.offer.offer_amt, @phase_1_amount)
     assigns = assign(assigns, :phase_2_amount, phase_2_amount)
@@ -79,7 +81,7 @@ defmodule QlariusWeb.OfferHTML do
       data-theme={if @force_light, do: "light"}
       id={"offer-#{@offer.id}"}
       class={[
-        "offer-container three-tap-offer-cover surface-panel-shadow surface-panel-fill rounded-md border border-gray-300 overflow-hidden cursor-pointer transition-all duration-300",
+        "offer-container three-tap-offer-cover surface-panel-shadow surface-panel-fill relative rounded-md border border-gray-300 overflow-hidden cursor-pointer transition-all duration-300",
         if(!@force_light, do: "dark:border-gray-600")
       ]}
       style="width: 347px; height: 152px;"
@@ -209,6 +211,13 @@ defmodule QlariusWeb.OfferHTML do
           </.offer_container>
         </div>
       </div>
+
+      <p
+        :if={@collect_error?}
+        class="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-error px-3 py-2 text-center text-xs font-semibold text-error-content"
+      >
+        Payment didn't go through. Tap again to retry.
+      </p>
     </div>
     """
   end

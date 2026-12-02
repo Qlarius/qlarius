@@ -36,6 +36,7 @@ defmodule QlariusWeb.ThreeTapStackComponent do
             recipient={Map.get(assigns, :recipient)}
             tip_only={Map.get(assigns, :tip_only, false)}
             force_light={Map.get(assigns, :force_light, false)}
+            collect_error?={Map.get(@collect_errors, offer.id, false)}
           />
         </div>
       <% else %>
@@ -73,7 +74,18 @@ defmodule QlariusWeb.ThreeTapStackComponent do
           Enum.map(new_offers, fn {offer, _} -> {offer, 0} end)
       end
 
-    {:ok, assign(socket, assigns) |> assign(:active_offers, active_offers)}
+    collect_errors =
+      if force_reset? or old_ids != new_ids do
+        %{}
+      else
+        Map.get(socket.assigns, :collect_errors, %{})
+      end
+
+    {:ok,
+     socket
+     |> assign(assigns)
+     |> assign(:active_offers, active_offers)
+     |> assign(:collect_errors, collect_errors)}
   end
 
   # params map not fully used - only extracting offer-id for now
@@ -114,13 +126,18 @@ defmodule QlariusWeb.ThreeTapStackComponent do
         socket.assigns.host_uri.host
       )
 
-    # Banner collect runs in a LiveComponent on the parent LV; push an immediate
-    # refresh so the announcer footer updates even if me_file PubSub was missed.
-    socket = WalletBalanceSync.sync_host_after_ad_collection(socket)
-
     case result do
-      {:ok, _} -> increment_phase(socket, offer.id)
-      {:error, _} -> increment_phase(socket, offer.id)
+      {:ok, _} ->
+        socket =
+          socket
+          |> WalletBalanceSync.sync_host_after_ad_collection()
+          |> clear_collect_error(offer.id)
+
+        increment_phase(socket, offer.id)
+
+      {:error, reason} ->
+        ThreeTap.log_collect_failure(:banner, offer.id, reason)
+        {:noreply, put_collect_error(socket, offer.id)}
     end
   end
 
@@ -132,6 +149,16 @@ defmodule QlariusWeb.ThreeTapStackComponent do
   end
 
   defp handle_phase(socket, _offer, _, _recipient, _split_amount), do: {:noreply, socket}
+
+  defp put_collect_error(socket, offer_id) do
+    errors = Map.put(Map.get(socket.assigns, :collect_errors, %{}), offer_id, true)
+    assign(socket, :collect_errors, errors)
+  end
+
+  defp clear_collect_error(socket, offer_id) do
+    errors = Map.delete(Map.get(socket.assigns, :collect_errors, %{}), offer_id)
+    assign(socket, :collect_errors, errors)
+  end
 
   defp increment_phase(socket, offer_id) do
     new_offers =

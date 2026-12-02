@@ -35,7 +35,7 @@ defmodule Qlarius.Sponster.Ads.ThreeTap do
       event_me_file_collect_amt: phase.pay_to_me_file_fixed,
       event_sponster_collect_amt: phase.pay_to_sponster_fixed,
       is_offer_complete: phase.is_final_phase,
-      matching_tags_snapshot: offer.matching_tags_snapshot,
+      matching_tags_snapshot: offer.matching_tags_snapshot || %{},
       ip_address: ip,
       url: url
     }
@@ -114,7 +114,7 @@ defmodule Qlarius.Sponster.Ads.ThreeTap do
       event_sponster_collect_amt: event_sponster_collect_amt,
       is_offer_complete: phase.is_final_phase,
       completion_kind: if(phase.is_final_phase, do: "full_funnel", else: nil),
-      matching_tags_snapshot: offer.matching_tags_snapshot,
+      matching_tags_snapshot: offer.matching_tags_snapshot || %{},
       ip_address: ip,
       url: url
     }
@@ -182,6 +182,28 @@ defmodule Qlarius.Sponster.Ads.ThreeTap do
         {:error, changeset}
     end
   end
+
+  @doc false
+  def log_collect_failure(step, offer_id, reason) when step in [:banner, :jump] do
+    require Logger
+
+    Logger.error(
+      "ThreeTap #{step} collect failed offer_id=#{offer_id} reason=#{format_collect_failure(reason)}"
+    )
+  end
+
+  defp format_collect_failure(%Ecto.Changeset{} = changeset) do
+    errors =
+      Ecto.Changeset.traverse_errors(changeset, fn {msg, _opts} -> msg end)
+
+    "changeset #{inspect(errors)}"
+  end
+
+  defp format_collect_failure(reason) when is_atom(reason), do: Atom.to_string(reason)
+
+  defp format_collect_failure(reason) when is_exception(reason), do: inspect(reason.__struct__)
+
+  defp format_collect_failure(reason), do: inspect(reason)
 
   defp enqueue_completion_worker_if_needed(ad_event) do
     if ad_event.is_offer_complete do
