@@ -11,6 +11,8 @@ defmodule Qlarius.Qai.Messaging.Tools do
   alias Qlarius.MeCP.AccessLog
   alias Qlarius.MeCP.Suggestions
   alias Qlarius.Notifications
+  alias Qlarius.Qai
+  alias Qlarius.Qai.Guides
   alias Qlarius.Qai.Messaging
   alias Qlarius.Qai.Messaging.Connection
   alias Qlarius.Qai.TagIntegrity
@@ -181,7 +183,8 @@ defmodule Qlarius.Qai.Messaging.Tools do
               }
             }
           }
-        }
+        },
+        Qai.guide_tool_definition()
       ]
   end
 
@@ -247,6 +250,9 @@ defmodule Qlarius.Qai.Messaging.Tools do
 
         "update_messaging_preferences" ->
           handle_update_preferences(me_file, connection, input)
+
+        "get_qadabra_guide" ->
+          Guides.format_tool_result(input["topic"] || input["slug"] || "")
 
         other ->
           {"Unknown tool: #{other}", true}

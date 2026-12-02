@@ -293,7 +293,7 @@ defmodule QlariusWeb.Api.Admin.Responder do
   defp message(:unknown_topic),
     do:
       {404, "unknown_topic",
-       "topic must be creators, content_groups, traits, ad_categories, campaigns, or promo_sequences"}
+       "topic must be creators, content_groups, traits, ad_categories, campaigns, promo_sequences, or qai_guides"}
 
   defp message(:promo_sequence_not_found),
     do: {422, "promo_sequence_not_found", "promo_sequence_id does not match a sequence"}

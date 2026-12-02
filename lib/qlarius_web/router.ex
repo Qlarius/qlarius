@@ -635,6 +635,14 @@ defmodule QlariusWeb.Router do
 
     post "/ptp_campaigns/builds", PtpCampaignController, :build
     get "/reports/ptp_coverage", PtpCoverageController, :show
+
+    get "/qai_guides", QaiGuideController, :index
+    get "/qai_guides/prompt_preview", QaiGuideController, :prompt_preview
+    post "/qai_guides/sync", QaiGuideController, :sync
+    post "/qai_guides", QaiGuideController, :create
+    get "/qai_guides/:id", QaiGuideController, :show
+    patch "/qai_guides/:id", QaiGuideController, :update
+    delete "/qai_guides/:id", QaiGuideController, :delete
   end
 
   scope "/", QlariusWeb do
@@ -1037,6 +1045,7 @@ defmodule QlariusWeb.Router do
       live "/mecp_access_log", MeCPAccessLogLive, :index
       live "/qai_economics", QaiEconomicsLive, :index
       live "/qai_oracle", QaiOracleLive, :index
+      live "/qai_guides", QaiGuidesLive, :index
     end
   end
 end

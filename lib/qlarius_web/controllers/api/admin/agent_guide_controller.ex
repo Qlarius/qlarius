@@ -9,7 +9,7 @@ defmodule QlariusWeb.Api.Admin.AgentGuideController do
 
   @version "2026-11-28.1"
   @guides_dir Path.expand("../../../../../priv/agent_guides", __DIR__)
-  @topics ~w(overview creators content_groups traits ad_categories campaigns promo_sequences)
+  @topics ~w(overview creators content_groups traits ad_categories campaigns promo_sequences qai_guides)
 
   for topic <- @topics do
     @external_resource Path.join(@guides_dir, "#{topic}.md")
@@ -388,6 +388,42 @@ defmodule QlariusWeb.Api.Admin.AgentGuideController do
       method: "GET",
       path: "/api/admin/reports/ptp_coverage?month=YYYY-MM",
       purpose: "PTP delivery by user, campaign, band, and api_ref scope"
+    },
+    %{
+      method: "GET",
+      path: "/api/admin/qai_guides",
+      purpose:
+        "List Qai coaching playbook & reference guides (filter by search, audience, published, always_in_prompt)"
+    },
+    %{
+      method: "GET",
+      path: "/api/admin/qai_guides/prompt_preview",
+      purpose: "Preview the exact coaching playbook & guide index injected into Qai's prompts"
+    },
+    %{
+      method: "GET",
+      path: "/api/admin/qai_guides/:id",
+      purpose: "Inspect one Qai guide by numeric id or slug"
+    },
+    %{
+      method: "POST",
+      path: "/api/admin/qai_guides",
+      purpose: "Create a Qai guide (supports dry_run: true)"
+    },
+    %{
+      method: "PATCH",
+      path: "/api/admin/qai_guides/:id",
+      purpose: "Update a Qai guide by id or slug (supports dry_run: true)"
+    },
+    %{
+      method: "DELETE",
+      path: "/api/admin/qai_guides/:id",
+      purpose: "Delete a Qai guide by id or slug (supports dry_run: true)"
+    },
+    %{
+      method: "POST",
+      path: "/api/admin/qai_guides/sync",
+      purpose: "Check QAI_PUBLIC_GUIDES_URL and digest updated public guide content for Qai"
     }
   ]
 

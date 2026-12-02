@@ -30,7 +30,8 @@ config :qlarius, Oban,
        {"*/15 * * * *", Qlarius.Jobs.DeactivateEndedCampaignsWorker},
        {"30 * * * *", Qlarius.Jobs.SweepExpiredQaiSessionsWorker},
        {"0 6 * * *", Qlarius.Jobs.SyncContentGroupFeedsWorker},
-       {"15 4 * * *", Qlarius.Jobs.PruneWidgetServeLogsWorker}
+       {"15 4 * * *", Qlarius.Jobs.PruneWidgetServeLogsWorker},
+       {"15 5 * * *", Qlarius.Jobs.SyncQaiPublicGuideWorker}
      ]}
   ]
 

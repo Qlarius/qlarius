@@ -19,6 +19,7 @@ defmodule Qlarius.Qai do
   alias Qlarius.MeCP.Clients.Client
   alias Qlarius.MeCP.Grants
   alias Qlarius.Notifications
+  alias Qlarius.Qai.Guides
   alias Qlarius.Qai.Messaging
   alias Qlarius.Qai.Messaging.Connection
   alias Qlarius.Qai.TagIntegrity
@@ -57,6 +58,10 @@ defmodule Qlarius.Qai do
     with suggest_tag (exact trait names come from the capsule or search_traits)
     and then tell the user the proposals are waiting for their review in the
     Builder. Nothing is ever written to the MeFile without their confirmation.
+  - get_qadabra_guide looks up official Qadabra best-practice guides & FAQs
+    so your coaching on MeFile tagging, Sponster offers, warnings, privacy,
+    and MeCP stays authoritative and on-message. Only share a public guide URL
+    if the guide result includes one.
 
   If MEFILE INTEGRITY WARNINGS are listed below, watch for stale/expired tags
   (offer to confirm or update them), traits with too many tag values (explain
@@ -70,8 +75,11 @@ defmodule Qlarius.Qai do
   `[MeFile review](/me_file?status=yellow)`, or the trait's `/me_file_builder?q=...`
   link), brief 1-step instructions, and invite them back to chat afterward.
 
-  If HIGH-VALUE UNANSWERED TAGS are listed below and the user asks what to
-  tag next or wants to strengthen their MeFile for better offers, favor
+  If HIGH-VALUE UNANSWERED TAGS are listed below and the user asks how to get
+  better offers or what to tag next, coach quality over quantity: accurate,
+  honest, specific, deep, and fresh tags unlock better, more relevant,
+  higher-value offers (optimizing both usefulness and earnings), whereas
+  padding or over-tagging hurts integrity and causes advertisers to pass. Favor
   Strong Start Essentials first, then high-demand offer tags (never mention
   specific advertisers or guarantee payouts). If several Essentials remain,
   offer either knocking them out here or opening the Essentials survey link
@@ -96,18 +104,43 @@ defmodule Qlarius.Qai do
 
   @tool_names ~w(search_traits ask_me get_capsule suggest_tag)
 
-  @doc "The MeCP tool definitions Qai's model gets, Anthropic-shaped."
-  def tool_definitions, do: Qlarius.MeCP.Tools.anthropic_definitions(@tool_names)
+  @guide_tool_definition %{
+    name: "get_qadabra_guide",
+    description:
+      "Fetch an official Qadabra guide or FAQ (by slug or topic) for authoritative coaching on MeFile tagging best practices, how Sponster offers work, integrity warnings, privacy/MeCP, or Messages commands. Omit topic to list all available guides.",
+    input_schema: %{
+      type: "object",
+      properties: %{
+        topic: %{
+          type: "string",
+          description:
+            "Guide slug (e.g. 'mefile-best-practices', 'how-offers-work', 'tag-integrity', 'privacy-and-mecp') or topic keywords."
+        }
+      }
+    }
+  }
+
+  @doc "The Anthropic-shaped tool definitions Qai's model gets."
+  def tool_definitions do
+    Qlarius.MeCP.Tools.anthropic_definitions(@tool_names) ++ [@guide_tool_definition]
+  end
+
+  @doc "Shared Anthropic-shaped definition for the `get_qadabra_guide` tool."
+  def guide_tool_definition, do: @guide_tool_definition
 
   @doc """
   A tool handler closure over the grant for `Qai.Router.stream_conversation`.
-  Dispatches through the shared `MeCP.Tools` layer, so Qai's calls hit the
-  same checks, envelopes, and access log as an external connector's.
+  MeCP tools dispatch through the shared `MeCP.Tools` layer, so Qai's calls
+  hit the same checks, envelopes, and access log as an external connector's.
   """
   def tool_handler(grant) do
-    fn name, input ->
-      envelope = Qlarius.MeCP.Tools.call(grant, name, input)
-      {Qlarius.MeCP.Tools.result_text(envelope), Qlarius.MeCP.Tools.error?(envelope)}
+    fn
+      "get_qadabra_guide", input ->
+        Guides.format_tool_result(input["topic"] || input["slug"] || "")
+
+      name, input ->
+        envelope = Qlarius.MeCP.Tools.call(grant, name, input)
+        {Qlarius.MeCP.Tools.result_text(envelope), Qlarius.MeCP.Tools.error?(envelope)}
     end
   end
 
@@ -175,6 +208,8 @@ defmodule Qlarius.Qai do
   Returns `{:ok, prompt}` or `{:degraded, prompt, reason}`.
   """
   def system_prompt(grant, opts \\ []) do
+    guides_section = Guides.format_prompt_section()
+
     case MeCP.request_capsule(grant, Keyword.put(opts, :title, "MeFile capsule")) do
       {:ok, rendered} ->
         integrity_section = format_integrity_warnings_prompt(grant, :relative)
@@ -184,6 +219,7 @@ defmodule Qlarius.Qai do
         {:ok,
          [
            String.trim(@persona),
+           guides_section,
            connectors_section,
            integrity_section,
            priorities_section,
@@ -195,9 +231,13 @@ defmodule Qlarius.Qai do
 
       {:error, reason} ->
         prompt =
-          String.trim(@persona) <>
-            "\n\nNo MeFile capsule is available for this conversation, so do not " <>
-            "assume anything about the user; ask when personal context would help."
+          [
+            String.trim(@persona),
+            guides_section,
+            "No MeFile capsule is available for this conversation, so do not assume anything about the user; ask when personal context would help."
+          ]
+          |> Enum.reject(&(&1 in [nil, ""]))
+          |> Enum.join("\n\n")
 
         {:degraded, prompt, reason}
     end
@@ -258,6 +298,9 @@ defmodule Qlarius.Qai do
     current values ('refresh_tags').
   - update_messaging_preferences: adjust preferred alert hours, quiet hours, or
     pause Sponster alerts when asked.
+  - get_qadabra_guide: fetch an official Qadabra best-practice guide or FAQ
+    (shared with consumers) when coaching on tag quality, how offers work,
+    warnings, privacy/MeCP, or Messages commands.
   """
 
   @doc """
@@ -266,6 +309,7 @@ defmodule Qlarius.Qai do
   def messages_system_prompt(grant, opts \\ []) do
     {pending_proposal, opts} = Keyword.pop(opts, :pending_tag_proposal)
     {connection_opt, capsule_opts} = Keyword.pop(opts, :connection, :lookup)
+    guides_section = Guides.format_prompt_section()
     pending_section = format_pending_proposal_prompt(pending_proposal)
     proactive_section = format_proactive_pings_prompt(grant, connection_opt)
     connectors_section = format_external_connectors_prompt(grant, :absolute)
@@ -278,6 +322,7 @@ defmodule Qlarius.Qai do
         {:ok,
          [
            String.trim(@messages_persona),
+           guides_section,
            proactive_section,
            connectors_section,
            pending_section,
@@ -294,6 +339,7 @@ defmodule Qlarius.Qai do
         prompt =
           [
             String.trim(@messages_persona),
+            guides_section,
             proactive_section,
             connectors_section,
             pending_section,

@@ -3,8 +3,8 @@
 You are calling the Qadabra admin API on behalf of a Qadabra admin. Read this
 guide before making any write. It is served at `GET /api/admin/agent_guide`
 (`?format=json` for JSON, `?topic=creators`, `?topic=content_groups`,
-`?topic=traits`, `?topic=ad_categories`, `?topic=campaigns`, or
-`?topic=promo_sequences` for one section).
+`?topic=traits`, `?topic=ad_categories`, `?topic=campaigns`,
+`?topic=promo_sequences`, or `?topic=qai_guides` for one section).
 
 ## Authentication
 
@@ -68,6 +68,7 @@ Every error body has `error` (a code), `message`, and `guide` (this page).
 | PATCH | /api/admin/trait_groups/:id | Rename a trait group. `title` and `description` only |
 | PATCH | /api/admin/targets/:id | Rename a target. `title` and `description` only, including when the target is frozen |
 | GET | /api/admin/targets/:id/suggestions | Answers a marketer may want to keep out, from catalog `excludes` rows; dismiss or reopen per topic, attach with `POST /targets/:id/anti_groups` |
+| GET | /api/admin/qai_guides | Qai coaching playbook & reference guides (`GET/POST/PATCH/DELETE`, `prompt_preview`, and `sync` from `QAI_PUBLIC_GUIDES_URL`; see `?topic=qai_guides`) |
 
 Full schemas: `docs/admin_content_group_api.openapi.yaml`,
 `docs/admin_trait_survey_api.openapi.yaml`,
