@@ -467,6 +467,8 @@ defmodule Qlarius.Qai.Messaging do
 
   defp shorten_internal_path("/ads", query) when query in [nil, ""], do: "/go/ads"
 
+  defp shorten_internal_path("/wallet", query) when query in [nil, ""], do: "/go/wallet"
+
   defp shorten_internal_path("/connect", query) when query in [nil, ""], do: "/go/connect"
 
   defp shorten_internal_path(path, query) do

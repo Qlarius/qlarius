@@ -105,6 +105,7 @@ defmodule QlariusWeb.QaiLinkControllerTest do
             {"/go/mefile", "/me_file_builder", "MeFile Builder — Qadabra"},
             {"/go/connectors", "/me_file/connectors", "Connect Your AI (MeCP) — Qadabra"},
             {"/go/qai", "/qai", "Chat with Qai — Qadabra"},
+            {"/go/wallet", "/wallet", "My Wallet — Qadabra"},
             {"/go/connect", "/connect", "Sign in or Create Account — Qadabra"}
           ] do
         r_conn = conn |> put_req_header("user-agent", @browser_ua) |> get(path)

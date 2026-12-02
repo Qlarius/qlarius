@@ -131,6 +131,13 @@ defmodule QlariusWeb.QaiLinkController do
     })
   end
 
+  def wallet(conn, _params) do
+    respond_or_redirect(conn, "/wallet", %{
+      title: "My Wallet — Qadabra",
+      description: "View your Qadabra wallet balance and recent activity."
+    })
+  end
+
   def signin(conn, %{"token" => token}) do
     conn = put_signin_security_headers(conn)
 

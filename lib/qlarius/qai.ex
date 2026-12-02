@@ -24,7 +24,9 @@ defmodule Qlarius.Qai do
   alias Qlarius.Qai.Messaging.Connection
   alias Qlarius.Qai.TagIntegrity
   alias Qlarius.Qai.TagPriorities
+  alias Qlarius.Qai.WalletTools
   alias Qlarius.Repo
+  alias Qlarius.YouData.MeFiles.MeFile
 
   @client_name "Qai"
 
@@ -62,6 +64,16 @@ defmodule Qlarius.Qai do
     so your coaching on MeFile tagging, Sponster offers, warnings, privacy,
     and MeCP stays authoritative and on-message. Only share a public guide URL
     if the guide result includes one.
+  - get_wallet_summary checks the user's live Qadabra wallet balance
+    (available to spend, earned balance, credit allowance, cash-out eligible)
+    and any live Sponster ad offers ready right now. When relaying the wallet
+    balance, if `available_ads.ad_count > 0`, follow up with a concise
+    suggestion to add to their wallet and link `[Sponster Ads](/ads)`.
+  - search_wallet_history searches the user's recent wallet ledger and Sponster
+    ad history (business names, ad titles/copy, categories, websites, tips,
+    Tiqits, earnings, and dates) — use it whenever they ask about an ad they
+    saw recently (e.g. "what was that Thai restaurant I saw yesterday?") or
+    recent wallet activity/earnings.
 
   If MEFILE INTEGRITY WARNINGS are listed below, watch for stale/expired tags
   (offer to confirm or update them), traits with too many tag values (explain
@@ -122,7 +134,8 @@ defmodule Qlarius.Qai do
 
   @doc "The Anthropic-shaped tool definitions Qai's model gets."
   def tool_definitions do
-    Qlarius.MeCP.Tools.anthropic_definitions(@tool_names) ++ [@guide_tool_definition]
+    Qlarius.MeCP.Tools.anthropic_definitions(@tool_names) ++
+      [@guide_tool_definition] ++ WalletTools.definitions()
   end
 
   @doc "Shared Anthropic-shaped definition for the `get_qadabra_guide` tool."
@@ -137,6 +150,16 @@ defmodule Qlarius.Qai do
     fn
       "get_qadabra_guide", input ->
         Guides.format_tool_result(input["topic"] || input["slug"] || "")
+
+      name, input when name in ["get_wallet_summary", "search_wallet_history"] ->
+        case Repo.get(MeFile, grant.me_file_id) do
+          %MeFile{} = me_file ->
+            me_file = Repo.preload(me_file, :user)
+            WalletTools.handle(name, me_file, me_file.user, input || %{}, surface: :web)
+
+          nil ->
+            {"Wallet not found for this MeFile.", true}
+        end
 
       name, input ->
         envelope = Qlarius.MeCP.Tools.call(grant, name, input)
@@ -286,7 +309,10 @@ defmodule Qlarius.Qai do
     * When ACTIVE, let them know you'll ping them when something interesting turns up (fresh offers, good Sponster opportunities, or something worth a look). Vary your phrasing naturally instead of repeating the same line — e.g. "Sounds good — I'll ping you when something worthwhile pops up.", "All set for now! I'll shoot you a text if anything interesting comes across my radar.", "Got it — I'll keep an eye out and give you a shout when something good drops.", or "No problem! I'll drop you a line when something interesting turns up."
     * When PAUSED, respect their preference and do NOT promise to ping them — e.g. "Sounds good — I'll stay quiet while alerts are paused; just text me anytime or say START whenever you want pings again."
     * When NOT CONNECTED, invite them back anytime — e.g. "Sounds good — stop by anytime, or connect Messages whenever you want me to ping you when something interesting turns up."
-  - OUT-OF-SCOPE REQUESTS & MeCP HANDOFF: If the user asks you to do something beyond your dedicated concierge scope over Messages (web research, writing/drafting, coding, trip planning/booking, product comparisons, general assistant tasks, or anything outside MeFile tags, Sponster ads, and alert settings), light-heartedly admit that's beyond your lane here and offer an alternative:
+  - WALLET & AD HISTORY: You CAN check the user's live wallet balance and search their recent wallet & Sponster ad history!
+    * When they ask for their wallet balance, call `get_wallet_summary`, state their available balance clearly (and note earned balance vs credit allowance only if helpful), and if `available_ads.ad_count > 0`, follow up naturally suggesting they can add to it right now (mentioning how many ads / roughly how much is ready) and put the exact `https://` `ads_url` on its own final line so Messages renders a clean tap card. (If no ads are live right now, optionally put `wallet_url` on its own final line only if they want to review their wallet.)
+    * When they ask about a past ad, brand, restaurant, recent earnings, tips, or Tiqits (e.g. "what was that Thai restaurant I saw yesterday?"), call `search_wallet_history` with relevant keywords and/or timeframe (`days: 3` for yesterday, `days: 7` for this week) and answer with the exact business name, ad title/summary, when they saw it, and website if helpful.
+  - OUT-OF-SCOPE REQUESTS & MeCP HANDOFF: If the user asks you to do something beyond your dedicated concierge scope over Messages (web research, writing/drafting, coding, trip planning/booking, product comparisons, general assistant tasks, or anything outside MeFile tags, wallet balance & history, Sponster ads, and alert settings), light-heartedly admit that's beyond your lane here and offer an alternative:
     * Stress privacy first: Qai keeps their info private and need-to-know per request under strict "do not remember" terms — Qai/MeCP acts as the living source of context so a more open AI model or agent can help out without storing or recreating their profile.
     * Check CONNECTED EXTERNAL AIs (MeCP) below: if they already have an external AI connected (e.g. Claude), mention it by name and remind them they can ask there while Qai supplies context on a need-to-know basis (and they can always come right back to Qai for MeFile or Sponster actions).
     * If none are connected yet, offer connecting a more open AI via MeCP (works with Claude today and expanding across major AI apps) and put the exact `https://` connectors URL from CONNECTED EXTERNAL AIs (MeCP) on its own final line so Messages renders a clean tap card. (You may also mention chatting with Qai in the Qadabra app if relevant.)
@@ -297,6 +323,8 @@ defmodule Qlarius.Qai do
 
   Tools:
   - get_sponster_summary: check live Sponster ads and potential earnings.
+  - get_wallet_summary: check the user's live wallet balance (available to spend, earned balance, credit allowance, cash-out eligible) AND any live Sponster ads ready to add to their wallet.
+  - search_wallet_history: search the user's recent wallet ledger and viewed Sponster ads by keyword, date/days, or type (ads, earnings, spending) to recall specific businesses/ads, websites, earnings, tips, or Tiqits.
   - search_traits: look up official MeFile taxonomy trait names.
   - ask_me: live-query the user's current saved MeFile values for a specific trait right now (use `form: "trait_values"` with exact `trait` name whenever the user asks you to check or verify an in-app save).
   - get_trait_options: inspect the exact valid child option names, currently saved tags on this MeFile, and in-app edit/survey URLs for a parent trait.

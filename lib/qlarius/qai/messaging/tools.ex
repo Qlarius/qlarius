@@ -19,6 +19,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
   alias Qlarius.Qai.RateLimiter
   alias Qlarius.Qai.TagIntegrity
   alias Qlarius.Qai.TagPriorities
+  alias Qlarius.Qai.WalletTools
   alias Qlarius.Qlink.Urls
   alias Qlarius.Repo
   alias Qlarius.Sponster.Campaigns.CampaignFilters
@@ -203,7 +204,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
           }
         },
         Qai.guide_tool_definition()
-      ]
+      ] ++ WalletTools.definitions()
   end
 
   def handler(user, me_file, grant, %Connection{} = connection, opts \\ []) do
@@ -266,6 +267,12 @@ defmodule Qlarius.Qai.Messaging.Tools do
 
         "get_sponster_summary" ->
           handle_sponster_summary(me_file)
+
+        "get_wallet_summary" ->
+          WalletTools.handle("get_wallet_summary", me_file, user, input, surface: :messages)
+
+        "search_wallet_history" ->
+          WalletTools.handle("search_wallet_history", me_file, user, input, surface: :messages)
 
         "update_messaging_preferences" ->
           handle_update_preferences(me_file, connection, input, latest_user_message)
