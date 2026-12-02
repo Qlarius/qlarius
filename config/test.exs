@@ -68,6 +68,7 @@ config :qlarius, :qai_messaging,
   sendblue_api_secret: "test-sb-secret",
   sendblue_webhook_secret: "test-sb-webhook-secret",
   daily_proactive_limit: 180,
+  handshake_bubble_delay_ms: 0,
   req_options: [plug: {Req.Test, Qlarius.Qai.Messaging.Adapters.Sendblue}, retry: false]
 
 # Feed and image downloads for content imports go through a Req.Test stub.

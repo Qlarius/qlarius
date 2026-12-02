@@ -16,6 +16,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
   alias Qlarius.Qai.Guides
   alias Qlarius.Qai.Messaging
   alias Qlarius.Qai.Messaging.Connection
+  alias Qlarius.Qai.Onboarding
   alias Qlarius.Qai.RateLimiter
   alias Qlarius.Qai.TagIntegrity
   alias Qlarius.Qai.TagPriorities
@@ -144,7 +145,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
         %{
           name: "get_high_value_tags",
           description:
-            "Find the highest-value unanswered MeFile traits to suggest next, prioritizing Strong Start Essentials first and then traits actively targeted by live Sponster offers (plus a direct Essentials survey link when applicable).",
+            "Find the highest-value unanswered MeFile traits to suggest next, prioritizing the core onboarding survey first and then traits actively targeted by live Sponster offers (plus a direct survey link when applicable).",
           input_schema: %{
             type: "object",
             properties: %{
@@ -154,6 +155,51 @@ defmodule Qlarius.Qai.Messaging.Tools do
                   "Optional trait category name to focus on high-value traits within one topic."
               }
             }
+          }
+        },
+        %{
+          name: "get_onboarding_status",
+          description:
+            "Inspect the user's live onboarding progress across all 7 milestones (initial ads, core survey, newly unlocked ads after tags, optional 25-tag goal + best remaining tag picks, notifications, referrals + personal referral link, and mobile app install).",
+          input_schema: %{
+            type: "object",
+            properties: %{
+              include_best_tags: %{
+                type: "boolean",
+                description:
+                  "Set true when offering to pick the best remaining tags toward the 25-tag goal."
+              }
+            }
+          }
+        },
+        %{
+          name: "update_onboarding_progress",
+          description:
+            "Record onboarding step progress so Qai never repeats completed or declined steps. Use action='done' or 'skipped' with a step name, action='later' when the user wants to bail/defer onboarding, or action='complete' when wrapping up.",
+          input_schema: %{
+            type: "object",
+            properties: %{
+              action: %{
+                type: "string",
+                enum: ["done", "skipped", "later", "complete"],
+                description:
+                  "Use 'done' or 'skipped' for a specific step, 'later' to defer remaining onboarding, or 'complete' when finished."
+              },
+              step: %{
+                type: "string",
+                enum: [
+                  "initial_ads",
+                  "essentials",
+                  "post_essentials_ads",
+                  "tag_goal_25",
+                  "notifications",
+                  "referrals",
+                  "install_app"
+                ],
+                description: "Required when action is 'done' or 'skipped'."
+              }
+            },
+            required: ["action"]
           }
         },
         %{
@@ -270,6 +316,12 @@ defmodule Qlarius.Qai.Messaging.Tools do
         "get_high_value_tags" ->
           handle_get_high_value_tags(me_file, grant, input)
 
+        "get_onboarding_status" ->
+          handle_get_onboarding_status(me_file, true_user, grant, connection, input)
+
+        "update_onboarding_progress" ->
+          handle_update_onboarding_progress(me_file, true_user, connection, input)
+
         "get_sponster_summary" ->
           handle_sponster_summary(me_file)
 
@@ -340,6 +392,8 @@ defmodule Qlarius.Qai.Messaging.Tools do
       "qai" -> "/qai"
       "connectors" -> "/me_file/connectors"
       "wallet" -> "/wallet"
+      "notifications" -> "/settings?setting=notifications"
+      "referrals" -> "/referrals"
       "settings" -> "/settings"
       _ -> Urls.sanitize_return_to(trimmed) || "/home"
     end
@@ -515,10 +569,81 @@ defmodule Qlarius.Qai.Messaging.Tools do
 
     case TagPriorities.format_prompt_section(data) do
       nil ->
-        {"All Strong Start Essentials and high-demand offer tags are already filled in.", false}
+        survey_name = data.essentials_survey_name || "ESSENTIALS"
+        {"All #{survey_name} and high-demand offer tags are already filled in.", false}
 
       rendered ->
         {rendered, false}
+    end
+  end
+
+  defp handle_get_onboarding_status(me_file, true_user, grant, connection, input) do
+    fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
+
+    eval =
+      Onboarding.evaluate(me_file,
+        connection: fresh_conn,
+        true_user: true_user,
+        grant: grant,
+        include_best_tags: Map.get(input, "include_best_tags", false) == true
+      )
+
+    payload = %{
+      status: eval.status,
+      next_step: eval.next_step,
+      steps: eval.steps,
+      live_ads: %{
+        ad_count: eval.live_ads.ad_count,
+        total_value: eval.live_ads.total_value,
+        ads_url: eval.live_ads.ads_url
+      },
+      new_offers_after_tags: %{
+        count: eval.new_offers_after_tags.count,
+        total_value: eval.new_offers_after_tags.total_value
+      },
+      survey: eval.essentials,
+      tags: eval.tags,
+      notifications: eval.notifications,
+      referrals: eval.referrals,
+      install_app: eval.install_app,
+      best_remaining_tags: Enum.map(eval.best_remaining_tags, & &1.name)
+    }
+
+    {Jason.encode!(payload), false}
+  end
+
+  defp handle_update_onboarding_progress(me_file, true_user, connection, input) do
+    fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
+    action = Map.get(input, "action")
+    step = Map.get(input, "step")
+
+    case action do
+      "later" ->
+        {:ok, _conn, reply} = Onboarding.defer_onboarding(fresh_conn)
+        {Jason.encode!(%{status: "deferred", suggested_reply: reply}), false}
+
+      "complete" ->
+        {:ok, _conn, reply} = Onboarding.complete_onboarding(fresh_conn)
+        {Jason.encode!(%{status: "completed", suggested_reply: reply}), false}
+
+      step_action when step_action in ["done", "skipped"] ->
+        if step in Onboarding.ordered_steps() do
+          {:ok, _conn, eval} =
+            Onboarding.update_step(fresh_conn, me_file, step, step_action, true_user: true_user)
+
+          {Jason.encode!(%{
+             status: eval.status,
+             updated_step: step,
+             step_status: step_action,
+             next_step: eval.next_step,
+             steps: eval.steps
+           }), false}
+        else
+          {"Invalid onboarding step #{inspect(step)}.", true}
+        end
+
+      other ->
+        {"Unsupported onboarding action #{inspect(other)}.", true}
     end
   end
 
@@ -1297,7 +1422,9 @@ defmodule Qlarius.Qai.Messaging.Tools do
         do: "on #{category_name}",
         else: "in this area"
 
-    "#{base} Looks like you're all set #{area} — up for knocking out a high-value Essentials tag like #{trait_list} next, or good for now?"
+    survey_name = TagPriorities.essentials_survey_name()
+
+    "#{base} Looks like you're all set #{area} — up for knocking out a high-value #{survey_name} tag like #{trait_list} next, or good for now?"
   end
 
   defp append_integrity_followup(base, nil, {:switch_context_suggestions, category_name, traits})

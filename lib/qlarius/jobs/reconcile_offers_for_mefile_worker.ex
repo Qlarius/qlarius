@@ -44,6 +44,8 @@ defmodule Qlarius.Jobs.ReconcileOffersForMeFileWorker do
       MeFileStatsBroadcaster.broadcast_offers_updated(me_file_id)
     end
 
+    Qlarius.Qai.Onboarding.maybe_schedule_essentials_check(me_file_id)
+
     :ok
   end
 

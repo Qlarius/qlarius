@@ -32,7 +32,7 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
   alias Qlarius.Qai
   alias Qlarius.Qai.Messaging
   alias Qlarius.Qai.Messaging.{Connection, Tools}
-  alias Qlarius.Qai.{Message, RateLimiter, Router, Sessions}
+  alias Qlarius.Qai.{Message, Onboarding, RateLimiter, Router, Sessions}
   alias Qlarius.Repo
   alias Qlarius.YouData.MeFiles.MeFile
 
@@ -660,34 +660,23 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
 
         enable_qai_preferences(me_file.id)
 
-        summary = Tools.sponster_summary(me_file)
+        {:ok, connection, %{welcome_text: welcome_text, kickoff_text: kickoff_text}} =
+          Onboarding.initialize_on_handshake(connection, me_file, true_user, active_user, now)
 
-        offer_line =
-          if summary.ad_count > 0 do
-            plural = if summary.ad_count == 1, do: "ad", else: "ads"
+        # Bubble 1: Intro + contact card suggestion (keeps the .vcf immediately beneath it).
+        welcome_bubbles =
+          Messaging.prepare_outbound_messages(welcome_text, true_user, active_user)
 
-            "\n\nBy the way, you already have #{summary.ad_count} Sponster #{plural} ready (~$#{summary.total_value}): #{summary.ads_url}"
-          else
-            ""
-          end
-
-        clean_welcome_text =
-          "Yo #{active_user.alias}! I'm Qai — your Qadabra concierge. Save my contact card below so you always know it's me.\n\nI'll only text when it's worth your time (like when Sponster ads are ready), and you can text me anytime to check offers, update your MeFile, or say PAUSE or STOP." <>
-            offer_line
-
-        outbound_messages =
-          Messaging.prepare_outbound_messages(clean_welcome_text, true_user, active_user)
-
-        outbound_meta =
-          case Messaging.send_outbound_messages(from_number, outbound_messages) do
+        welcome_meta =
+          case Messaging.send_outbound_messages(from_number, welcome_bubbles) do
             {:ok, meta} -> meta
             {:error, _} -> %{external_id: nil, status: "error"}
           end
 
         {:ok, _} =
-          Sessions.add_message(session, "assistant", clean_welcome_text,
-            external_id: outbound_meta[:external_id],
-            delivery_status: outbound_meta[:status],
+          Sessions.add_message(session, "assistant", welcome_text,
+            external_id: welcome_meta[:external_id],
+            delivery_status: welcome_meta[:status],
             metadata: %{"kind" => "handshake_welcome"}
           )
 
@@ -696,6 +685,26 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
             {:ok, _} -> now()
             {:error, _} -> nil
           end
+
+        delay_ms = Messaging.handshake_bubble_delay_ms()
+        if is_integer(delay_ms) and delay_ms > 0, do: Process.sleep(delay_ms)
+
+        # Bubble 2 (+ standalone /go/* card): Opinionated value kickoff.
+        kickoff_bubbles =
+          Messaging.prepare_outbound_messages(kickoff_text, true_user, active_user)
+
+        kickoff_meta =
+          case Messaging.send_outbound_messages(from_number, kickoff_bubbles) do
+            {:ok, meta} -> meta
+            {:error, _} -> %{external_id: nil, status: "error"}
+          end
+
+        {:ok, _} =
+          Sessions.add_message(session, "assistant", kickoff_text,
+            external_id: kickoff_meta[:external_id],
+            delivery_status: kickoff_meta[:status],
+            metadata: %{"kind" => "handshake_kickoff"}
+          )
 
         {:ok, _} =
           Messaging.update_connection(connection, %{
@@ -734,6 +743,8 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
             consecutive_unanswered_alerts: 0,
             backoff_until: nil
           })
+
+        {:ok, connection} = Onboarding.reset_checkin_backoff(connection)
 
         Messaging.broadcast_session_updated(session.id)
 
@@ -789,6 +800,21 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
                   from_number,
                   Tools.skip_reply(),
                   metadata: %{"kind" => "tag_declined_fast_path"}
+                )
+
+              not had_pending_proposal? and
+                  (connection.onboarding_state || %{})["status"] == "in_progress" and
+                  Onboarding.onboarding_bailout?(content) ->
+                {:ok, connection, reply} = Onboarding.defer_onboarding(connection, now)
+
+                deliver_assistant_reply(
+                  true_user,
+                  active_user,
+                  connection,
+                  session,
+                  from_number,
+                  reply,
+                  metadata: %{"kind" => "onboarding_deferred"}
                 )
 
               true ->
@@ -940,7 +966,8 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
             active_grant ->
               case Qai.messages_system_prompt(active_grant,
                      pending_tag_proposal: connection.pending_tag_proposal,
-                     connection: connection
+                     connection: connection,
+                     true_user: true_user
                    ) do
                 {:ok, prompt} -> prompt
                 {:degraded, prompt, _reason} -> prompt

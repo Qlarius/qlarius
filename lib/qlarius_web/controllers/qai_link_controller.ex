@@ -138,6 +138,27 @@ defmodule QlariusWeb.QaiLinkController do
     })
   end
 
+  def notifications(conn, _params) do
+    respond_or_redirect(conn, "/settings?setting=notifications", %{
+      title: "Notifications — Qadabra",
+      description: "Turn on alerts so you catch fresh Sponster ads right away."
+    })
+  end
+
+  def referrals(conn, _params) do
+    respond_or_redirect(conn, "/referrals", %{
+      title: "Referrals — Qadabra",
+      description: "Share your referral link and earn when friends collect Sponster ads."
+    })
+  end
+
+  def home(conn, _params) do
+    respond_or_redirect(conn, "/home", %{
+      title: "Qadabra",
+      description: "Open Qadabra and add it to your Home Screen for the best experience."
+    })
+  end
+
   def signin(conn, %{"token" => token}) do
     conn = put_signin_security_headers(conn)
 
@@ -267,6 +288,7 @@ defmodule QlariusWeb.QaiLinkController do
   defp signin_cta_label("/me_file" <> _), do: "Continue to MeFile"
   defp signin_cta_label("/qai" <> _), do: "Continue to Qai"
   defp signin_cta_label("/wallet" <> _), do: "Continue to Wallet"
+  defp signin_cta_label("/referrals" <> _), do: "Continue to Referrals"
   defp signin_cta_label("/settings" <> _), do: "Continue to Settings"
   defp signin_cta_label(_), do: "Continue to Qadabra"
 

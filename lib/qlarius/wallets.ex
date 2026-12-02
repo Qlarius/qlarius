@@ -148,6 +148,8 @@ defmodule Qlarius.Wallets do
         offer_complete: ad_event.is_offer_complete
       )
 
+      Qlarius.Qai.Onboarding.maybe_schedule_ad_collected(ad_event.me_file_id)
+
       {:ok, new_balance}
     end
   end

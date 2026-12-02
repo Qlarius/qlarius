@@ -314,6 +314,7 @@ defmodule Qlarius.YouData.MeFiles do
     # regardless of which surface the user answered through.
     Qlarius.MeCP.Suggestions.accept_pending_for_trait(me_file_id, parent_trait_id)
     broadcast_tag_stats(me_file_id)
+    Qlarius.Qai.Onboarding.maybe_schedule_essentials_check(me_file_id)
 
     :ok
   end

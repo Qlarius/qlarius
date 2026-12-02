@@ -26,14 +26,35 @@ defmodule Qlarius.Qai.TagPriorities do
   alias Qlarius.System
   alias Qlarius.YouData.MeFiles.MeFileTag
   alias Qlarius.YouData.Surveys
+  alias Qlarius.YouData.Surveys.Survey
   alias Qlarius.YouData.Traits.Trait
 
   @doc """
-  Returns the configured Strong Start Essentials survey ID, or `nil` if unset.
+  Returns the configured onboarding essentials survey ID, or `nil` if unset.
   """
   def essentials_survey_id do
     System.get_global_variable_int("STRONG_START_SURVEY_ID", nil)
   end
+
+  @doc """
+  Returns the actual user-facing title/name of the designated onboarding survey
+  from the `surveys` table (currently `"ESSENTIALS"`), never exposing the
+  code-only `"STRONG_START"` variable prefix.
+  """
+  def essentials_survey_name(survey_id \\ essentials_survey_id())
+
+  def essentials_survey_name(survey_id) when is_integer(survey_id) do
+    case Repo.one(from s in Survey, where: s.id == ^survey_id, select: s.name) do
+      name when is_binary(name) ->
+        trimmed = String.trim(name)
+        if trimmed == "", do: "ESSENTIALS", else: trimmed
+
+      _ ->
+        "ESSENTIALS"
+    end
+  end
+
+  def essentials_survey_name(_), do: "ESSENTIALS"
 
   @doc """
   Returns a map of `%{parent_trait_id => display_order}` for the Essentials survey.
@@ -104,6 +125,7 @@ defmodule Qlarius.Qai.TagPriorities do
     excluded_ids = Enum.uniq(answered_ids ++ exclude_ids)
 
     survey_id = essentials_survey_id()
+    survey_name = essentials_survey_name(survey_id)
     essentials_order = essentials_trait_order(survey_id)
     demand_map = live_campaign_demand(now)
 
@@ -189,6 +211,7 @@ defmodule Qlarius.Qai.TagPriorities do
 
     %{
       essentials_survey_id: survey_id,
+      essentials_survey_name: survey_name,
       essentials_survey_url:
         if(is_integer(survey_id),
           do: TagIntegrity.survey_builder_url(survey_id, url_style),
@@ -202,9 +225,10 @@ defmodule Qlarius.Qai.TagPriorities do
   @doc """
   Formats a compact prompt block for `Qai.system_prompt/2` and
   `Qai.messages_system_prompt/2`. Returns `nil` when there are no unanswered
-  Essentials or high-demand traits.
+  survey or high-demand traits.
   """
   def format_prompt_section(%{traits: traits} = data) do
+    survey_name = Map.get(data, :essentials_survey_name) || "ESSENTIALS"
     essentials = Enum.filter(traits, & &1.essential?)
     high_demand = Enum.filter(traits, &(not &1.essential? and &1.live_campaigns > 0))
 
@@ -217,18 +241,18 @@ defmodule Qlarius.Qai.TagPriorities do
 
             survey_note =
               if is_binary(data.essentials_survey_url),
-                do: " (full Essentials survey: #{data.essentials_survey_url})",
+                do: " (full #{survey_name} survey: #{data.essentials_survey_url})",
                 else: ""
 
             acc ++
               [
-                "- Strong Start Essentials (#{data.essentials_remaining_count} remaining): #{names}#{survey_note}"
+                "- #{survey_name} (#{data.essentials_remaining_count} remaining): #{names}#{survey_note}"
               ]
 
           data.essentials_remaining_count > 0 and is_binary(data.essentials_survey_url) ->
             acc ++
               [
-                "- Strong Start Essentials (#{data.essentials_remaining_count} remaining in-app): #{data.essentials_survey_url}"
+                "- #{survey_name} (#{data.essentials_remaining_count} remaining in-app): #{data.essentials_survey_url}"
               ]
 
           true ->

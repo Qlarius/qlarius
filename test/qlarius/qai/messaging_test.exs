@@ -305,7 +305,7 @@ defmodule Qlarius.Qai.MessagingTest do
       assert link_bubble.content =~ ~r|^https?://[^/]+/go/connect$|
     end
 
-    test "first Yo Qai handshake with live Sponster ads sends welcome prose + standalone /go/ads card + vCard",
+    test "first Yo Qai handshake with live Sponster ads sends welcome bubble + vCard + kickoff bubble + standalone /go/ads card (no tilde)",
          %{male: male, age: age} do
       phone = "+15550109905"
       {_user, me_file} = create_user!(male, age, phone)
@@ -320,14 +320,18 @@ defmodule Qlarius.Qai.MessagingTest do
                  }
                })
 
-      [welcome_bubble, ads_link_bubble, vcard_bubble] = Local.list_messages(phone)
-      assert welcome_bubble.content =~ "1 Sponster ad ready (~$3.91)"
+      [welcome_bubble, vcard_bubble, kickoff_bubble, ads_link_bubble] = Local.list_messages(phone)
+      assert welcome_bubble.content =~ "Save my contact card below"
       refute welcome_bubble.content =~ "http"
-      assert ads_link_bubble.content =~ ~r|^https?://[^/]+/go/ads$|
       assert vcard_bubble.kind == :vcard
+      assert kickoff_bubble.content =~ "1 Sponster ad offering $3.91"
+      refute kickoff_bubble.content =~ "~$"
+      assert kickoff_bubble.content =~ "Later"
+      refute kickoff_bubble.content =~ "http"
+      assert ads_link_bubble.content =~ ~r|^https?://[^/]+/go/ads$|
     end
 
-    test "first Yo Qai handshake creates MeFile connection, enables MeCP grant, sends welcome + vCard, and handles STOP/PAUSE/START/FORGET",
+    test "first Yo Qai handshake creates MeFile connection, enables MeCP grant, sends split bubbles + vCard, and handles STOP/PAUSE/START/FORGET",
          %{male: male, age: age} do
       phone = "+15550109902"
       {user, me_file} = create_user!(male, age, phone)
@@ -345,10 +349,11 @@ defmodule Qlarius.Qai.MessagingTest do
       assert :ok = ProcessQaiInboundMessageWorker.perform(job)
 
       assert_receive {:qai_connection_updated, _first}
-      assert_receive {:qai_connection_updated, conn}
+      conn = Messaging.get_connection_by_me_file(me_file.id)
       assert conn.me_file_id == me_file.id
       assert conn.status == "active"
       assert %DateTime{} = conn.vcard_sent_at
+      assert conn.onboarding_state["status"] == "in_progress"
 
       # Auto-created MeCP grant for Qai
       assert Qai.active_grant(user.id, me_file.id)
@@ -363,13 +368,15 @@ defmodule Qlarius.Qai.MessagingTest do
 
       assert pref && pref.enabled
 
-      # Sent welcome bubble + vCard (no proxy prefix for regular user)
+      # Sent welcome bubble + vCard + kickoff bubble (+ /go/mefile card)
       outbound = Local.list_messages(phone)
-      assert length(outbound) == 2
+      assert length(outbound) == 4
       assert Enum.at(outbound, 0).content =~ user.alias
       refute Enum.at(outbound, 0).content =~ "[Proxy:"
       assert Enum.at(outbound, 1).kind == :vcard
       assert Enum.at(outbound, 1).media_url =~ "/qai/contact.vcf"
+      assert Enum.at(outbound, 2).content =~ "Later"
+      assert Enum.at(outbound, 3).content =~ ~r|^https?://[^/]+/go/|
 
       # PAUSE command disables alerts
       assert :ok =
@@ -449,11 +456,12 @@ defmodule Qlarius.Qai.MessagingTest do
       }
 
       assert :ok = ProcessQaiInboundMessageWorker.perform(job)
-      assert length(Local.list_messages(phone)) == 2
+      handshake_count = length(Local.list_messages(phone))
+      assert handshake_count >= 3
 
       # Re-running the exact same external_id must be a no-op
       assert :ok = ProcessQaiInboundMessageWorker.perform(job)
-      assert length(Local.list_messages(phone)) == 2
+      assert length(Local.list_messages(phone)) == handshake_count
 
       # Duplicate commands with the same external_id also send only one reply
       for {cmd, ext_id} <- [
@@ -550,11 +558,13 @@ defmodule Qlarius.Qai.MessagingTest do
       assert Notifications.get_preference(proxy_me_file.id, "qai_messages", "ad_count").enabled
       assert is_nil(Notifications.get_preference(admin_me_file.id, "qai_messages", "ad_count"))
 
-      # Outbound bubble delivered to admin's phone with [Proxy: @alias] prefix
-      [welcome, vcard] = Local.list_messages(admin_phone)
+      # Outbound bubbles delivered to admin's phone with [Proxy: @alias] footer
+      [welcome, vcard, kickoff, link_card] = Local.list_messages(admin_phone)
       assert welcome.content =~ "[Proxy: @#{proxy.alias}]"
       assert welcome.content =~ "Yo #{proxy.alias}"
       assert vcard.kind == :vcard
+      assert kickoff.content =~ "[Proxy: @#{proxy.alias}]"
+      assert link_card.content =~ ~r|^https?://[^/]+/go/|
     end
 
     test "propose_tag and confirm_tag write MeFileTag with qai_messages_confirmed source context",

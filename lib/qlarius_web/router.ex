@@ -707,6 +707,9 @@ defmodule QlariusWeb.Router do
     get "/go/connectors", QaiLinkController, :connectors
     get "/go/qai", QaiLinkController, :qai
     get "/go/wallet", QaiLinkController, :wallet
+    get "/go/notifications", QaiLinkController, :notifications
+    get "/go/referrals", QaiLinkController, :referrals
+    get "/go/home", QaiLinkController, :home
     get "/go/connect", QaiLinkController, :connect
     get "/go/signin/:token", QaiLinkController, :signin
     post "/go/signin/:token", QaiLinkController, :confirm_signin

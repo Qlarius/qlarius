@@ -20,6 +20,7 @@ defmodule Qlarius.Qai.Messaging.Connection do
     field :backoff_until, :utc_datetime
     field :paused_until, :utc_datetime
     field :pending_tag_proposal, :map
+    field :onboarding_state, :map, default: %{}
 
     belongs_to :me_file, MeFile
 
@@ -42,7 +43,8 @@ defmodule Qlarius.Qai.Messaging.Connection do
       :consecutive_unanswered_alerts,
       :backoff_until,
       :paused_until,
-      :pending_tag_proposal
+      :pending_tag_proposal,
+      :onboarding_state
     ])
     |> validate_required([:me_file_id, :provider, :status])
     |> validate_inclusion(:status, @statuses)

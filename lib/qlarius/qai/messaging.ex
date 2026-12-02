@@ -148,6 +148,10 @@ defmodule Qlarius.Qai.Messaging do
     config(:daily_proactive_limit, @default_daily_proactive_limit)
   end
 
+  def handshake_bubble_delay_ms do
+    config(:handshake_bubble_delay_ms, 600)
+  end
+
   ## Proxy-Aware Resolution & Formatting
 
   @doc """
@@ -468,6 +472,18 @@ defmodule Qlarius.Qai.Messaging do
   defp shorten_internal_path("/ads", query) when query in [nil, ""], do: "/go/ads"
 
   defp shorten_internal_path("/wallet", query) when query in [nil, ""], do: "/go/wallet"
+
+  defp shorten_internal_path("/referrals", query) when query in [nil, ""], do: "/go/referrals"
+
+  defp shorten_internal_path("/home", query) when query in [nil, ""], do: "/go/home"
+
+  defp shorten_internal_path("/settings", query) do
+    case URI.decode_query(query || "")["setting"] do
+      "notifications" -> "/go/notifications"
+      _ when is_binary(query) and query != "" -> "/settings?#{query}"
+      _ -> "/settings"
+    end
+  end
 
   defp shorten_internal_path("/connect", query) when query in [nil, ""], do: "/go/connect"
 
