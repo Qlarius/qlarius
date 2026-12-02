@@ -235,6 +235,38 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorkerTest do
       assert Repo.get!(Offer, offer.id).is_current
       assert is_nil(Repo.get!(MeFile, ctx.me_file.id).next_activation_check_at)
     end
+
+    test "picks the earliest wake time across live-campaign pending_until and future-start campaigns" do
+      now = ~N[2026-12-02 12:00:00]
+      live_pending_at = ~N[2026-12-02 18:00:00]
+      future_start = ~N[2026-12-02 14:00:00]
+      ctx = build_context!(throttle_ad_count: 3, throttle_days: 7, now: now)
+
+      future_campaign = insert_campaign!(ctx, %{start_date: future_start, is_throttled: true})
+
+      _later_live_offer =
+        insert_offer!(ctx, %{
+          is_current: false,
+          is_throttled: true,
+          pending_until: live_pending_at
+        })
+
+      earlier_future_offer =
+        insert_offer!(ctx, %{
+          campaign: future_campaign,
+          media_run: insert_run!(ctx.marketer.id, ctx.sequence.id, ctx.piece.id),
+          is_current: false,
+          is_throttled: true,
+          pending_until: NaiveDateTime.add(now, -60, :second)
+        })
+
+      assert :ok = ActivatePendingOffersWorker.run(now)
+      assert Repo.get!(MeFile, ctx.me_file.id).next_activation_check_at == future_start
+
+      assert :ok = ActivatePendingOffersWorker.run(future_start)
+      assert Repo.get!(Offer, earlier_future_offer.id).is_current
+      assert Repo.get!(MeFile, ctx.me_file.id).next_activation_check_at == live_pending_at
+    end
   end
 
   describe "event marks wake MeFiles without waiting for the safety-net sweep" do

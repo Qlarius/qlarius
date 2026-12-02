@@ -35,13 +35,13 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
   alias Qlarius.System, as: QSystem
   alias Qlarius.YouData.MeFiles.MeFile
 
-  @unthrottled_batch_size 100
-  @unthrottled_budget_ms 2_000
+  @unthrottled_batch_size 50
+  @unthrottled_budget_ms 1_500
 
-  @throttled_batch_size 200
-  @throttled_budget_ms 2_000
+  @throttled_batch_size 25
+  @throttled_budget_ms 1_500
 
-  @sweep_slice_size 500
+  @sweep_slice_size 50
   @sweep_interval_seconds 6 * 3_600
   @sweep_cursor_key "activate_pending_offers_sweep_cursor"
   @sweep_completed_at_key "activate_pending_offers_sweep_completed_at"
@@ -70,8 +70,9 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
     unthrottled_activated = activate_unthrottled_offers(now, unthrottled_started)
 
     throttled_started = System.monotonic_time(:millisecond)
-    due = run_due_throttled_pass(now, throttled_started)
-    sweep = maybe_run_sweep(now, throttled_started, due)
+    campaign_schedule = Offers.load_campaign_schedule(now, &bounded/2)
+    due = run_due_throttled_pass(now, throttled_started, campaign_schedule)
+    sweep = maybe_run_sweep(now, throttled_started, due, campaign_schedule)
 
     throttled_activated = due.activated + sweep.activated
     throttled_blocked = due.blocked + sweep.blocked
@@ -162,9 +163,9 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
     |> CampaignFilters.live_now(now)
   end
 
-  defp run_due_throttled_pass(now, started) do
+  defp run_due_throttled_pass(now, started, campaign_schedule) do
     acc = %{activated: 0, blocked: 0, processed: 0, deferred?: false}
-    result = process_due_slices(now, started, nil, acc)
+    result = process_due_slices(now, started, nil, campaign_schedule, acc)
 
     deferred =
       if result.deferred? do
@@ -176,7 +177,7 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
     Map.put(result, :deferred, deferred)
   end
 
-  defp process_due_slices(now, started, cursor, acc) do
+  defp process_due_slices(now, started, cursor, campaign_schedule, acc) do
     if over_budget?(started, @throttled_budget_ms) and acc.processed > 0 do
       %{acc | deferred?: true}
     else
@@ -190,7 +191,11 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
           ids = Enum.map(rows, &elem(&1, 0))
           {last_id, last_at} = List.last(rows)
 
-          batch = Offers.activate_and_schedule_throttled_batch(ids, now, run_bounded: &bounded/2)
+          batch =
+            Offers.activate_and_schedule_throttled_batch(ids, now,
+              campaign_schedule: campaign_schedule,
+              run_bounded: &bounded/2
+            )
 
           updated = %{
             activated: acc.activated + batch.activated,
@@ -202,7 +207,7 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
           if length(rows) < @throttled_batch_size do
             updated
           else
-            process_due_slices(now, started, {last_at, last_id}, updated)
+            process_due_slices(now, started, {last_at, last_id}, campaign_schedule, updated)
           end
       end
     end
@@ -248,11 +253,11 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
     end)
   end
 
-  defp maybe_run_sweep(_now, _started, %{deferred?: true}) do
+  defp maybe_run_sweep(_now, _started, %{deferred?: true}, _campaign_schedule) do
     %{activated: 0, blocked: 0, processed: 0}
   end
 
-  defp maybe_run_sweep(now, started, _due) do
+  defp maybe_run_sweep(now, started, _due, campaign_schedule) do
     if over_budget?(started, @throttled_budget_ms) do
       %{activated: 0, blocked: 0, processed: 0}
     else
@@ -262,7 +267,11 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
         parse_sweep_completed_at(QSystem.get_global_variable(@sweep_completed_at_key))
 
       if sweep_needed?(cursor, completed_at, now) do
-        run_sweep_slices(now, started, cursor, %{activated: 0, blocked: 0, processed: 0})
+        run_sweep_slices(now, started, cursor, campaign_schedule, %{
+          activated: 0,
+          blocked: 0,
+          processed: 0
+        })
       else
         %{activated: 0, blocked: 0, processed: 0}
       end
@@ -276,8 +285,8 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
     NaiveDateTime.diff(now, completed_at, :second) >= @sweep_interval_seconds
   end
 
-  defp run_sweep_slices(now, started, cursor, acc) do
-    rows = next_sweep_slice(cursor, now)
+  defp run_sweep_slices(now, started, cursor, campaign_schedule, acc) do
+    rows = next_sweep_slice(cursor, campaign_schedule)
 
     case rows do
       [] ->
@@ -285,39 +294,72 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
         acc
 
       _ ->
-        last_id = rows |> List.last() |> hd()
-        candidate_ids = for [id, true] <- rows, do: id
-
-        updated =
-          candidate_ids
+        {updated, halted?, last_cursor} =
+          rows
           |> Enum.chunk_every(@throttled_batch_size)
-          |> Enum.reduce(acc, fn chunk, batch_acc ->
-            batch =
-              Offers.activate_and_schedule_throttled_batch(chunk, now, run_bounded: &bounded/2)
+          |> Enum.reduce_while({acc, false, cursor}, fn chunk_rows, {batch_acc, _, _} ->
+            chunk_last_id = chunk_rows |> List.last() |> hd()
+            candidate_ids = for [id, true] <- chunk_rows, do: id
 
-            %{
-              activated: batch_acc.activated + batch.activated,
-              blocked: batch_acc.blocked + batch.blocked,
-              processed: batch_acc.processed + length(chunk)
-            }
+            next_acc =
+              if candidate_ids == [] do
+                batch_acc
+              else
+                batch =
+                  Offers.activate_and_schedule_throttled_batch(candidate_ids, now,
+                    campaign_schedule: campaign_schedule,
+                    run_bounded: &bounded/2
+                  )
+
+                %{
+                  activated: batch_acc.activated + batch.activated,
+                  blocked: batch_acc.blocked + batch.blocked,
+                  processed: batch_acc.processed + length(candidate_ids)
+                }
+              end
+
+            QSystem.set_global_variable(@sweep_cursor_key, Integer.to_string(chunk_last_id))
+
+            if over_budget?(started, @throttled_budget_ms) do
+              {:halt, {next_acc, true, chunk_last_id}}
+            else
+              {:cont, {next_acc, false, chunk_last_id}}
+            end
           end)
 
-        if length(rows) < @sweep_slice_size do
-          finish_sweep(now)
-          updated
-        else
-          QSystem.set_global_variable(@sweep_cursor_key, Integer.to_string(last_id))
-
-          if over_budget?(started, @throttled_budget_ms) do
+        cond do
+          halted? ->
             updated
-          else
-            run_sweep_slices(now, started, last_id, updated)
-          end
+
+          length(rows) < @sweep_slice_size ->
+            finish_sweep(now)
+            updated
+
+          true ->
+            run_sweep_slices(now, started, last_cursor, campaign_schedule, updated)
         end
     end
   end
 
-  defp next_sweep_slice(cursor, now) do
+  defp next_sweep_slice(cursor, %{all_active_ids: []}) do
+    bounded("throttled sweep slice", fn ->
+      %{rows: rows} =
+        Repo.query!(
+          """
+          SELECT mf.id, (mf.next_activation_check_at IS NOT NULL) AS needs_check
+          FROM me_files mf
+          WHERE mf.id > $1
+          ORDER BY mf.id
+          LIMIT $2
+          """,
+          [cursor, @sweep_slice_size]
+        )
+
+      rows
+    end)
+  end
+
+  defp next_sweep_slice(cursor, %{all_active_ids: active_campaign_ids}) do
     bounded("throttled sweep slice", fn ->
       %{rows: rows} =
         Repo.query!(
@@ -336,20 +378,17 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
               OR EXISTS (
                 SELECT 1
                 FROM offers o
-                INNER JOIN campaigns c ON c.id = o.campaign_id
                 WHERE o.me_file_id = s.id
                   AND o.is_current = FALSE
                   AND o.is_throttled = TRUE
                   AND o.pending_until IS NOT NULL
-                  AND c.deactivated_at IS NULL
-                  AND c.launched_at IS NOT NULL
-                  AND (c.end_date IS NULL OR c.end_date >= $3)
+                  AND o.campaign_id = ANY($3::int[])
               )
             ) AS needs_check
           FROM slice s
           ORDER BY s.id
           """,
-          [cursor, @sweep_slice_size, now]
+          [cursor, @sweep_slice_size, active_campaign_ids]
         )
 
       rows
