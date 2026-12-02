@@ -3,7 +3,7 @@ defmodule Qlarius.Sponster.Campaigns do
   alias Ecto.Multi
   alias Qlarius.Repo
   alias Qlarius.Sponster.Campaigns.{Campaign, Bid, Target, MediaSequence, Targets}
-  alias Qlarius.Sponster.Offer
+  alias Qlarius.Sponster.{Offer, Offers}
   alias Qlarius.Wallets
 
   @doc """
@@ -218,6 +218,11 @@ defmodule Qlarius.Sponster.Campaigns do
           )
         end
 
+        if updated.is_throttled != campaign.is_throttled or
+             (updated.is_throttled and updated.end_date != campaign.end_date) do
+          Offers.mark_campaign_me_files_due_now(updated.id)
+        end
+
         {:ok, updated}
 
       {:error, changeset} ->
@@ -241,7 +246,13 @@ defmodule Qlarius.Sponster.Campaigns do
   """
   def deactivate_campaign(campaign) do
     Multi.new()
-    |> Multi.delete_all(:delete_offers, from(o in Offer, where: o.campaign_id == ^campaign.id))
+    |> Multi.delete_all(
+      :delete_offers,
+      from(o in Offer,
+        where: o.campaign_id == ^campaign.id,
+        select: {o.me_file_id, o.is_current, o.is_throttled}
+      )
+    )
     |> Multi.update(
       :deactivate_campaign,
       Ecto.Changeset.change(campaign, %{
@@ -250,8 +261,15 @@ defmodule Qlarius.Sponster.Campaigns do
     )
     |> Repo.transaction()
     |> case do
-      {:ok, %{deactivate_campaign: updated_campaign}} -> {:ok, updated_campaign}
-      {:error, _failed_operation, changeset, _changes} -> {:error, changeset}
+      {:ok, %{deactivate_campaign: updated_campaign, delete_offers: {_count, deleted_rows}}} ->
+        deleted_rows
+        |> freed_throttled_me_file_ids()
+        |> Offers.mark_me_files_due_now()
+
+        {:ok, updated_campaign}
+
+      {:error, _failed_operation, changeset, _changes} ->
+        {:error, changeset}
     end
   end
 
@@ -259,9 +277,16 @@ defmodule Qlarius.Sponster.Campaigns do
   Reactivates a campaign by setting deactivated_at to nil.
   """
   def reactivate_campaign(campaign) do
-    campaign
-    |> Ecto.Changeset.change(%{deactivated_at: nil})
-    |> Repo.update()
+    case campaign
+         |> Ecto.Changeset.change(%{deactivated_at: nil})
+         |> Repo.update() do
+      {:ok, updated} ->
+        if updated.is_throttled, do: Offers.mark_campaign_me_files_due_now(updated.id)
+        {:ok, updated}
+
+      error ->
+        error
+    end
   end
 
   @doc """
@@ -319,20 +344,33 @@ defmodule Qlarius.Sponster.Campaigns do
       Targets.trigger_population(campaign.target)
     end
 
-    with {:ok, _} <-
+    with {:ok, {_count, deleted_rows}} <-
            Repo.transaction(fn ->
-             from(o in Offer, where: o.campaign_id == ^campaign.id)
+             from(o in Offer,
+               where: o.campaign_id == ^campaign.id,
+               select: {o.me_file_id, o.is_current, o.is_throttled}
+             )
              |> Repo.delete_all()
            end),
          {:ok, _job} <-
            %{"campaign_id" => campaign.id}
            |> Qlarius.Jobs.CreateInitialPendingOffersWorker.new()
            |> Oban.insert() do
+      deleted_rows
+      |> freed_throttled_me_file_ids()
+      |> Offers.mark_me_files_due_now()
+
       {:ok, campaign}
     else
       {:error, reason} -> {:error, reason}
     end
   end
+
+  defp freed_throttled_me_file_ids(deleted_rows) when is_list(deleted_rows) do
+    for {me_file_id, true, true} <- deleted_rows, do: me_file_id
+  end
+
+  defp freed_throttled_me_file_ids(_), do: []
 
   @doc """
   Creates missing bids and validates the entire bid set for a campaign.

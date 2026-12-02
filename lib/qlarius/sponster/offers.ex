@@ -81,8 +81,12 @@ defmodule Qlarius.Sponster.Offers do
     |> Multi.insert(:new_offer, Offer.changeset(%Offer{}, offer_copy))
     |> Repo.transaction()
     |> case do
-      {:ok, %{new_offer: new_offer}} -> {:ok, new_offer}
-      {:error, _failed_operation, changeset, _changes} -> {:error, changeset}
+      {:ok, %{new_offer: new_offer}} ->
+        if offer.is_throttled, do: mark_me_files_due_now([offer.me_file_id])
+        {:ok, new_offer}
+
+      {:error, _failed_operation, changeset, _changes} ->
+        {:error, changeset}
     end
   end
 
@@ -112,6 +116,10 @@ defmodule Qlarius.Sponster.Offers do
     {parked_before, finalized} = apply_three_tap_media_run_rules(me_file_id, now, :full)
     activated = activate_pending_for_me_file(me_file_id, now)
     {parked_after, _} = apply_three_tap_media_run_rules(me_file_id, now, :park_only)
+
+    if parked_after > 0 do
+      mark_me_files_due_now([me_file_id], now)
+    end
 
     parked = parked_before + parked_after
 
@@ -339,10 +347,177 @@ defmodule Qlarius.Sponster.Offers do
     {length(rows), List.first(rows)}
   end
 
-  defp activate_pending_for_me_file(me_file_id, now) do
+  @mark_batch_size 500
+
+  @doc """
+  Activates due pending offers for one MeFile (all unthrottled, plus throttled
+  within its remaining cap) and updates its `next_activation_check_at`.
+  """
+  def activate_pending_for_me_file(me_file_id, now \\ nil) when is_integer(me_file_id) do
+    now = now || NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
     unthrottled = activate_unthrottled_for_me_file(me_file_id, now)
-    throttled = activate_throttled_for_me_file(me_file_id, now)
+    %{activated: throttled} = activate_and_schedule_throttled_batch([me_file_id], now)
     unthrottled + throttled
+  end
+
+  @doc """
+  Evaluates a batch of MeFiles in Postgres, activates due throttled offers
+  within each MeFile's remaining cap, and writes each MeFile's next
+  `next_activation_check_at` timestamp (or clears it to `nil` when only an
+  external event can open room).
+  """
+  def activate_and_schedule_throttled_batch(me_file_ids, now, opts \\ [])
+
+  def activate_and_schedule_throttled_batch([], %NaiveDateTime{}, _opts) do
+    %{activated: 0, open: 0, blocked: 0}
+  end
+
+  def activate_and_schedule_throttled_batch(me_file_ids, %NaiveDateTime{} = now, opts)
+      when is_list(me_file_ids) do
+    run_bounded = Keyword.get(opts, :run_bounded, fn _step, fun -> fun.() end)
+
+    states =
+      run_bounded.("throttled batch state", fn ->
+        throttled_batch_state(me_file_ids, now)
+      end)
+
+    open_states = Enum.filter(states, &(&1.remaining > 0))
+
+    {activated, activated_by_me_file, min_activated_end_by_me_file} =
+      activate_open_throttled_states(open_states, now, run_bounded)
+
+    reschedule_throttled_states(
+      states,
+      activated_by_me_file,
+      min_activated_end_by_me_file,
+      now,
+      run_bounded
+    )
+
+    %{
+      activated: activated,
+      open: length(open_states),
+      blocked: length(states) - length(open_states)
+    }
+  end
+
+  @doc """
+  Marks the given MeFiles due for a throttled activation check right now.
+  """
+  def mark_me_files_due_now(me_file_ids, now \\ nil)
+
+  def mark_me_files_due_now([], _now), do: 0
+
+  def mark_me_files_due_now(me_file_ids, now) when is_list(me_file_ids) do
+    now = now || NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+
+    me_file_ids
+    |> Enum.uniq()
+    |> Enum.chunk_every(@mark_batch_size)
+    |> Enum.reduce(0, fn chunk, acc ->
+      {count, _} =
+        from(mf in MeFile,
+          where: mf.id in ^chunk,
+          where: is_nil(mf.next_activation_check_at) or mf.next_activation_check_at != ^now
+        )
+        |> Repo.update_all(set: [next_activation_check_at: now])
+
+      acc + count
+    end)
+  end
+
+  @doc """
+  Schedules a throttled activation check at `due_at` for the given MeFiles
+  without pushing back any already-earlier scheduled check.
+  """
+  def schedule_me_files_check_at([], _due_at), do: 0
+
+  def schedule_me_files_check_at(me_file_ids, %NaiveDateTime{} = due_at)
+      when is_list(me_file_ids) do
+    due_at = NaiveDateTime.truncate(due_at, :second)
+
+    me_file_ids
+    |> Enum.uniq()
+    |> Enum.chunk_every(@mark_batch_size)
+    |> Enum.reduce(0, fn chunk, acc ->
+      {count, _} =
+        from(mf in MeFile,
+          where: mf.id in ^chunk,
+          where: is_nil(mf.next_activation_check_at) or mf.next_activation_check_at > ^due_at
+        )
+        |> Repo.update_all(set: [next_activation_check_at: due_at])
+
+      acc + count
+    end)
+  end
+
+  @doc """
+  Marks MeFiles that hold offers for `campaign_id` due for a throttled
+  activation check. Pass `current_only: true` when only removing live offers
+  could open throttle room.
+  """
+  def mark_campaign_me_files_due_now(campaign_id, opts \\ []) when is_integer(campaign_id) do
+    query =
+      from(o in Offer,
+        where: o.campaign_id == ^campaign_id,
+        distinct: true,
+        select: o.me_file_id
+      )
+
+    query =
+      if Keyword.get(opts, :current_only, false) do
+        where(query, [o], o.is_current == true)
+      else
+        query
+      end
+
+    query
+    |> Repo.all()
+    |> mark_me_files_due_now()
+  end
+
+  @doc false
+  def compute_next_activation_check_at(info, %NaiveDateTime{} = now) do
+    %{
+      limit: limit,
+      days: days,
+      post_current: post_current,
+      completed: completed,
+      blocking_event_at: blocking_event_at,
+      min_current_end_date: min_current_end_date,
+      next_offer_due_at: next_offer_due_at
+    } = info
+
+    result =
+      cond do
+        limit <= 0 ->
+          nil
+
+        is_nil(next_offer_due_at) ->
+          nil
+
+        post_current < limit and (days == 0 or completed < limit) ->
+          # Still has open room; remaining pending offers are due in the future.
+          # Clamp strictly past `now` so a concurrent insert never loops a tick.
+          later_of(next_offer_due_at, NaiveDateTime.add(now, 1, :second))
+
+        post_current >= limit ->
+          # Capped by live throttled offers; wait for an event or earliest end_date.
+          case min_current_end_date do
+            nil -> nil
+            end_date -> later_of(NaiveDateTime.add(end_date, 1, :second), next_offer_due_at)
+          end
+
+        days > 0 and completed >= limit and not is_nil(blocking_event_at) ->
+          # Capped by the throttle_days window; wake when the blocking event ages out.
+          window_open_at = NaiveDateTime.add(blocking_event_at, days * 86_400 + 1, :second)
+          later_of(window_open_at, next_offer_due_at)
+
+        true ->
+          nil
+      end
+
+    if result, do: NaiveDateTime.truncate(result, :second), else: nil
   end
 
   def throttle_settings(me_file_id) when is_integer(me_file_id) do
@@ -540,32 +715,301 @@ defmodule Qlarius.Sponster.Offers do
     count
   end
 
-  defp activate_throttled_for_me_file(me_file_id, now) do
-    pending =
-      from(o in Offer,
-        join: c in assoc(o, :campaign),
-        as: :campaign,
-        where: o.me_file_id == ^me_file_id,
-        where: o.is_current == false,
-        where: o.is_throttled == true,
-        where: o.pending_until <= ^now,
-        order_by: [asc: o.pending_until, asc: o.id],
-        select: o.id
+  defp throttled_batch_state(me_file_ids, now) do
+    %{rows: rows} =
+      Repo.query!(
+        """
+        WITH batch AS (
+          SELECT
+            id AS me_file_id,
+            next_activation_check_at AS prev_check_at,
+            throttle_ad_count AS lim,
+            throttle_days AS days
+          FROM me_files
+          WHERE id = ANY($1::bigint[])
+        ),
+        cur AS (
+          SELECT
+            o.me_file_id,
+            COUNT(*)::int AS current_count,
+            MIN(c.end_date) AS min_current_end_date
+          FROM offers o
+          INNER JOIN campaigns c ON c.id = o.campaign_id
+          WHERE o.me_file_id = ANY($1::bigint[])
+            AND o.is_current = TRUE
+            AND o.is_throttled = TRUE
+            AND c.deactivated_at IS NULL
+            AND c.launched_at IS NOT NULL
+            AND (c.start_date IS NULL OR c.start_date <= $2)
+            AND (c.end_date IS NULL OR c.end_date >= $2)
+          GROUP BY o.me_file_id
+        ),
+        needs_window AS (
+          SELECT b.me_file_id, b.lim, b.days
+          FROM batch b
+          LEFT JOIN cur ON cur.me_file_id = b.me_file_id
+          WHERE b.lim > 0
+            AND b.days > 0
+            AND COALESCE(cur.current_count, 0) < b.lim
+        ),
+        win AS (
+          SELECT
+            nw.me_file_id,
+            COALESCE(ev.completed_count, 0)::int AS completed_count,
+            ev.blocking_event_at
+          FROM needs_window nw
+          LEFT JOIN LATERAL (
+            SELECT
+              COUNT(*)::int AS completed_count,
+              MIN(recent.created_at) AS blocking_event_at
+            FROM (
+              SELECT ae.created_at
+              FROM ad_events ae
+              WHERE ae.me_file_id = nw.me_file_id
+                AND ae.is_throttled = TRUE
+                AND ae.created_at >= $2 - make_interval(days => nw.days)
+              ORDER BY ae.created_at DESC
+              LIMIT nw.lim
+            ) recent
+          ) ev ON TRUE
+        )
+        SELECT
+          b.me_file_id,
+          b.prev_check_at,
+          b.lim,
+          b.days,
+          COALESCE(cur.current_count, 0)::int AS current_count,
+          COALESCE(win.completed_count, 0)::int AS completed_count,
+          GREATEST(0, b.lim - GREATEST(COALESCE(cur.current_count, 0), COALESCE(win.completed_count, 0)))::int AS remaining,
+          cur.min_current_end_date,
+          win.blocking_event_at
+        FROM batch b
+        LEFT JOIN cur ON cur.me_file_id = b.me_file_id
+        LEFT JOIN win ON win.me_file_id = b.me_file_id
+        """,
+        [me_file_ids, now]
       )
-      |> CampaignFilters.live_now(now)
-      |> Repo.all()
 
-    offer_ids = Enum.take(pending, throttle_budget(me_file_id, now).remaining)
+    Enum.map(rows, fn [
+                        me_file_id,
+                        prev_check_at,
+                        limit,
+                        days,
+                        current_count,
+                        completed_count,
+                        remaining,
+                        min_current_end_date,
+                        blocking_event_at
+                      ] ->
+      %{
+        me_file_id: me_file_id,
+        prev_check_at: prev_check_at,
+        limit: limit,
+        days: days,
+        current_count: current_count,
+        completed_count: completed_count,
+        remaining: remaining,
+        min_current_end_date: min_current_end_date,
+        blocking_event_at: blocking_event_at
+      }
+    end)
+  end
 
-    if offer_ids == [] do
-      0
+  defp activate_open_throttled_states([], _now, _run_bounded), do: {0, %{}, %{}}
+
+  defp activate_open_throttled_states(open_states, now, run_bounded) do
+    limits = Enum.map(open_states, &{&1.me_file_id, &1.remaining})
+
+    picked =
+      run_bounded.("throttled batch select", fn ->
+        due_throttled_offers_within_budget(limits, now)
+      end)
+
+    if picked == [] do
+      {0, %{}, %{}}
     else
-      {count, _} =
-        from(o in Offer, where: o.id in ^offer_ids)
-        |> Repo.update_all(set: [is_current: true, updated_at: now])
+      offer_ids = Enum.map(picked, & &1.id)
+      end_date_by_offer_id = Map.new(picked, &{&1.id, &1.end_date})
 
-      count
+      {activated, updated_rows} =
+        run_bounded.("throttled batch update", fn ->
+          from(o in Offer,
+            where: o.id in ^offer_ids and o.is_current == false,
+            select: {o.id, o.me_file_id, o.campaign_id}
+          )
+          |> Repo.update_all(set: [is_current: true, updated_at: now])
+        end)
+
+      updated_rows
+      |> Enum.frequencies_by(fn {_id, _me_file_id, campaign_id} -> campaign_id end)
+      |> Enum.each(fn {campaign_id, count} ->
+        CampaignPubSub.broadcast_offers_created(campaign_id, count)
+      end)
+
+      activated_by_me_file =
+        Enum.frequencies_by(updated_rows, fn {_id, me_file_id, _campaign_id} -> me_file_id end)
+
+      min_activated_end_by_me_file =
+        Enum.reduce(updated_rows, %{}, fn {offer_id, me_file_id, _campaign_id}, acc ->
+          case Map.get(end_date_by_offer_id, offer_id) do
+            nil ->
+              acc
+
+            end_date ->
+              Map.update(acc, me_file_id, end_date, &earlier_non_nil(&1, end_date))
+          end
+        end)
+
+      {activated, activated_by_me_file, min_activated_end_by_me_file}
     end
+  end
+
+  defp due_throttled_offers_within_budget(limits, now) do
+    {me_file_ids, remaining_counts} = Enum.unzip(limits)
+
+    %{rows: rows} =
+      Repo.query!(
+        """
+        SELECT picked.id, picked.me_file_id, picked.campaign_id, picked.end_date
+        FROM unnest($1::bigint[], $2::int[]) AS lim(me_file_id, remaining)
+        JOIN LATERAL (
+          SELECT o.id, o.me_file_id, o.campaign_id, c.end_date
+          FROM offers o
+          INNER JOIN campaigns c ON c.id = o.campaign_id
+          WHERE o.me_file_id = lim.me_file_id
+            AND o.is_current = FALSE
+            AND o.is_throttled = TRUE
+            AND o.pending_until <= $3
+            AND c.deactivated_at IS NULL
+            AND c.launched_at IS NOT NULL
+            AND (c.start_date IS NULL OR c.start_date <= $3)
+            AND (c.end_date IS NULL OR c.end_date >= $3)
+          ORDER BY o.pending_until, o.id
+          LIMIT lim.remaining
+        ) AS picked ON TRUE
+        """,
+        [me_file_ids, remaining_counts, now]
+      )
+
+    Enum.map(rows, fn [id, me_file_id, campaign_id, end_date] ->
+      %{id: id, me_file_id: me_file_id, campaign_id: campaign_id, end_date: end_date}
+    end)
+  end
+
+  defp reschedule_throttled_states(
+         states,
+         activated_by_me_file,
+         min_activated_end_by_me_file,
+         now,
+         run_bounded
+       ) do
+    positive_limit_ids =
+      states
+      |> Enum.filter(&(&1.limit > 0))
+      |> Enum.map(& &1.me_file_id)
+
+    next_due_by_me_file =
+      if positive_limit_ids == [] do
+        %{}
+      else
+        run_bounded.("throttled batch next due", fn ->
+          next_pending_throttled_due_at(positive_limit_ids, now)
+        end)
+      end
+
+    updates =
+      Enum.reduce(states, [], fn state, acc ->
+        added = Map.get(activated_by_me_file, state.me_file_id, 0)
+        post_current = state.current_count + added
+
+        min_end =
+          earlier_non_nil(
+            state.min_current_end_date,
+            Map.get(min_activated_end_by_me_file, state.me_file_id)
+          )
+
+        next_check_at =
+          compute_next_activation_check_at(
+            %{
+              limit: state.limit,
+              days: state.days,
+              post_current: post_current,
+              completed: state.completed_count,
+              blocking_event_at: state.blocking_event_at,
+              min_current_end_date: min_end,
+              next_offer_due_at: Map.get(next_due_by_me_file, state.me_file_id)
+            },
+            now
+          )
+
+        if state.prev_check_at != next_check_at do
+          [{state.me_file_id, state.prev_check_at, next_check_at} | acc]
+        else
+          acc
+        end
+      end)
+
+    write_next_activation_checks(updates, run_bounded)
+  end
+
+  defp next_pending_throttled_due_at(me_file_ids, now) do
+    %{rows: rows} =
+      Repo.query!(
+        """
+        SELECT
+          o.me_file_id,
+          MIN(GREATEST(o.pending_until, COALESCE(c.start_date, o.pending_until))) AS next_offer_due_at
+        FROM offers o
+        INNER JOIN campaigns c ON c.id = o.campaign_id
+        WHERE o.me_file_id = ANY($1::bigint[])
+          AND o.is_current = FALSE
+          AND o.is_throttled = TRUE
+          AND o.pending_until IS NOT NULL
+          AND c.deactivated_at IS NULL
+          AND c.launched_at IS NOT NULL
+          AND (c.end_date IS NULL OR c.end_date >= $2)
+        GROUP BY o.me_file_id
+        """,
+        [me_file_ids, now]
+      )
+
+    Map.new(rows, fn [me_file_id, next_due] -> {me_file_id, next_due} end)
+  end
+
+  defp write_next_activation_checks([], _run_bounded), do: :ok
+
+  defp write_next_activation_checks(updates, run_bounded) do
+    {ids, prev_checks, next_checks} =
+      Enum.reduce(updates, {[], [], []}, fn {id, prev, next}, {ids, prevs, nexts} ->
+        {[id | ids], [prev | prevs], [next | nexts]}
+      end)
+
+    run_bounded.("throttled batch schedule update", fn ->
+      Repo.query!(
+        """
+        UPDATE me_files AS mf
+        SET next_activation_check_at = v.next_check_at
+        FROM unnest($1::bigint[], $2::timestamp[], $3::timestamp[]) AS v(id, prev_check_at, next_check_at)
+        WHERE mf.id = v.id
+          AND mf.next_activation_check_at IS NOT DISTINCT FROM v.prev_check_at
+          AND mf.next_activation_check_at IS DISTINCT FROM v.next_check_at
+        """,
+        [ids, prev_checks, next_checks]
+      )
+    end)
+
+    :ok
+  end
+
+  defp later_of(%NaiveDateTime{} = a, %NaiveDateTime{} = b) do
+    if NaiveDateTime.compare(a, b) == :gt, do: a, else: b
+  end
+
+  defp earlier_non_nil(nil, b), do: b
+  defp earlier_non_nil(a, nil), do: a
+
+  defp earlier_non_nil(%NaiveDateTime{} = a, %NaiveDateTime{} = b) do
+    if NaiveDateTime.compare(a, b) == :lt, do: a, else: b
   end
 
   defp count_current_throttled_offers(me_file_id) do

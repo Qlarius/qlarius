@@ -3,16 +3,20 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
   # must not stack on the next cron tick and hold the database pool.
   #
   # Oban does not check out a connection for perform/1. Each Repo call checks
-  # one out and returns it when that query finishes. A single unbounded UPDATE
-  # or a lateral read across hundreds of MeFiles keeps that connection checked
-  # out the whole time, and the shared pool then drops web requests (CoDel,
-  # default queue interval 2s). Batches keep each checkout small. A run also
-  # stops after @run_budget_ms so the rest waits for the next */5 tick.
+  # one out and returns it when that query finishes. Batches keep each checkout
+  # short, and Postgres statement_timeout returns any slow connection before
+  # the shared pool drops web requests (CoDel, default queue interval 2s).
   #
-  # A batch is only small if its lookup is. Each one reads a partial index of
-  # pending offers (offers_pending_unthrottled_index and
-  # offers_pending_throttled_index) in that index's own order. Ordering a batch
-  # by offer id instead walks the whole primary key to find 25 rows.
+  # Execution order every tick:
+  #   1. Unthrottled offers (`is_throttled = false`) always run first with their
+  #      own time budget and zero throttle math.
+  #   2. Throttled offers (`is_throttled = true`) run second with their own time
+  #      budget, reading only MeFiles whose `next_activation_check_at <= now`
+  #      via `me_files_next_activation_check_at_index` and evaluating each batch
+  #      set-based in Postgres.
+  #   3. When the due queue is empty and time remains, a cursor-based safety-net
+  #      sweep walks `me_files` every 6 hours (and once after deploy) to catch
+  #      any MeFile not yet scheduled or missed by an external write path.
   use Oban.Worker,
     queue: :activations,
     max_attempts: 1,
@@ -22,16 +26,25 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
     ]
 
   import Ecto.Query
+
   alias Qlarius.Repo
-  alias Qlarius.Sponster.Offer
-  alias Qlarius.Sponster.Offers
   alias Qlarius.Sponster.Campaigns.CampaignFilters
   alias Qlarius.Sponster.Campaigns.CampaignPubSub
+  alias Qlarius.Sponster.Offer
+  alias Qlarius.Sponster.Offers
+  alias Qlarius.System, as: QSystem
+  alias Qlarius.YouData.MeFiles.MeFile
 
-  # Small enough that one statement returns its connection before the pool's
-  # queue interval. The run budget leaves the rest of a backlog for the next tick.
-  @batch_size 25
-  @run_budget_ms 2_000
+  @unthrottled_batch_size 100
+  @unthrottled_budget_ms 2_000
+
+  @throttled_batch_size 200
+  @throttled_budget_ms 2_000
+
+  @sweep_slice_size 500
+  @sweep_interval_seconds 6 * 3_600
+  @sweep_cursor_key "activate_pending_offers_sweep_cursor"
+  @sweep_completed_at_key "activate_pending_offers_sweep_completed_at"
 
   # Postgres cancels a statement at @statement_timeout_ms and the connection
   # goes back to the pool. The pool timeout sits above it as a backstop. When
@@ -42,26 +55,32 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
 
   @impl Oban.Worker
   def perform(%Oban.Job{}) do
+    now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+    run(now)
+  end
+
+  @doc false
+  def run(%NaiveDateTime{} = now) do
     require Logger
+
+    now = NaiveDateTime.truncate(now, :second)
     Logger.info("📊 ActivatePendingOffersWorker: Starting activation cycle")
 
-    now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
-    started = System.monotonic_time(:millisecond)
+    unthrottled_started = System.monotonic_time(:millisecond)
+    unthrottled_activated = activate_unthrottled_offers(now, unthrottled_started)
 
-    Logger.info("📊 Config: throttle limits are per MeFile")
+    throttled_started = System.monotonic_time(:millisecond)
+    due = run_due_throttled_pass(now, throttled_started)
+    sweep = maybe_run_sweep(now, throttled_started, due)
 
-    # Alternate which backlog goes first so a large unthrottled set cannot
-    # spend the whole budget on every tick and leave throttled offers pending.
-    {unthrottled_activated, throttled_activated, throttled_blocked, me_files_processed, deferred} =
-      if rem(now.minute, 10) < 5 do
-        unthrottled = activate_unthrottled_offers(now, started)
-        {throttled, blocked, processed, deferred} = activate_throttled_offers(now, started)
-        {unthrottled, throttled, blocked, processed, deferred}
-      else
-        {throttled, blocked, processed, deferred} = activate_throttled_offers(now, started)
-        unthrottled = activate_unthrottled_offers(now, started)
-        {unthrottled, throttled, blocked, processed, deferred}
-      end
+    throttled_activated = due.activated + sweep.activated
+    throttled_blocked = due.blocked + sweep.blocked
+    me_files_processed = due.processed + sweep.processed
+    deferred = due.deferred
+
+    if throttled_activated > 0 do
+      broadcast_activations()
+    end
 
     if unthrottled_activated == 0 and throttled_activated == 0 and deferred == 0 do
       Logger.info(
@@ -72,21 +91,20 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
 
     if deferred > 0 do
       Logger.warning(
-        "ActivatePendingOffersWorker: deferred #{deferred} throttled MeFiles after #{@run_budget_ms}ms. " <>
-          "The next cron tick continues them."
+        "ActivatePendingOffersWorker: deferred #{deferred} due throttled MeFiles after " <>
+          "#{@throttled_budget_ms}ms. The next cron tick continues them."
       )
     end
 
-    # Summary log
     Logger.info("""
     📊 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     📊 ACTIVATION CYCLE SUMMARY
     📊 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     📊 Unthrottled offers activated: #{unthrottled_activated}
-    📊 Throttled offers activated:   #{throttled_activated}
+    📊 Throttled offers activated:   #{throttled_activated} (due: #{due.activated}, sweep: #{sweep.activated})
     📊 Total offers activated:       #{unthrottled_activated + throttled_activated}
     📊 ─────────────────────────────────────────────────────
-    📊 MeFiles processed:            #{me_files_processed}
+    📊 MeFiles processed:            #{me_files_processed} (due: #{due.processed}, sweep: #{sweep.processed})
     📊 MeFiles blocked (throttled):  #{throttled_blocked}
     📊 MeFiles deferred:             #{deferred}
     📊 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -110,7 +128,7 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
   end
 
   defp activate_unthrottled_batch(now, started, total) do
-    if over_budget?(started) do
+    if over_budget?(started, @unthrottled_budget_ms) and total > 0 do
       total
     else
       {count, _} =
@@ -120,7 +138,7 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
         end)
 
       # A short batch is the last one, so no extra lookup just to find nothing.
-      if count < @batch_size do
+      if count < @unthrottled_batch_size do
         total + count
       else
         activate_unthrottled_batch(now, started, total + count)
@@ -138,135 +156,222 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
       where: o.is_throttled == false,
       where: o.pending_until <= ^now,
       order_by: [asc: o.pending_until, asc: o.id],
-      limit: ^@batch_size,
+      limit: ^@unthrottled_batch_size,
       select: o.id
     )
     |> CampaignFilters.live_now(now)
   end
 
-  defp activate_throttled_offers(now, started) do
-    require Logger
+  defp run_due_throttled_pass(now, started) do
+    acc = %{activated: 0, blocked: 0, processed: 0, deferred?: false}
+    result = process_due_slices(now, started, nil, acc)
 
-    me_file_ids = now |> pending_throttled_me_file_ids() |> rotate(now)
-
-    {activated, blocked, processed, deferred?} =
-      Enum.reduce_while(Enum.chunk_every(me_file_ids, @batch_size), {0, 0, 0, false}, fn ids,
-                                                                                         {activated,
-                                                                                          blocked,
-                                                                                          processed,
-                                                                                          _} ->
-        if over_budget?(started) and processed > 0 do
-          {:halt, {activated, blocked, processed, true}}
-        else
-          budgets = Offers.throttle_budgets(ids, now)
-          open = Enum.filter(ids, fn id -> budgets[id].remaining > 0 end)
-
-          {:cont,
-           {activated + activate_within_budget(open, budgets, now),
-            blocked + (length(ids) - length(open)), processed + length(ids), false}}
-        end
-      end)
-
-    deferred = if deferred?, do: length(me_file_ids) - processed, else: 0
-
-    Logger.info(
-      "ActivatePendingOffersWorker: #{length(me_file_ids)} MeFiles with due throttled offers, " <>
-        "#{length(me_file_ids) - blocked - deferred} under their cap, #{deferred} deferred"
-    )
-
-    {activated, blocked, processed, deferred}
-  end
-
-  defp over_budget?(started) do
-    System.monotonic_time(:millisecond) - started >= @run_budget_ms
-  end
-
-  # Spread a backlog across ticks. Capped MeFiles stay pending, so always
-  # starting at the lowest id would rescan them and never reach the rest.
-  defp rotate([], _now), do: []
-
-  defp rotate(ids, now) do
-    offset = rem(now.minute * 60 + now.second, length(ids))
-    {head, tail} = Enum.split(ids, offset)
-    tail ++ head
-  end
-
-  defp pending_throttled_me_file_ids(now) do
-    from(o in Offer,
-      join: c in assoc(o, :campaign),
-      as: :campaign,
-      where: o.is_current == false,
-      where: o.is_throttled == true,
-      where: o.pending_until <= ^now,
-      distinct: true,
-      order_by: [asc: o.me_file_id],
-      select: o.me_file_id
-    )
-    |> CampaignFilters.live_now(now)
-    |> Repo.all()
-  end
-
-  # One short read and one short update for this batch. The connection is
-  # checked back in after each, before the next MeFile batch.
-  defp activate_within_budget([], _budgets, _now), do: 0
-
-  defp activate_within_budget(me_file_ids, budgets, now) do
-    limits = Enum.map(me_file_ids, fn id -> {id, budgets[id].remaining} end)
-    offers = due_offers_within_budget(limits, now)
-    ids = Enum.map(offers, & &1.id)
-
-    if ids == [] do
-      0
-    else
-      {activated, _} =
-        bounded("throttled batch update", fn ->
-          from(o in Offer, where: o.id in ^ids and o.is_current == false)
-          |> Repo.update_all(set: [is_current: true, updated_at: now])
-        end)
-
-      if activated > 0 do
-        offers
-        |> Enum.group_by(& &1.campaign_id)
-        |> Enum.each(fn {campaign_id, rows} ->
-          CampaignPubSub.broadcast_offers_created(campaign_id, length(rows))
-        end)
+    deferred =
+      if result.deferred? do
+        count_remaining_due_me_files(now)
+      else
+        0
       end
 
-      activated
+    Map.put(result, :deferred, deferred)
+  end
+
+  defp process_due_slices(now, started, cursor, acc) do
+    if over_budget?(started, @throttled_budget_ms) and acc.processed > 0 do
+      %{acc | deferred?: true}
+    else
+      rows = next_due_me_files(now, cursor)
+
+      case rows do
+        [] ->
+          acc
+
+        _ ->
+          ids = Enum.map(rows, &elem(&1, 0))
+          {last_id, last_at} = List.last(rows)
+
+          batch = Offers.activate_and_schedule_throttled_batch(ids, now, run_bounded: &bounded/2)
+
+          updated = %{
+            activated: acc.activated + batch.activated,
+            blocked: acc.blocked + batch.blocked,
+            processed: acc.processed + length(ids),
+            deferred?: false
+          }
+
+          if length(rows) < @throttled_batch_size do
+            updated
+          else
+            process_due_slices(now, started, {last_at, last_id}, updated)
+          end
+      end
     end
   end
 
-  # The campaign predicates match CampaignFilters.live_now/2. LIMIT is the
-  # MeFile's remaining slots, so a capped MeFile never reaches this query.
-  defp due_offers_within_budget(limits, now) do
-    {ids, remainings} = Enum.unzip(limits)
-
-    sql = """
-    SELECT picked.id, picked.me_file_id, picked.campaign_id
-    FROM unnest($1::int[], $2::int[]) AS lim(me_file_id, remaining)
-    JOIN LATERAL (
-      SELECT o.id, o.me_file_id, o.campaign_id
-      FROM offers o
-      INNER JOIN campaigns c ON c.id = o.campaign_id
-      WHERE o.me_file_id = lim.me_file_id
-        AND o.is_current = FALSE
-        AND o.is_throttled = TRUE
-        AND o.pending_until <= $3
-        AND c.deactivated_at IS NULL
-        AND c.launched_at IS NOT NULL
-        AND (c.start_date IS NULL OR c.start_date <= $3)
-        AND (c.end_date IS NULL OR c.end_date >= $3)
-      ORDER BY o.pending_until, o.id
-      LIMIT lim.remaining
-    ) AS picked ON TRUE
-    """
-
-    %{rows: rows} =
-      bounded("throttled offer lookup", fn -> Repo.query!(sql, [ids, remainings, now]) end)
-
-    Enum.map(rows, fn [id, me_file_id, campaign_id] ->
-      %{id: id, me_file_id: me_file_id, campaign_id: campaign_id}
+  defp next_due_me_files(now, nil) do
+    bounded("due throttled me_files lookup", fn ->
+      from(mf in MeFile,
+        where: not is_nil(mf.next_activation_check_at),
+        where: mf.next_activation_check_at <= ^now,
+        order_by: [asc: mf.next_activation_check_at, asc: mf.id],
+        limit: ^@throttled_batch_size,
+        select: {mf.id, mf.next_activation_check_at}
+      )
+      |> Repo.all()
     end)
+  end
+
+  defp next_due_me_files(now, {last_at, last_id}) do
+    bounded("due throttled me_files lookup", fn ->
+      from(mf in MeFile,
+        where: not is_nil(mf.next_activation_check_at),
+        where: mf.next_activation_check_at <= ^now,
+        where:
+          mf.next_activation_check_at > ^last_at or
+            (mf.next_activation_check_at == ^last_at and mf.id > ^last_id),
+        order_by: [asc: mf.next_activation_check_at, asc: mf.id],
+        limit: ^@throttled_batch_size,
+        select: {mf.id, mf.next_activation_check_at}
+      )
+      |> Repo.all()
+    end)
+  end
+
+  defp count_remaining_due_me_files(now) do
+    bounded("due throttled remaining count", fn ->
+      from(mf in MeFile,
+        where: not is_nil(mf.next_activation_check_at),
+        where: mf.next_activation_check_at <= ^now,
+        select: count(mf.id)
+      )
+      |> Repo.one()
+    end)
+  end
+
+  defp maybe_run_sweep(_now, _started, %{deferred?: true}) do
+    %{activated: 0, blocked: 0, processed: 0}
+  end
+
+  defp maybe_run_sweep(now, started, _due) do
+    if over_budget?(started, @throttled_budget_ms) do
+      %{activated: 0, blocked: 0, processed: 0}
+    else
+      cursor = QSystem.get_global_variable_int(@sweep_cursor_key, 0)
+
+      completed_at =
+        parse_sweep_completed_at(QSystem.get_global_variable(@sweep_completed_at_key))
+
+      if sweep_needed?(cursor, completed_at, now) do
+        run_sweep_slices(now, started, cursor, %{activated: 0, blocked: 0, processed: 0})
+      else
+        %{activated: 0, blocked: 0, processed: 0}
+      end
+    end
+  end
+
+  defp sweep_needed?(cursor, _completed_at, _now) when cursor > 0, do: true
+  defp sweep_needed?(_cursor, nil, _now), do: true
+
+  defp sweep_needed?(_cursor, %NaiveDateTime{} = completed_at, now) do
+    NaiveDateTime.diff(now, completed_at, :second) >= @sweep_interval_seconds
+  end
+
+  defp run_sweep_slices(now, started, cursor, acc) do
+    rows = next_sweep_slice(cursor, now)
+
+    case rows do
+      [] ->
+        finish_sweep(now)
+        acc
+
+      _ ->
+        last_id = rows |> List.last() |> hd()
+        candidate_ids = for [id, true] <- rows, do: id
+
+        updated =
+          candidate_ids
+          |> Enum.chunk_every(@throttled_batch_size)
+          |> Enum.reduce(acc, fn chunk, batch_acc ->
+            batch =
+              Offers.activate_and_schedule_throttled_batch(chunk, now, run_bounded: &bounded/2)
+
+            %{
+              activated: batch_acc.activated + batch.activated,
+              blocked: batch_acc.blocked + batch.blocked,
+              processed: batch_acc.processed + length(chunk)
+            }
+          end)
+
+        if length(rows) < @sweep_slice_size do
+          finish_sweep(now)
+          updated
+        else
+          QSystem.set_global_variable(@sweep_cursor_key, Integer.to_string(last_id))
+
+          if over_budget?(started, @throttled_budget_ms) do
+            updated
+          else
+            run_sweep_slices(now, started, last_id, updated)
+          end
+        end
+    end
+  end
+
+  defp next_sweep_slice(cursor, now) do
+    bounded("throttled sweep slice", fn ->
+      %{rows: rows} =
+        Repo.query!(
+          """
+          WITH slice AS (
+            SELECT mf.id, mf.next_activation_check_at
+            FROM me_files mf
+            WHERE mf.id > $1
+            ORDER BY mf.id
+            LIMIT $2
+          )
+          SELECT
+            s.id,
+            (
+              s.next_activation_check_at IS NOT NULL
+              OR EXISTS (
+                SELECT 1
+                FROM offers o
+                INNER JOIN campaigns c ON c.id = o.campaign_id
+                WHERE o.me_file_id = s.id
+                  AND o.is_current = FALSE
+                  AND o.is_throttled = TRUE
+                  AND o.pending_until IS NOT NULL
+                  AND c.deactivated_at IS NULL
+                  AND c.launched_at IS NOT NULL
+                  AND (c.end_date IS NULL OR c.end_date >= $3)
+              )
+            ) AS needs_check
+          FROM slice s
+          ORDER BY s.id
+          """,
+          [cursor, @sweep_slice_size, now]
+        )
+
+      rows
+    end)
+  end
+
+  defp finish_sweep(now) do
+    QSystem.set_global_variable(@sweep_cursor_key, "0")
+    QSystem.set_global_variable(@sweep_completed_at_key, NaiveDateTime.to_iso8601(now))
+  end
+
+  defp parse_sweep_completed_at(nil), do: nil
+
+  defp parse_sweep_completed_at(value) when is_binary(value) do
+    case NaiveDateTime.from_iso8601(value) do
+      {:ok, dt} -> dt
+      _ -> nil
+    end
+  end
+
+  defp over_budget?(started, budget_ms) do
+    System.monotonic_time(:millisecond) - started >= budget_ms
   end
 
   # One statement on one checkout, with Postgres holding the time limit. A

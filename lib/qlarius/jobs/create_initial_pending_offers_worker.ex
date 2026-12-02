@@ -4,7 +4,7 @@ defmodule Qlarius.Jobs.CreateInitialPendingOffersWorker do
   import Ecto.Query
   alias Qlarius.Repo
   alias Qlarius.Sponster.Campaigns.{Campaign, TargetPopulation, CampaignPubSub}
-  alias Qlarius.Sponster.Offer
+  alias Qlarius.Sponster.{Offer, Offers}
 
   @batch_size 1000
 
@@ -67,27 +67,48 @@ defmodule Qlarius.Jobs.CreateInitialPendingOffersWorker do
         }
       )
 
-    total_inserted =
+    result =
       Repo.transaction(
         fn ->
           target_populations_query
           |> Repo.stream()
           |> Stream.chunk_every(@batch_size)
-          |> Enum.reduce(0, fn batch, acc ->
-            count = process_batch(batch, campaign, bids_by_band_id, media_run, ad_phase_count)
-            acc + count
+          |> Enum.reduce({0, []}, fn batch, {acc_count, acc_me_file_ids} ->
+            {count, batch_me_file_ids} =
+              process_batch(batch, campaign, bids_by_band_id, media_run, ad_phase_count)
+
+            {acc_count + count, batch_me_file_ids ++ acc_me_file_ids}
           end)
         end,
         timeout: :infinity
       )
 
-    case total_inserted do
-      {:ok, count} when count > 0 ->
+    case result do
+      {:ok, {count, throttled_me_file_ids}} when count > 0 ->
+        if campaign.is_throttled and throttled_me_file_ids != [] do
+          Offers.schedule_me_files_check_at(
+            throttled_me_file_ids,
+            initial_offer_due_at(campaign)
+          )
+        end
+
         CampaignPubSub.broadcast_offers_created(campaign.id, count)
         CampaignPubSub.broadcast_marketer_campaign_updated(campaign.marketer_id, campaign.id)
 
       _ ->
         :ok
+    end
+  end
+
+  defp initial_offer_due_at(campaign) do
+    base = campaign.launched_at || NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+
+    case campaign.start_date do
+      %NaiveDateTime{} = start_date ->
+        if NaiveDateTime.compare(start_date, base) == :gt, do: start_date, else: base
+
+      nil ->
+        base
     end
   end
 
@@ -136,13 +157,20 @@ defmodule Qlarius.Jobs.CreateInitialPendingOffersWorker do
         "CreateInitialPendingOffersWorker: Inserted #{count} offers for campaign #{campaign.id}"
       )
 
-      count
+      throttled_ids =
+        if campaign.is_throttled and count > 0 do
+          Enum.map(offers_data, & &1.me_file_id)
+        else
+          []
+        end
+
+      {count, throttled_ids}
     else
       Logger.warning(
         "CreateInitialPendingOffersWorker: No offers to insert for campaign #{campaign.id} in this batch"
       )
 
-      0
+      {0, []}
     end
   end
 end

@@ -17,7 +17,7 @@ defmodule Qlarius.Jobs.CleanupInvalidOffersWorker do
   require Logger
 
   alias Qlarius.Repo
-  alias Qlarius.Sponster.{AdEvent, Offer}
+  alias Qlarius.Sponster.{AdEvent, Offer, Offers}
   alias Qlarius.Sponster.Campaigns.{Campaign, TargetPopulation}
 
   @read_batch 500
@@ -210,14 +210,21 @@ defmodule Qlarius.Jobs.CleanupInvalidOffersWorker do
     |> Enum.chunk_every(@delete_batch)
     |> Enum.reduce_while({:ok, 0}, fn batch, {:ok, acc} ->
       case bounded("delete offers", @delete_statement_timeout_ms, fn ->
-             {deleted, _} =
-               from(o in Offer, where: o.id in ^batch)
-               |> Repo.delete_all()
-
-             deleted
+             from(o in Offer,
+               where: o.id in ^batch,
+               select: {o.me_file_id, o.is_current, o.is_throttled}
+             )
+             |> Repo.delete_all()
            end) do
-        {:ok, deleted} -> {:cont, {:ok, acc + deleted}}
-        {:error, :query_canceled} -> {:halt, {:error, :query_canceled, acc}}
+        {:ok, {deleted, rows}} ->
+          freed_me_file_ids =
+            for {me_file_id, true, true} <- List.wrap(rows), do: me_file_id
+
+          Offers.mark_me_files_due_now(freed_me_file_ids)
+          {:cont, {:ok, acc + deleted}}
+
+        {:error, :query_canceled} ->
+          {:halt, {:error, :query_canceled, acc}}
       end
     end)
   end

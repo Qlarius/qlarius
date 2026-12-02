@@ -31,6 +31,7 @@ defmodule Qlarius.YouData.MeFiles.MeFile do
     field :credit_allowance, :decimal, default: Decimal.new("0.00")
     field :throttle_ad_count, :integer, default: 3
     field :throttle_days, :integer, default: 7
+    field :next_activation_check_at, :naive_datetime
     field :qai_chat_fleet_after_hours, :integer, default: 24
     field :qai_messages_fleet_after_days, :integer, default: 14
 
@@ -100,6 +101,20 @@ defmodule Qlarius.YouData.MeFiles.MeFile do
     me_file
     |> cast(attrs, [:throttle_ad_count, :throttle_days])
     |> validate_throttle()
+    |> maybe_mark_activation_check_due()
+  end
+
+  defp maybe_mark_activation_check_due(changeset) do
+    if Map.has_key?(changeset.changes, :throttle_ad_count) or
+         Map.has_key?(changeset.changes, :throttle_days) do
+      put_change(
+        changeset,
+        :next_activation_check_at,
+        NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+      )
+    else
+      changeset
+    end
   end
 
   # Days of 0 turns off the completed-ad window; only the current-offer cap applies.

@@ -11,7 +11,7 @@ defmodule Qlarius.Sponster.OfferCompletion do
 
   alias Ecto.Multi
   alias Qlarius.Repo
-  alias Qlarius.Sponster.{AdEvent, Offer}
+  alias Qlarius.Sponster.{AdEvent, Offer, Offers}
   alias Qlarius.Sponster.Campaigns.{CampaignPubSub, TargetPopulation}
   alias Qlarius.Wallets.MeFileStatsBroadcaster
 
@@ -36,6 +36,7 @@ defmodule Qlarius.Sponster.OfferCompletion do
       create_next_offer_and_delete_original(offer, completed_at)
     else
       Repo.delete(offer)
+      if offer.is_throttled, do: Offers.mark_me_files_due_now([offer.me_file_id])
       MeFileStatsBroadcaster.broadcast_offers_updated(offer.me_file_id)
       {:ok, :run_complete}
     end
@@ -111,6 +112,10 @@ defmodule Qlarius.Sponster.OfferCompletion do
     |> Repo.transaction()
     |> case do
       {:ok, %{create_next: new_offer}} ->
+        if original_offer.is_throttled do
+          Offers.mark_me_files_due_now([original_offer.me_file_id])
+        end
+
         {:ok, {:next_offer, new_offer}}
 
       {:error, _failed_operation, reason, _changes} ->

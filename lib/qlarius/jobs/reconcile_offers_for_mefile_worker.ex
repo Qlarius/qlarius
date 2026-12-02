@@ -36,12 +36,24 @@ defmodule Qlarius.Jobs.ReconcileOffersForMeFileWorker do
     {created_count, deleted_count} =
       reconcile_offers(me_file_id, eligible_bids, current_populations)
 
+    activated_count =
+      if created_count > 0 or deleted_count > 0 do
+        Offers.activate_pending_for_me_file(me_file_id)
+      else
+        0
+      end
+
     Logger.info(
-      "ReconcileOffersForMeFileWorker: Created #{created_count}, deleted #{deleted_count} offers for me_file #{me_file_id}"
+      "ReconcileOffersForMeFileWorker: Created #{created_count}, deleted #{deleted_count}, activated #{activated_count} offers for me_file #{me_file_id}"
     )
 
     if created_count > 0 or deleted_count > 0 do
       MeFileStatsBroadcaster.broadcast_offers_updated(me_file_id)
+    end
+
+    if activated_count > 0 do
+      MeFileStatsBroadcaster.broadcast_stats_updated(me_file_id)
+      CampaignPubSub.broadcast_offers_activated()
     end
 
     Qlarius.Qai.Onboarding.maybe_schedule_essentials_check(me_file_id)
@@ -109,8 +121,6 @@ defmodule Qlarius.Jobs.ReconcileOffersForMeFileWorker do
       )
       |> Repo.all()
 
-    is_new_user = Enum.empty?(existing_offers)
-
     existing_keys =
       Enum.map(existing_offers, fn o ->
         {o.campaign_id, o.media_run_id, o.target_band_id}
@@ -134,7 +144,6 @@ defmodule Qlarius.Jobs.ReconcileOffersForMeFileWorker do
         me_file_id,
         eligible_bids,
         keys_to_add,
-        is_new_user,
         snapshots_by_band
       )
 
@@ -147,7 +156,6 @@ defmodule Qlarius.Jobs.ReconcileOffersForMeFileWorker do
          me_file_id,
          eligible_bids,
          keys_to_add,
-         is_new_user,
          snapshots_by_band
        ) do
     if keys_to_add == [] do
@@ -195,8 +203,6 @@ defmodule Qlarius.Jobs.ReconcileOffersForMeFileWorker do
           }
         end)
 
-      offers_to_create = apply_new_user_activation(offers_to_create, is_new_user, me_file_id)
-
       {count, _} =
         Repo.insert_all(Offer, offers_to_create,
           on_conflict: :nothing,
@@ -211,24 +217,6 @@ defmodule Qlarius.Jobs.ReconcileOffersForMeFileWorker do
 
       count
     end
-  end
-
-  defp apply_new_user_activation(offers, false, _me_file_id), do: offers
-
-  defp apply_new_user_activation(offers, true, me_file_id) do
-    split_new_user_activation(offers, Offers.throttle_settings(me_file_id).limit)
-  end
-
-  defp split_new_user_activation(offers, throttle_limit) do
-    {unthrottled, throttled} = Enum.split_with(offers, fn offer -> !offer.is_throttled end)
-
-    activated_unthrottled = Enum.map(unthrottled, &Map.put(&1, :is_current, true))
-
-    {activated_throttled, pending_throttled} = Enum.split(throttled, throttle_limit)
-
-    activated_throttled = Enum.map(activated_throttled, &Map.put(&1, :is_current, true))
-
-    activated_unthrottled ++ activated_throttled ++ pending_throttled
   end
 
   defp delete_invalid_offers(_me_file_id, existing_offers, keys_to_remove) do
