@@ -480,10 +480,10 @@ defmodule QlariusWeb.HiLive do
             />
           </figure>
           <div class="p-6">
-            <h2 class="text-3xl font-bold mb-3">Sell your attention.</h2>
+            <h2 class="text-2xl font-bold mb-3 tracking-tight">Sell your attention.</h2>
             <p class="text-base-content/70 text-lg">
-              Let advertisers buy attention directly from the source -
-              <span class="font-extrabold">you.</span>
+              Advertisers buy attention directly from
+              <span class="font-extrabold"> you.</span>
             </p>
             <div class="flex justify-center mt-4">
               <img src="/images/Sponster_logo_color_horiz.svg" alt="Sponster" class="h-8 w-auto" />
@@ -507,7 +507,7 @@ defmodule QlariusWeb.HiLive do
             />
           </figure>
           <div class="p-6">
-            <h2 class="text-3xl font-bold mb-3">Fuel your wallet.</h2>
+            <h2 class="text-2xl font-bold mb-3 tracking-tight">Fuel your wallet.</h2>
             <p class="text-base-content/70 text-lg">
               Collect ad revenues into your Qadabra wallet.
             </p>
@@ -533,9 +533,9 @@ defmodule QlariusWeb.HiLive do
             />
           </figure>
           <div class="p-6">
-            <h2 class="text-3xl font-bold mb-3">Buy your media.</h2>
+            <h2 class="text-2xl font-bold mb-3 tracking-tight">Buy your media.</h2>
             <p class="text-base-content/70 text-lg">
-              Use funds to buy access to your favorite media.
+              Use funds to access the media you love.
             </p>
             <div class="flex justify-center mt-4">
               <img src="/images/Tiqit_logo_color_horiz.svg" alt="Tiqit" class="h-8 w-auto" />
@@ -559,7 +559,7 @@ defmodule QlariusWeb.HiLive do
             />
           </figure>
           <div class="p-6">
-            <h2 class="text-3xl font-bold mb-3">Own your data.</h2>
+            <h2 class="text-3xl font-bold mb-3 tracking-tighter">Own your data.</h2>
             <p class="text-base-content/70 text-lg">
               Absolute privacy and ownership of your data.
             </p>
