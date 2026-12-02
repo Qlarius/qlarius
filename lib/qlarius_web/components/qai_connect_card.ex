@@ -7,6 +7,8 @@ defmodule QlariusWeb.Components.QaiConnectCard do
 
   attr :id, :string, default: "qai-connect-card"
   attr :connected, :boolean, default: false
+  attr :signed_in, :boolean, default: true
+  attr :auth_href, :string, default: nil
   attr :compact, :boolean, default: false
   attr :welcome, :boolean, default: false
   attr :continue_href, :string, default: nil
@@ -83,6 +85,32 @@ defmodule QlariusWeb.Components.QaiConnectCard do
           <% end %>
         </div>
       <% else %>
+        <div
+          :if={not @signed_in and @auth_href}
+          id={"#{@id}-auth-prompt"}
+          class="rounded-2xl border border-primary/25 bg-primary/5 p-4 space-y-3 text-left"
+        >
+          <div class="space-y-1">
+            <p class="text-sm font-semibold text-base-content">
+              New to Qadabra, or not signed in?
+            </p>
+            <p class="text-xs leading-relaxed text-base-content/75">
+              Sign in or create a free Qadabra account so Qai can connect to your MeFile and alert you when Sponster ads are ready.
+            </p>
+          </div>
+
+          <.link
+            navigate={@auth_href}
+            class="btn btn-primary w-full rounded-full text-sm font-semibold"
+          >
+            Sign in or create an account
+          </.link>
+
+          <p class="text-[11px] leading-relaxed text-base-content/60 text-center">
+            Already have a Qadabra account? You can text Qai from your registered phone below.
+          </p>
+        </div>
+
         <%= if is_nil(@phone) do %>
           <div class="rounded-2xl bg-base-200/70 p-4 text-sm text-base-content/75">
             Qai Messages isn't enabled in this environment yet. You can still chat with Qai anytime inside the app.

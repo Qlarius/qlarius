@@ -42,9 +42,13 @@ defmodule QlariusWeb.QaiConnectLive do
         <.qai_connect_card
           id="standalone-qai-connect"
           connected={@connected}
+          signed_in={@signed_in?}
+          auth_href={if(@signed_in?, do: nil, else: ~p"/connect?return_to=/text/qai")}
           welcome={@welcome?}
-          continue_href={if(@signed_in?, do: ~p"/home", else: ~p"/connect")}
-          continue_label={if(@signed_in?, do: "Continue to Qadabra", else: "Sign in to Qadabra")}
+          continue_href={if(@signed_in?, do: ~p"/home", else: ~p"/connect?return_to=/text/qai")}
+          continue_label={
+            if(@signed_in?, do: "Continue to Qadabra", else: "Sign in or create an account")
+          }
           skip_href={if(@signed_in?, do: ~p"/home", else: ~p"/")}
           skip_label={if(@welcome?, do: "Skip for now", else: "Back to Qadabra")}
         />

@@ -207,7 +207,7 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
         _ =
           Messaging.send_message(
             from_number,
-            "Yo! I'm Qai, the Qadabra AI concierge. I don't recognize this number yet — set up your Qadabra account in 60 seconds and text me right back: #{connect_url}"
+            "Yo! I'm Qai, the Qadabra concierge. Sign in or create your Qadabra account to connect with me here, then text me right back: #{connect_url}"
           )
 
         :ok

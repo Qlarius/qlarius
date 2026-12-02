@@ -268,20 +268,39 @@ defmodule Qlarius.Qai.MessagingTest do
   end
 
   describe "ProcessQaiInboundMessageWorker" do
-    test "replies with signup invite for unregistered phone numbers" do
-      job = %Oban.Job{
-        args: %{
-          "external_id" => "unreg_1",
-          "from_number" => "+15550109999",
-          "content" => "Yo Qai"
-        }
-      }
+    test "replies with generic, rate-limited sign-in/register invite for unregistered phone numbers" do
+      phone = "+15550109999"
 
-      assert :ok = ProcessQaiInboundMessageWorker.perform(job)
+      for i <- 1..3 do
+        assert :ok =
+                 ProcessQaiInboundMessageWorker.perform(%Oban.Job{
+                   args: %{
+                     "external_id" => "unreg_#{i}",
+                     "from_number" => phone,
+                     "content" => "Yo Qai"
+                   }
+                 })
+      end
 
-      [msg] = Local.list_messages("+15550109999")
-      assert msg.content =~ "don't recognize this number"
+      # 4th message within 24h is rate-limited
+      assert :ok =
+               ProcessQaiInboundMessageWorker.perform(%Oban.Job{
+                 args: %{
+                   "external_id" => "unreg_4",
+                   "from_number" => phone,
+                   "content" => "Yo Qai"
+                 }
+               })
+
+      msgs = Local.list_messages(phone)
+      assert length(msgs) == 3
+
+      [msg | _] = msgs
+      assert msg.content =~ "Sign in or create your Qadabra account"
       assert msg.content =~ "/connect"
+      refute String.downcase(msg.content) =~ "don't recognize"
+      refute String.downcase(msg.content) =~ "not registered"
+      refute String.downcase(msg.content) =~ "no account"
     end
 
     test "first Yo Qai handshake creates MeFile connection, enables MeCP grant, sends welcome + vCard, and handles STOP/PAUSE/START/FORGET",
@@ -1537,6 +1556,92 @@ defmodule Qlarius.Qai.MessagingTest do
       job = ProcessQaiInboundMessageWorker.build_job(%{"message_id" => 1})
       assert job.changes.queue == "qai_inbound"
       assert ProcessQaiInboundMessageWorker.timeout(%Oban.Job{}) == 120_000
+    end
+
+    test "rate limiter DB failure logs and still sends invite for unregistered sender and reply for registered sender",
+         %{male: male, age: age} do
+      defmodule FailingRateLimiterRepo do
+        def query(_sql, _params) do
+          raise %Postgrex.Error{
+            postgres: %{
+              code: :undefined_table,
+              message: ~s(relation "qai_rate_limit_buckets" does not exist)
+            }
+          }
+        end
+      end
+
+      previous_qai = Application.get_env(:qlarius, :qai, [])
+
+      Application.put_env(
+        :qlarius,
+        :qai,
+        Keyword.put(previous_qai, :rate_limiter_repo, FailingRateLimiterRepo)
+      )
+
+      on_exit(fn -> Application.put_env(:qlarius, :qai, previous_qai) end)
+
+      # 1. Unregistered sender still receives generic invite without AI call
+      unreg_phone = "+15550109888"
+      token = ProcessQaiInboundMessageWorker.encrypt_phone(unreg_phone)
+
+      unreg_log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert :ok =
+                   ProcessQaiInboundMessageWorker.perform(%Oban.Job{
+                     args: %{
+                       "unregistered" => true,
+                       "encrypted_from" => token,
+                       "external_id" => "unreg_limiter_err_1",
+                       "provider" => "local"
+                     }
+                   })
+        end)
+
+      assert unreg_log =~ "Qai.RateLimiter check_bucket failed open"
+      assert unreg_log =~ "undefined_table"
+
+      [invite] = Local.list_messages(unreg_phone)
+      assert invite.content =~ "Sign in or create your Qadabra account"
+      assert invite.content =~ "/connect"
+
+      # 2. Registered sender conversation turn still receives Qai reply
+      reg_phone = "+15550109889"
+      {user, mf} = create_user!(male, age, reg_phone)
+      {:ok, _grant} = Qai.enable(mf.id, user.id)
+
+      {:ok, _conn} =
+        Messaging.upsert_connection(mf.id, %{
+          provider: "local",
+          status: "active",
+          connected_at: DateTime.utc_now() |> DateTime.truncate(:second)
+        })
+
+      Req.Test.stub(Qlarius.Qai.Anthropic, fn conn ->
+        Req.Test.json(conn, %{
+          "id" => "msg_limiter_fail_safe",
+          "model" => "claude-haiku-4-5-20251001",
+          "stop_reason" => "end_turn",
+          "content" => [%{"type" => "text", "text" => "Still here for you!"}],
+          "usage" => %{"input_tokens" => 10, "output_tokens" => 5}
+        })
+      end)
+
+      reg_log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert :ok =
+                   ProcessQaiInboundMessageWorker.perform(%Oban.Job{
+                     args: %{
+                       "external_id" => "reg_limiter_err_1",
+                       "from_number" => reg_phone,
+                       "content" => "Hey Qai"
+                     }
+                   })
+        end)
+
+      assert reg_log =~ "Qai.RateLimiter check_bucket failed open"
+      [reply] = Local.list_messages(reg_phone)
+      assert reply.content =~ "Still here for you!"
     end
   end
 end

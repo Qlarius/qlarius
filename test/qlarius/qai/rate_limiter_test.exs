@@ -1,8 +1,41 @@
 defmodule Qlarius.Qai.RateLimiterTest do
-  use Qlarius.DataCase, async: true
+  use Qlarius.DataCase, async: false
+
+  import ExUnit.CaptureLog
 
   alias Qlarius.Qai.RateLimiter
   alias Qlarius.YouData.MeFiles.MeFile
+
+  defmodule MissingTableRepo do
+    def query(_sql, _params) do
+      {:error,
+       %Postgrex.Error{
+         postgres: %{
+           code: :undefined_table,
+           message: ~s(relation "qai_rate_limit_buckets" does not exist)
+         }
+       }}
+    end
+
+    def delete_all(_queryable) do
+      raise %Postgrex.Error{
+        postgres: %{
+          code: :undefined_table,
+          message: ~s(relation "qai_rate_limit_buckets" does not exist)
+        }
+      }
+    end
+  end
+
+  defmodule RaisingRepo do
+    def query(_sql, _params) do
+      raise DBConnection.ConnectionError, message: "connection not available"
+    end
+
+    def delete_all(_queryable) do
+      raise DBConnection.ConnectionError, message: "connection not available"
+    end
+  end
 
   test "enforces persistent burst and daily limits and resets after window expiry" do
     me_file = Repo.insert!(%MeFile{})
@@ -31,5 +64,44 @@ defmodule Qlarius.Qai.RateLimiterTest do
     end
 
     assert {:error, :burst_limit} = RateLimiter.check_turn(me_file.id, :web, now)
+  end
+
+  test "fails open and logs when query returns Postgrex 42P01 missing relation" do
+    me_file = Repo.insert!(%MeFile{})
+    put_rate_limiter_repo(MissingTableRepo)
+
+    log =
+      capture_log(fn ->
+        assert :ok = RateLimiter.check_bucket("qai:unregistered:abc123", 86_400, 3)
+        assert :ok = RateLimiter.check_turn(me_file.id, :messages)
+        assert 0 == RateLimiter.prune_expired()
+      end)
+
+    assert log =~ "Qai.RateLimiter check_bucket failed open"
+    assert log =~ "undefined_table"
+    assert log =~ "qai_rate_limit_buckets"
+    assert log =~ "Qai.RateLimiter prune_expired failed open"
+  end
+
+  test "fails open and logs when repo raises a connection error" do
+    me_file = Repo.insert!(%MeFile{})
+    put_rate_limiter_repo(RaisingRepo)
+
+    log =
+      capture_log(fn ->
+        assert :ok = RateLimiter.check_bucket("qai:burst:#{me_file.id}", 60, 5)
+        assert :ok = RateLimiter.check_turn(me_file.id, :web)
+        assert 0 == RateLimiter.prune_expired()
+      end)
+
+    assert log =~ "Qai.RateLimiter check_bucket failed open"
+    assert log =~ "DBConnection.ConnectionError"
+    assert log =~ "Qai.RateLimiter prune_expired failed open"
+  end
+
+  defp put_rate_limiter_repo(mod) do
+    previous = Application.get_env(:qlarius, :qai, [])
+    Application.put_env(:qlarius, :qai, Keyword.put(previous, :rate_limiter_repo, mod))
+    on_exit(fn -> Application.put_env(:qlarius, :qai, previous) end)
   end
 end
