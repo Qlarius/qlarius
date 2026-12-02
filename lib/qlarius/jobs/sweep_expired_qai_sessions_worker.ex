@@ -10,6 +10,7 @@ defmodule Qlarius.Jobs.SweepExpiredQaiSessionsWorker do
 
   require Logger
 
+  alias Qlarius.Accounts
   alias Qlarius.Qai.{RateLimiter, Sessions}
 
   @impl Oban.Worker
@@ -36,6 +37,7 @@ defmodule Qlarius.Jobs.SweepExpiredQaiSessionsWorker do
     end
 
     _ = RateLimiter.prune_expired()
+    _ = Accounts.prune_expired_qai_signin_tokens()
 
     :ok
   end

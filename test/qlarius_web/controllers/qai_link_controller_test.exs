@@ -1,9 +1,12 @@
 defmodule QlariusWeb.QaiLinkControllerTest do
   use QlariusWeb.ConnCase, async: true
 
+  alias Qlarius.Accounts
+  alias Qlarius.Accounts.UserToken
   alias Qlarius.Repo
   alias Qlarius.YouData.Surveys.Survey
   alias Qlarius.YouData.Traits.{Trait, TraitCategory}
+  alias QlariusWeb.UserAuth
 
   @imessage_ua "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0"
   @browser_ua "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
@@ -109,6 +112,171 @@ defmodule QlariusWeb.QaiLinkControllerTest do
         b_conn = build_conn() |> put_req_header("user-agent", @imessage_ua) |> get(path)
         assert html_response(b_conn, 200) =~ ~s(property="og:title" content="#{expected_title}")
       end
+    end
+  end
+
+  describe "GET & POST /go/signin/:token (on-demand zero-OTP Qai sign-in)" do
+    defp create_signin_user! do
+      sex_parent =
+        Repo.get(Trait, 1) ||
+          Repo.insert!(%Trait{
+            id: 1,
+            trait_name: "Sex",
+            input_type: "text",
+            display_order: 1,
+            modified_by: 0,
+            added_by: 0
+          })
+
+      age_parent =
+        Repo.get(Trait, 93) ||
+          Repo.insert!(%Trait{
+            id: 93,
+            trait_name: "Age",
+            input_type: "text",
+            display_order: 1,
+            modified_by: 0,
+            added_by: 0
+          })
+
+      male =
+        Repo.insert!(%Trait{
+          parent_trait_id: sex_parent.id,
+          trait_name: "Male",
+          input_type: "text",
+          display_order: 1,
+          modified_by: 0,
+          added_by: 0
+        })
+
+      age =
+        Repo.insert!(%Trait{
+          parent_trait_id: age_parent.id,
+          trait_name: "35",
+          input_type: "text",
+          display_order: 1,
+          modified_by: 0,
+          added_by: 0
+        })
+
+      {:ok, %{user: user}} =
+        Accounts.register_new_user(%{
+          alias: "signin-link-#{System.unique_integer([:positive])}",
+          date_of_birth: ~D[1990-01-01],
+          mobile_number: "+1555010#{Enum.random(1000..9999)}",
+          sex_trait_id: male.id,
+          age_trait_id: age.id
+        })
+
+      user
+    end
+
+    test "link preview crawlers get generic OG card and do NOT consume the token", %{conn: conn} do
+      user = create_signin_user!()
+      token = Accounts.generate_qai_signin_token(user, "/ads")
+
+      bot_conn =
+        conn
+        |> put_req_header("user-agent", @imessage_ua)
+        |> get(~p"/go/signin/#{token}")
+
+      body = html_response(bot_conn, 200)
+      assert body =~ ~s(property="og:title" content="Sign in to Qadabra")
+      refute body =~ user.alias
+      assert get_resp_header(bot_conn, "cache-control") == ["no-store, private"]
+      assert get_resp_header(bot_conn, "referrer-policy") == ["no-referrer"]
+
+      # Token is still valid after bot preview
+      assert {:ok, %{user_id: user_id, return_to: "/ads"}} = Accounts.peek_qai_signin_token(token)
+      assert user_id == user.id
+    end
+
+    test "GET renders POST confirmation page without consuming; POST signs in with remember_me, redirects to destination, and burns token",
+         %{conn: conn} do
+      user = create_signin_user!()
+      token = Accounts.generate_qai_signin_token(user, "/ads")
+
+      # GET renders confirmation button and does not burn token or sign in
+      get_conn =
+        conn
+        |> put_req_header("user-agent", @browser_ua)
+        |> get(~p"/go/signin/#{token}")
+
+      html = html_response(get_conn, 200)
+      assert html =~ "Sign in to Qadabra"
+      assert html =~ "Continue to Sponster Ads"
+      assert html =~ ~s(method="post")
+      assert html =~ ~s(action="/go/signin/#{token}")
+      refute html =~ user.alias
+      assert is_nil(get_session(get_conn, :user_token))
+      assert {:ok, _} = Accounts.peek_qai_signin_token(token)
+
+      # POST confirms, creates remember_me cookie, redirects to /ads
+      post_conn =
+        build_conn()
+        |> put_req_header("user-agent", @browser_ua)
+        |> post(~p"/go/signin/#{token}")
+
+      assert redirected_to(post_conn, 302) == "/ads"
+      assert is_binary(get_session(post_conn, :user_token))
+      assert Map.has_key?(post_conn.resp_cookies, UserAuth.remember_me_cookie())
+      assert post_conn.resp_cookies[UserAuth.remember_me_cookie()].max_age == 60 * 60 * 24 * 60
+
+      # Token is single-use: second POST or GET fails
+      assert :error == Accounts.peek_qai_signin_token(token)
+
+      replay_conn =
+        build_conn()
+        |> put_req_header("user-agent", @browser_ua)
+        |> post(~p"/go/signin/#{token}")
+
+      assert redirected_to(replay_conn, 302) == "/connect"
+      assert Phoenix.Flash.get(replay_conn.assigns.flash, :error) =~ "expired or was already used"
+    end
+
+    test "expired tokens show expired page on GET, fail on POST, and are pruned by prune_expired_qai_signin_tokens",
+         %{conn: conn} do
+      import Ecto.Query
+
+      user = create_signin_user!()
+      token = Accounts.generate_qai_signin_token(user, "/me_file_builder")
+
+      old_ts = DateTime.add(DateTime.utc_now(), -15, :minute) |> DateTime.truncate(:second)
+
+      from(t in UserToken, where: t.user_id == ^user.id and t.context == "qai_signin")
+      |> Repo.update_all(set: [inserted_at: old_ts])
+
+      get_conn =
+        conn
+        |> put_req_header("user-agent", @browser_ua)
+        |> get(~p"/go/signin/#{token}")
+
+      html = html_response(get_conn, 200)
+      assert html =~ "Sign-in link expired"
+      assert html =~ ~s(href="/connect")
+
+      post_conn =
+        build_conn()
+        |> put_req_header("user-agent", @browser_ua)
+        |> post(~p"/go/signin/#{token}")
+
+      assert redirected_to(post_conn, 302) == "/connect"
+
+      assert Accounts.prune_expired_qai_signin_tokens() >= 1
+    end
+
+    test "GET redirects directly to return_to when browser is already signed in as the same user",
+         %{conn: conn} do
+      user = create_signin_user!()
+      token = Accounts.generate_qai_signin_token(user, "/me_file_builder?trait_id=42")
+
+      authed_conn =
+        conn
+        |> log_in_user(user)
+        |> put_req_header("user-agent", @browser_ua)
+        |> get(~p"/go/signin/#{token}")
+
+      assert redirected_to(authed_conn, 302) == "/me_file_builder?trait_id=42"
     end
   end
 end

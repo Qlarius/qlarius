@@ -296,7 +296,7 @@ defmodule Qlarius.Qai.MessagingTest do
       assert length(msgs) == 3
 
       [msg | _] = msgs
-      assert msg.content =~ "Sign in or create your Qadabra account"
+      assert msg.content =~ "Sign in or create your Qadabra account in under 2 minutes"
       assert msg.content =~ "/connect"
       refute String.downcase(msg.content) =~ "don't recognize"
       refute String.downcase(msg.content) =~ "not registered"
@@ -1642,6 +1642,104 @@ defmodule Qlarius.Qai.MessagingTest do
       assert reg_log =~ "Qai.RateLimiter check_bucket failed open"
       [reply] = Local.list_messages(reg_phone)
       assert reply.content =~ "Still here for you!"
+    end
+
+    test "instant 'sign in' command sends zero-LLM one-time link, redacts stored token, rate-limits, and respects opted_out",
+         %{male: male, age: age} do
+      phone = "+15550109870"
+      {user, mf} = create_user!(male, age, phone)
+
+      {:ok, conn} =
+        Messaging.upsert_connection(mf.id, %{
+          provider: "local",
+          status: "active",
+          connected_at: DateTime.utc_now() |> DateTime.truncate(:second)
+        })
+
+      assert :ok =
+               ProcessQaiInboundMessageWorker.perform(%Oban.Job{
+                 args: %{
+                   "external_id" => "signin_cmd_1",
+                   "from_number" => phone,
+                   "content" => "Sign in"
+                 }
+               })
+
+      outbound = Local.list_messages(phone)
+      url_msg = Enum.find(outbound, &(&1.content =~ "/go/signin/"))
+      assert url_msg != nil
+
+      [_, token] = Regex.run(~r|/go/signin/([A-Za-z0-9_-]+)|, url_msg.content)
+
+      assert {:ok, %{user_id: token_user_id, return_to: "/home"}} =
+               Qlarius.Accounts.peek_qai_signin_token(token)
+
+      assert token_user_id == user.id
+
+      # Persisted assistant message redacts raw bearer token
+      session = Sessions.get_messages_session(mf.id)
+      saved_assistant = Sessions.list_messages(session.id) |> List.last()
+      assert saved_assistant.role == "assistant"
+      assert saved_assistant.content =~ "/go/signin/[redacted]"
+      refute saved_assistant.content =~ token
+
+      # Opted-out users do not receive sign-in links until START/Yo Qai
+      {:ok, _} = Messaging.opt_out_connection(conn)
+      Local.clear()
+
+      assert :ok =
+               ProcessQaiInboundMessageWorker.perform(%Oban.Job{
+                 args: %{
+                   "external_id" => "signin_cmd_opted_out",
+                   "from_number" => phone,
+                   "content" => "login"
+                 }
+               })
+
+      assert Local.list_messages(phone) == []
+    end
+
+    test "create_sign_in_link tool mints token for true_user (proxy-safe) with destination and enforces hourly limit",
+         %{male: male, age: age} do
+      admin_phone = "+15550109871"
+      {admin, _admin_mf} = create_user!(male, age, admin_phone)
+      {proxy, proxy_mf} = create_user!(male, age, nil)
+
+      {:ok, conn} =
+        Messaging.upsert_connection(proxy_mf.id, %{
+          provider: "local",
+          status: "active",
+          connected_at: DateTime.utc_now() |> DateTime.truncate(:second)
+        })
+
+      {:ok, grant} = Qai.enable(proxy_mf.id, admin.id)
+
+      handler =
+        Qlarius.Qai.Messaging.Tools.handler(proxy, proxy_mf, grant, conn, true_user: admin)
+
+      {text, is_error} = handler.("create_sign_in_link", %{"destination" => "ads"})
+      refute is_error
+      assert text =~ "/go/signin/"
+
+      [_, token] = Regex.run(~r|/go/signin/([A-Za-z0-9_-]+)|, text)
+
+      assert {:ok, %{user_id: token_user_id, return_to: "/ads"}} =
+               Qlarius.Accounts.peek_qai_signin_token(token)
+
+      # Minted for true_user (admin), never the proxy user directly
+      assert token_user_id == admin.id
+
+      # Remaining 4 within the hour succeed, 6th is rate-limited
+      for _ <- 2..5 do
+        {_t, err} =
+          handler.("create_sign_in_link", %{"destination" => "/me_file_builder?trait_id=7"})
+
+        refute err
+      end
+
+      {limit_text, limit_err} = handler.("create_sign_in_link", %{"destination" => "mefile"})
+      assert limit_err
+      assert limit_text =~ "limit reached"
     end
   end
 end

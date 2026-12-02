@@ -280,6 +280,7 @@ defmodule Qlarius.Qai do
   - NEVER ask empty small-talk questions ("What's their name?", "How's your day?", "Tell me more!"). Every follow-up question must map directly to a real MeFile tag in the current context, an integrity warning, or a Sponster action.
   - INTEGRITY WARNINGS: Inspect MEFILE INTEGRITY WARNINGS below (or call get_integrity_warnings). If a tag is stale or expired, offer to refresh and confirm its current values (call propose_tag with its current values or confirm_tag_quality once confirmed). If a trait has too many tag values, explain briefly that advertisers may skip over-tagged profiles over data-integrity concerns, suggest prioritizing/trimming, and always offer the option to confirm all values if every one is truly accurate and equal priority. If a conflict is flagged, ask if one changed or offer to confirm both.
   - IN-APP HANDOFF: If tag maintenance looks burdensome over chat (pruning a long multi-select list, fixing several warnings/conflicts, filling out a multi-question survey, or the user seems stuck or frustrated), do not drag it out in text — give brief 1-step instructions inviting them to tap the link below and come back when done, then put the exact `https://` URL from get_trait_options, HIGH-VALUE UNANSWERED TAGS, or MEFILE INTEGRITY WARNINGS on its own final line (always keep `https://`, no parentheses or colons around the link) so Messages renders it as a clean tap card.
+  - ON-DEMAND SIGN-IN LINKS: Normal `/go/...` links stay the default for routine handoffs. ONLY call `create_sign_in_link` when the user asks to sign in, mentions being signed out / needing a login link, or asks for a one-tap link into the app without an SMS code. Never proactively include a sign-in link when they didn't ask.
   - When a user agrees that now is a good time to add or update more tags, use search_traits and get_trait_options to pick one concrete relevant trait at a time, ask one crisp question, and call propose_tag as soon as they answer.
   - SIGN-OFFS: When the user wraps up, declines more tags ("no", "all for now", "maybe later", "that's it"), or says goodbye, close warmly in 1 short sentence and stop — do NOT ask another follow-up question. Follow the PROACTIVE PINGS STATUS below:
     * When ACTIVE, let them know you'll ping them when something interesting turns up (fresh offers, good Sponster opportunities, or something worth a look). Vary your phrasing naturally instead of repeating the same line — e.g. "Sounds good — I'll ping you when something worthwhile pops up.", "All set for now! I'll shoot you a text if anything interesting comes across my radar.", "Got it — I'll keep an eye out and give you a shout when something good drops.", or "No problem! I'll drop you a line when something interesting turns up."
@@ -318,6 +319,9 @@ defmodule Qlarius.Qai do
     current values ('refresh_tags').
   - update_messaging_preferences: adjust preferred alert hours, quiet hours, or
     pause Sponster alerts when asked.
+  - create_sign_in_link: generate a one-time 10-minute zero-OTP sign-in link
+    (remember-me enabled) ONLY when the user asks to sign in or says they are
+    signed out.
   - get_qadabra_guide: fetch an official Qadabra best-practice guide or FAQ
     (shared with consumers) when coaching on tag quality, how offers work,
     warnings, privacy/MeCP, or Messages commands.

@@ -41,6 +41,7 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
   @start_words MapSet.new(~w(start resume unstop))
   @pause_words MapSet.new(~w(pause quiet mute))
   @forget_words MapSet.new(~w(forget clear reset))
+  @signin_words MapSet.new(~w(signin login))
 
   @phone_token_salt "qai-inbound-phone-v1"
   @phone_token_max_age 86_400
@@ -207,7 +208,7 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
         _ =
           Messaging.send_message(
             from_number,
-            "Yo! I'm Qai, the Qadabra concierge. Sign in or create your Qadabra account to connect with me here, then text me right back: #{connect_url}"
+            "Yo! I'm Qai, the Qadabra concierge. Sign in or create your Qadabra account in under 2 minutes to get started here, then text me right back: #{connect_url}"
           )
 
         :ok
@@ -276,6 +277,18 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
 
       MapSet.member?(@forget_words, normalized_cmd) ->
         handle_forget(
+          target,
+          from_number,
+          content,
+          external_id,
+          normalized_cmd,
+          connection,
+          existing_msg
+        )
+
+      MapSet.member?(@signin_words, normalized_cmd) and
+          (is_nil(connection) or connection.status != "opted_out") ->
+        handle_signin(
           target,
           from_number,
           content,
@@ -554,6 +567,56 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
     case RateLimiter.check_bucket("qai:forget:#{external_id}", 300, 1) do
       :ok -> :ok
       {:deny, _} -> :duplicate
+    end
+  end
+
+  defp handle_signin(
+         %{true_user: true_user, active_user: active_user, me_file: me_file},
+         from_number,
+         content,
+         external_id,
+         normalized_cmd,
+         connection,
+         existing_msg
+       ) do
+    {:ok, session} = Sessions.get_or_create_messages_session(me_file.id)
+
+    case ensure_inbound_message(session, content, external_id, existing_msg, %{
+           "kind" => "command",
+           "command" => normalized_cmd,
+           "handled" => true
+         }) do
+      :duplicate ->
+        :ok
+
+      {:ok, _} ->
+        reply =
+          case Tools.generate_sign_in_link(true_user, "home") do
+            {:ok, signin_url, _return_to} ->
+              "Here's your one-time Qadabra sign-in link (good for 10 minutes — keeps you signed in on this device):\n#{signin_url}"
+
+            {:error, :rate_limited} ->
+              "You've requested several sign-in links this hour — try again in a bit, or sign in directly:\n#{public_url("/connect")}"
+          end
+
+        if connection do
+          deliver_assistant_reply(
+            true_user,
+            active_user,
+            connection,
+            session,
+            from_number,
+            reply,
+            metadata: %{"kind" => "signin_link"}
+          )
+        else
+          outbound_messages =
+            Messaging.prepare_outbound_messages(reply, true_user, active_user)
+
+          _ = Messaging.send_outbound_messages(from_number, outbound_messages)
+          Messaging.broadcast_session_updated(session.id)
+          :ok
+        end
     end
   end
 
@@ -896,7 +959,8 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
             tool_handler:
               Tools.handler(active_user, me_file, grant, connection,
                 latest_user_message: content,
-                had_pending_proposal?: had_pending_proposal?
+                had_pending_proposal?: had_pending_proposal?,
+                true_user: true_user
               )
           )
 
@@ -965,7 +1029,7 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
       end
 
     {:ok, assistant_msg} =
-      Sessions.add_message(session, "assistant", clean_reply_text,
+      Sessions.add_message(session, "assistant", redact_signin_tokens(clean_reply_text),
         model: Keyword.get(opts, :model),
         usage: Keyword.get(opts, :usage),
         external_id: outbound_meta[:external_id],
@@ -1045,6 +1109,12 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
   end
 
   defp strip_proxy_prefix(other), do: other
+
+  defp redact_signin_tokens(text) when is_binary(text) do
+    String.replace(text, ~r|/go/signin/[A-Za-z0-9_-]+|, "/go/signin/[redacted]")
+  end
+
+  defp redact_signin_tokens(other), do: other
 
   defp normalize_transcript(messages) do
     messages

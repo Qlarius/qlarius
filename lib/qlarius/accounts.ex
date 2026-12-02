@@ -412,6 +412,73 @@ defmodule Qlarius.Accounts do
   end
 
   @doc """
+  Generates a short-lived (10 min), single-use sign-in token for on-demand Qai
+  Messages handoffs. `return_to` is sanitized to a local path.
+  """
+  def generate_qai_signin_token(%User{} = user, return_to \\ "/home") do
+    safe_return_to = Qlarius.Qlink.Urls.sanitize_return_to(return_to) || "/home"
+    {url_token, user_token} = UserToken.build_qai_signin_token(user, safe_return_to)
+    Repo.insert!(user_token)
+    url_token
+  end
+
+  @doc """
+  Non-destructively inspects a Qai sign-in token for `GET` rendering so link
+  previewers and browser prefetches never consume the token.
+  """
+  def peek_qai_signin_token(url_token) when is_binary(url_token) and url_token != "" do
+    query =
+      from t in UserToken.verify_qai_signin_token_query(url_token),
+        select: %{user_id: t.user_id, return_to: t.sent_to}
+
+    case Repo.one(query) do
+      %{user_id: user_id, return_to: return_to} ->
+        {:ok,
+         %{
+           user_id: user_id,
+           return_to: Qlarius.Qlink.Urls.sanitize_return_to(return_to) || "/home"
+         }}
+
+      nil ->
+        :error
+    end
+  end
+
+  def peek_qai_signin_token(_), do: :error
+
+  @doc """
+  Atomically consumes a valid Qai sign-in token on `POST` confirmation.
+  Returns `{:ok, user, return_to}` or `:error`.
+  """
+  def consume_qai_signin_token(url_token) when is_binary(url_token) and url_token != "" do
+    query =
+      from t in UserToken.verify_qai_signin_token_query(url_token),
+        select: {t.user_id, t.sent_to}
+
+    case Repo.delete_all(query) do
+      {1, [{user_id, return_to}]} ->
+        case Repo.get(User, user_id) do
+          %User{} = user ->
+            {:ok, user, Qlarius.Qlink.Urls.sanitize_return_to(return_to) || "/home"}
+
+          nil ->
+            :error
+        end
+
+      _ ->
+        :error
+    end
+  end
+
+  def consume_qai_signin_token(_), do: :error
+
+  @doc "Deletes expired Qai sign-in tokens."
+  def prune_expired_qai_signin_tokens do
+    {deleted, _} = Repo.delete_all(UserToken.expired_qai_signin_tokens_query())
+    deleted
+  end
+
+  @doc """
   Account-deletion hook. Nilifies `me_file_id`, `matching_tags_snapshot`,
   and `session_id` on engagement events so personal trait data does not
   outlive the account, while aggregate history stays intact.

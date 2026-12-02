@@ -105,11 +105,15 @@ defmodule QlariusWeb.QaiMessagingLiveTest do
   end
 
   describe "/text/qai (QaiConnectLive)" do
-    test "prompts signed-out visitors to sign in or create an account alongside the text handoff",
+    test "shows clean text handoff with subtle sign-in/register footer link for signed-out visitors",
          %{conn: conn} do
       {:ok, view, html} = live(conn, ~p"/text/qai")
 
       assert html =~ "Message Qai"
+      assert html =~ "Open Messages"
+      assert html =~ "Yo%20Qai"
+      assert html =~ "<svg"
+      assert html =~ "New to Qadabra?"
 
       assert has_element?(
                view,
@@ -117,12 +121,6 @@ defmodule QlariusWeb.QaiMessagingLiveTest do
                "Sign in or create an account"
              )
 
-      assert html =~
-               "Already have a Qadabra account? You can text Qai from your registered phone below."
-
-      assert html =~ "Open Messages"
-      assert html =~ "Yo%20Qai"
-      assert html =~ "<svg"
       refute html =~ "Connected in Messages"
     end
 

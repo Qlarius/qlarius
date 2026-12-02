@@ -7,6 +7,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
 
   import Ecto.Query
 
+  alias Qlarius.Accounts
   alias Qlarius.MeCP
   alias Qlarius.MeCP.AccessLog
   alias Qlarius.MeCP.Suggestions
@@ -15,8 +16,10 @@ defmodule Qlarius.Qai.Messaging.Tools do
   alias Qlarius.Qai.Guides
   alias Qlarius.Qai.Messaging
   alias Qlarius.Qai.Messaging.Connection
+  alias Qlarius.Qai.RateLimiter
   alias Qlarius.Qai.TagIntegrity
   alias Qlarius.Qai.TagPriorities
+  alias Qlarius.Qlink.Urls
   alias Qlarius.Repo
   alias Qlarius.Sponster.Campaigns.CampaignFilters
   alias Qlarius.Sponster.{Offer, Offers}
@@ -184,6 +187,21 @@ defmodule Qlarius.Qai.Messaging.Tools do
             }
           }
         },
+        %{
+          name: "create_sign_in_link",
+          description:
+            "Generate a short-lived (10 min), one-time, zero-OTP sign-in link that signs the user into Qadabra and remembers their device. ONLY call when the user asks to sign in, says they are signed out, or asks for a one-tap link into the app without an SMS code.",
+          input_schema: %{
+            type: "object",
+            properties: %{
+              destination: %{
+                type: "string",
+                description:
+                  "Optional destination: 'home', 'ads', 'mefile', 'warnings', 'review', 'qai', 'connectors', 'wallet', 'settings', or a local path like '/me_file_builder?trait_id=42'. Defaults to 'home'."
+              }
+            }
+          }
+        },
         Qai.guide_tool_definition()
       ]
   end
@@ -191,6 +209,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
   def handler(user, me_file, grant, %Connection{} = connection, opts \\ []) do
     latest_user_message = Keyword.get(opts, :latest_user_message, "")
     had_pending_proposal? = Keyword.get(opts, :had_pending_proposal?, false)
+    true_user = Keyword.get(opts, :true_user, user)
 
     fn name, input ->
       input = input || %{}
@@ -251,6 +270,9 @@ defmodule Qlarius.Qai.Messaging.Tools do
         "update_messaging_preferences" ->
           handle_update_preferences(me_file, connection, input, latest_user_message)
 
+        "create_sign_in_link" ->
+          handle_create_sign_in_link(true_user, input)
+
         "get_qadabra_guide" ->
           Guides.format_tool_result(input["topic"] || input["slug"] || "")
 
@@ -259,6 +281,59 @@ defmodule Qlarius.Qai.Messaging.Tools do
       end
     end
   end
+
+  @doc """
+  Generates a rate-limited (5/hour), single-use, 10-minute Qai sign-in URL for
+  `true_user` landing at `destination`.
+  """
+  def generate_sign_in_link(true_user, destination \\ "home") do
+    case RateLimiter.check_bucket("qai:signin:#{true_user.id}", 3600, 5) do
+      :ok ->
+        return_to = resolve_signin_destination(destination)
+        token = Accounts.generate_qai_signin_token(true_user, return_to)
+        {:ok, public_url("/go/signin/#{token}"), return_to}
+
+      {:deny, _} ->
+        {:error, :rate_limited}
+    end
+  end
+
+  defp handle_create_sign_in_link(true_user, input) do
+    destination = Map.get(input, "destination") || "home"
+
+    case generate_sign_in_link(true_user, destination) do
+      {:ok, url, _return_to} ->
+        {"One-time sign-in link created (valid for 10 minutes, keeps the user signed in on their device after a 1-tap confirm). Put this exact URL on its own final line:\n#{url}",
+         false}
+
+      {:error, :rate_limited} ->
+        {"Sign-in link limit reached for this hour. The user can wait a little while or sign in at #{public_url("/connect")}.",
+         true}
+    end
+  end
+
+  defp resolve_signin_destination(dest) when is_binary(dest) do
+    trimmed = String.trim(dest)
+
+    case String.downcase(trimmed) do
+      "" -> "/home"
+      "home" -> "/home"
+      "ads" -> "/ads"
+      "sponster" -> "/ads"
+      "mefile" -> "/me_file_builder"
+      "me_file" -> "/me_file_builder"
+      "tags" -> "/me_file_builder"
+      "warnings" -> "/me_file?status=red"
+      "review" -> "/me_file?status=yellow"
+      "qai" -> "/qai"
+      "connectors" -> "/me_file/connectors"
+      "wallet" -> "/wallet"
+      "settings" -> "/settings"
+      _ -> Urls.sanitize_return_to(trimmed) || "/home"
+    end
+  end
+
+  defp resolve_signin_destination(_), do: "/home"
 
   def sponster_summary(me_file) do
     now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)

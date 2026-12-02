@@ -706,6 +706,8 @@ defmodule QlariusWeb.Router do
     get "/go/mefile", QaiLinkController, :mefile
     get "/go/connectors", QaiLinkController, :connectors
     get "/go/qai", QaiLinkController, :qai
+    get "/go/signin/:token", QaiLinkController, :signin
+    post "/go/signin/:token", QaiLinkController, :confirm_signin
 
     live_session :hi,
       on_mount: [
