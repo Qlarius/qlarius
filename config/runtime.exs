@@ -269,6 +269,16 @@ if config_env() != :test do
     messages_max_tokens: 300
 end
 
+# Preview signup (555-123-4568) texts this admin phone instead of the
+# typed number. Empty or missing leaves the trigger as an invalid number.
+catch_phone =
+  case String.trim(System.get_env("PROXY_ACCOUNT_ADMIN_MOBILE_CATCH") || "") do
+    "" -> nil
+    phone -> phone
+  end
+
+config :qlarius, :proxy_account_admin_mobile_catch, catch_phone
+
 # Configure web_push_encryption library
 config :web_push_encryption, :vapid_details,
   subject: System.get_env("VAPID_SUBJECT", "mailto:support@qlarius.com"),

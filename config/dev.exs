@@ -195,7 +195,7 @@ config :qlarius, bypass_phone_verification: true
 # the new user as an active proxy under the given true-user alias.
 # The trigger phone is not persisted. Leave unset in prod/test.
 config :qlarius, :dev_proxy_signup,
-  trigger_phone: "5551234567",
+  trigger_phone: "5551234568",
   true_user_alias: "trae@qlarius.com"
 
 # AuthSheet dev rollout. Enable on all three surfaces we have wired

@@ -204,6 +204,10 @@ defmodule Qlarius.Services.Twilio do
 
   @carrier_reminder "Only valid major US mobile carriers are permitted at this time."
 
+  def invalid_number_message do
+    "This phone number is not valid. #{@carrier_reminder}"
+  end
+
   defp do_validate_carrier(phone_number) do
     case lookup_phone_carrier(phone_number) do
       {:ok, %{valid: false}} ->
@@ -244,7 +248,7 @@ defmodule Qlarius.Services.Twilio do
          "Unable to verify this phone number type (#{type}). #{@carrier_reminder}"}
 
       {:error, :invalid_number} ->
-        {:error, :invalid_number, "This phone number is not valid. #{@carrier_reminder}"}
+        {:error, :invalid_number, invalid_number_message()}
 
       {:error, reason} ->
         Logger.error("Carrier validation failed: #{inspect(reason)}")

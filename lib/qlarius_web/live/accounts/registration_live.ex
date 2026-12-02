@@ -268,12 +268,23 @@ defmodule QlariusWeb.RegistrationLive do
           |> assign(:proxy_offer_user, nil)
           |> assign(:mobile_number_exists, false)
 
-        dispatch_send_verification_code(socket)
+        case DevProxySignup.otp_destination(formatted_phone) do
+          {:ok, destination} -> dispatch_send_verification_code(socket, destination)
+          _ -> dispatch_send_verification_code(socket)
+        end
 
       {:error, :true_user_missing} ->
         {:noreply,
          socket
          |> assign(:mobile_number_error, DevProxySignup.missing_true_user_message())
+         |> assign(:mobile_number_exists, false)
+         |> assign(:proxy_offer_user, nil)
+         |> assign(:code_sent, false)}
+
+      :invalid ->
+        {:noreply,
+         socket
+         |> assign(:mobile_number_error, Qlarius.Services.Twilio.invalid_number_message())
          |> assign(:mobile_number_exists, false)
          |> assign(:proxy_offer_user, nil)
          |> assign(:code_sent, false)}
@@ -328,83 +339,113 @@ defmodule QlariusWeb.RegistrationLive do
     # Update assign with the code being verified
     socket = assign(socket, :verification_code, code)
 
-    # Development bypass: Accept "000000" as valid code
-    if bypass_verification && code == "000000" do
-      {:noreply,
-       socket
-       |> assign(:phone_verified, true)
-       |> assign(:carrier_info, %{
-         type: "mobile",
-         valid: true,
-         country_code: "US",
-         carrier_name: "[DEV MODE]",
-         mobile_country_code: "310",
-         mobile_network_code: "000",
-         national_format: AuthSteps.format_phone_number(phone),
-         error_code: nil
-       })
-       |> assign(:verification_code_error, nil)
-       |> put_flash(:info, "[DEV MODE] Phone verified!")}
-    else
-      # Production mode: Use Twilio verification
-      case Qlarius.Services.Twilio.verify_code(formatted_phone, code) do
-        {:ok, :verified} ->
-          case Qlarius.Services.Twilio.validate_carrier(formatted_phone) do
-            {:ok, carrier_info} ->
-              {:noreply,
-               socket
-               |> assign(:phone_verified, true)
-               |> assign(:carrier_info, carrier_info)
-               |> assign(:verification_code_error, nil)
-               |> put_flash(:info, "Phone verified successfully!")}
+    cond do
+      bypass_verification && code == "000000" ->
+        {:noreply,
+         socket
+         |> assign(:phone_verified, true)
+         |> assign(:carrier_info, %{
+           type: "mobile",
+           valid: true,
+           country_code: "US",
+           carrier_name: "[DEV MODE]",
+           mobile_country_code: "310",
+           mobile_network_code: "000",
+           national_format: AuthSteps.format_phone_number(phone),
+           error_code: nil
+         })
+         |> assign(:verification_code_error, nil)
+         |> put_flash(:info, "[DEV MODE] Phone verified!")}
 
-            {:error, :voip_not_allowed, message} ->
-              {:noreply,
-               socket
-               |> assign(:verification_code_error, message)
-               |> assign(:code_sent, false)
-               |> assign(:verification_code, "")
-               |> put_flash(:error, message)}
+      DevProxySignup.otp_destination(formatted_phone) == :invalid ->
+        {:noreply,
+         socket
+         |> assign(:verification_code_error, Qlarius.Services.Twilio.invalid_number_message())
+         |> assign(:code_sent, false)
+         |> assign(:verification_code, "")}
 
-            {:error, :landline_not_allowed, message} ->
-              {:noreply,
-               socket
-               |> assign(:verification_code_error, message)
-               |> assign(:code_sent, false)
-               |> assign(:verification_code, "")
-               |> put_flash(:error, message)}
-
-            {:error, :carrier_not_allowed, message} ->
-              {:noreply,
-               socket
-               |> assign(:verification_code_error, message)
-               |> assign(:code_sent, false)
-               |> assign(:verification_code, "")
-               |> put_flash(:error, message)}
-
-            {:error, :non_us_number, message} ->
-              {:noreply,
-               socket
-               |> assign(:verification_code_error, message)
-               |> assign(:code_sent, false)
-               |> assign(:verification_code, "")
-               |> put_flash(:error, message)}
-
-            {:error, _reason, message} ->
-              {:noreply,
-               socket
-               |> assign(:verification_code_error, message)
-               |> assign(:code_sent, false)
-               |> assign(:verification_code, "")
-               |> put_flash(:error, message)}
+      true ->
+        otp_phone =
+          case DevProxySignup.otp_destination(formatted_phone) do
+            {:ok, destination} -> destination
+            _ -> formatted_phone
           end
 
-        {:error, _reason} ->
-          {:noreply,
-           socket
-           |> assign(:verification_code_error, "Invalid code entered. Please try again.")
-           |> put_flash(:error, "Invalid verification code")}
-      end
+        case Qlarius.Services.Twilio.verify_code(otp_phone, code) do
+          {:ok, :verified} when otp_phone != formatted_phone ->
+            {:noreply,
+             socket
+             |> assign(:phone_verified, true)
+             |> assign(:carrier_info, %{
+               type: "mobile",
+               valid: true,
+               country_code: "US",
+               carrier_name: "mobile",
+               mobile_country_code: nil,
+               mobile_network_code: nil,
+               national_format: AuthSteps.format_phone_number(phone),
+               error_code: nil
+             })
+             |> assign(:verification_code_error, nil)
+             |> put_flash(:info, "Phone verified successfully!")}
+
+          {:ok, :verified} ->
+            case Qlarius.Services.Twilio.validate_carrier(formatted_phone) do
+              {:ok, carrier_info} ->
+                {:noreply,
+                 socket
+                 |> assign(:phone_verified, true)
+                 |> assign(:carrier_info, carrier_info)
+                 |> assign(:verification_code_error, nil)
+                 |> put_flash(:info, "Phone verified successfully!")}
+
+              {:error, :voip_not_allowed, message} ->
+                {:noreply,
+                 socket
+                 |> assign(:verification_code_error, message)
+                 |> assign(:code_sent, false)
+                 |> assign(:verification_code, "")
+                 |> put_flash(:error, message)}
+
+              {:error, :landline_not_allowed, message} ->
+                {:noreply,
+                 socket
+                 |> assign(:verification_code_error, message)
+                 |> assign(:code_sent, false)
+                 |> assign(:verification_code, "")
+                 |> put_flash(:error, message)}
+
+              {:error, :carrier_not_allowed, message} ->
+                {:noreply,
+                 socket
+                 |> assign(:verification_code_error, message)
+                 |> assign(:code_sent, false)
+                 |> assign(:verification_code, "")
+                 |> put_flash(:error, message)}
+
+              {:error, :non_us_number, message} ->
+                {:noreply,
+                 socket
+                 |> assign(:verification_code_error, message)
+                 |> assign(:code_sent, false)
+                 |> assign(:verification_code, "")
+                 |> put_flash(:error, message)}
+
+              {:error, _reason, message} ->
+                {:noreply,
+                 socket
+                 |> assign(:verification_code_error, message)
+                 |> assign(:code_sent, false)
+                 |> assign(:verification_code, "")
+                 |> put_flash(:error, message)}
+            end
+
+          {:error, _reason} ->
+            {:noreply,
+             socket
+             |> assign(:verification_code_error, "Invalid code entered. Please try again.")
+             |> put_flash(:error, "Invalid verification code")}
+        end
     end
   end
 
@@ -712,9 +753,10 @@ defmodule QlariusWeb.RegistrationLive do
     end
   end
 
-  defp dispatch_send_verification_code(socket) do
+  defp dispatch_send_verification_code(socket, destination \\ nil) do
     phone = socket.assigns.mobile_number
-    formatted_phone = if String.starts_with?(phone, "+"), do: phone, else: "+1#{phone}"
+    typed_phone = if String.starts_with?(phone, "+"), do: phone, else: "+1#{phone}"
+    formatted_phone = destination || typed_phone
     bypass_verification = Application.get_env(:qlarius, :bypass_phone_verification, false)
 
     if bypass_verification do

@@ -344,6 +344,19 @@ defmodule QlariusWeb.Components.AuthSheet do
 
         {:noreply, assign(socket, :mobile_number_error, "Enter a valid 10-digit number.")}
 
+      DevProxySignup.otp_destination(formatted) == :invalid ->
+        AuditLog.log(:"send_code.denied", %{
+          phone: formatted,
+          ip: ip,
+          surface: surface,
+          reason: :invalid_number
+        })
+
+        {:noreply,
+         socket
+         |> assign(:state, :carrier_rejected)
+         |> assign(:carrier_rejection_message, Twilio.invalid_number_message())}
+
       true ->
         # Order matters: check per-phone first so we don't leak IP-bucket
         # state to users who can't even pass the phone gate, and so a
@@ -351,7 +364,10 @@ defmodule QlariusWeb.Components.AuthSheet do
         # the per-phone limit for attempted victims.
         case rate_check_send_code(formatted, ip) do
           :ok ->
-            maybe_gate_send_code(socket, formatted)
+            case DevProxySignup.otp_destination(formatted) do
+              {:ok, destination} -> dispatch_send_code(socket, formatted, destination)
+              _ -> maybe_gate_send_code(socket, formatted)
+            end
 
           {:denied, reason, retry_after_s} ->
             AuditLog.log(:"send_code.denied", %{
@@ -600,15 +616,35 @@ defmodule QlariusWeb.Components.AuthSheet do
     bypass = Application.get_env(:qlarius, :bypass_phone_verification, false)
 
     otp_result =
-      if bypass and code == "000000" do
-        {:ok, :verified}
-      else
-        Twilio.verify_code(formatted, code)
+      cond do
+        bypass and code == "000000" ->
+          {:ok, :verified}
+
+        true ->
+          case DevProxySignup.otp_destination(formatted) do
+            {:ok, destination} -> Twilio.verify_code(destination, code)
+            :invalid -> {:error, :invalid_preview}
+            _ -> Twilio.verify_code(formatted, code)
+          end
       end
 
     case otp_result do
       {:ok, :verified} ->
         handle_verified(socket, formatted, bypass)
+
+      {:error, :invalid_preview} ->
+        AuditLog.log(:"verify_code.denied", %{
+          phone: formatted,
+          ip: socket.assigns.client_ip,
+          surface: socket.assigns.surface,
+          reason: :invalid_number
+        })
+
+        {:noreply,
+         socket
+         |> assign(:state, :carrier_rejected)
+         |> assign(:verification_code, "")
+         |> assign(:carrier_rejection_message, Twilio.invalid_number_message())}
 
       {:error, _reason} ->
         AuditLog.log(:"verify_code.denied", %{
@@ -643,6 +679,22 @@ defmodule QlariusWeb.Components.AuthSheet do
   end
 
   defp handle_verified(socket, formatted_phone, false = _bypass) do
+    case DevProxySignup.otp_destination(formatted_phone) do
+      {:ok, _destination} ->
+        branch_on_user(socket, formatted_phone, %{
+          type: "mobile",
+          valid: true,
+          country_code: "US",
+          carrier_name: "mobile",
+          error_code: nil
+        })
+
+      _ ->
+        handle_verified_carrier(socket, formatted_phone)
+    end
+  end
+
+  defp handle_verified_carrier(socket, formatted_phone) do
     case socket.assigns[:pending_carrier_info] do
       %{} = carrier_info ->
         socket
@@ -712,6 +764,21 @@ defmodule QlariusWeb.Components.AuthSheet do
          |> assign(:true_user_id, nil)
          |> assign(:verification_code, "")
          |> assign(:verification_code_error, DevProxySignup.missing_true_user_message())}
+
+      :invalid ->
+        AuditLog.log(:"verify_code.denied", %{
+          phone: formatted_phone,
+          ip: ip,
+          surface: surface,
+          reason: :invalid_number
+        })
+
+        {:noreply,
+         socket
+         |> assign(:true_user_id, nil)
+         |> assign(:state, :carrier_rejected)
+         |> assign(:verification_code, "")
+         |> assign(:carrier_rejection_message, Twilio.invalid_number_message())}
 
       :ignore ->
         branch_on_existing_or_signup(assign(socket, :true_user_id, nil), formatted_phone)
@@ -1016,7 +1083,8 @@ defmodule QlariusWeb.Components.AuthSheet do
   # Misc helpers
   # --------------------------------------------------------------------
 
-  defp dispatch_send_code(socket, formatted_phone) do
+  defp dispatch_send_code(socket, formatted_phone, destination \\ nil) do
+    sms_phone = destination || formatted_phone
     bypass = Application.get_env(:qlarius, :bypass_phone_verification, false)
     ip = socket.assigns.client_ip
     surface = socket.assigns.surface
@@ -1039,7 +1107,7 @@ defmodule QlariusWeb.Components.AuthSheet do
 
       allowed_reply
     else
-      case Twilio.send_verification_code(formatted_phone) do
+      case Twilio.send_verification_code(sms_phone) do
         {:ok, _resp} ->
           AuditLog.log(:"send_code.allowed", %{
             phone: formatted_phone,
