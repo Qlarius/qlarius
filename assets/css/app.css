@@ -2304,6 +2304,47 @@
     @apply mx-auto w-full max-w-[347px];
   }
 
+  /* Under both lists: the pin, D and $ that appear on the ads, in a quiet box. */
+  .ads-legend {
+    @apply mx-auto mt-8 w-full max-w-[347px] rounded-2xl px-5 py-4;
+    background-color: color-mix(in oklab, var(--color-base-content) 4%, transparent);
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 9%, transparent);
+  }
+
+  .ads-legend__title {
+    @apply mb-3 text-[11px] font-semibold uppercase tracking-wider text-base-content/45;
+  }
+
+  .ads-legend__list {
+    @apply m-0 flex list-none flex-col gap-3 p-0;
+  }
+
+  .ads-legend__item {
+    @apply flex items-center gap-3;
+  }
+
+  .ads-legend__mark {
+    @apply flex size-6 shrink-0 items-center justify-center;
+  }
+
+  .ads-legend__label {
+    @apply text-[13px] leading-snug text-base-content/75;
+  }
+
+  .ads-legend__note {
+    @apply text-base-content/45;
+  }
+
+  @container ads-board (min-width: 66.875rem) {
+    .ads-board[data-both="true"] .ads-legend {
+      @apply max-w-3xl;
+    }
+
+    .ads-board[data-both="true"] .ads-legend__list {
+      @apply flex-row flex-wrap gap-x-8 gap-y-3;
+    }
+  }
+
   /* Light cards: white letter on a quiet gray disc. Dark cards: the letter
      matches the ad surface, and the disc is a step lighter so it stays readable.
      The letter is taken out of the row's line box, so a video line and a

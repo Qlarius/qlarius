@@ -399,6 +399,8 @@ defmodule QlariusWeb.AdsLive do
               <% end %>
             </section>
           </div>
+
+          <.ads_legend />
         </div>
       </Layouts.mobile>
 
@@ -416,6 +418,48 @@ defmodule QlariusWeb.AdsLive do
         />
       <% end %>
     </div>
+    """
+  end
+
+  # The marks on each ad, once, under both lists.
+  defp ads_legend(assigns) do
+    ~H"""
+    <section class="ads-legend" aria-labelledby="ads-legend-title">
+      <h2 id="ads-legend-title" class="ads-legend__title">What the marks mean</h2>
+      <ul class="ads-legend__list">
+        <li class="ads-legend__item">
+          <span class="ads-legend__mark">
+            <.icon name="hero-map-pin-solid" class="size-5 text-blue-400" />
+          </span>
+          <span class="ads-legend__label">
+            Geo-based <span class="ads-legend__note">(on zip code)</span>
+          </span>
+        </li>
+        <li class="ads-legend__item">
+          <span class="ads-legend__mark">
+            <span class="offer-indicator-directory offer-indicator-directory--md" aria-hidden="true">
+              <span class="offer-indicator-directory__mark">D</span>
+            </span>
+          </span>
+          <span class="ads-legend__label">
+            Directory ad <span class="ads-legend__note">(demo)</span>
+          </span>
+        </li>
+        <li class="ads-legend__item">
+          <span class="ads-legend__mark">
+            <span
+              class="inline-flex size-5 items-center justify-center rounded-full bg-green-600 text-xs font-bold leading-none text-white"
+              aria-hidden="true"
+            >
+              $
+            </span>
+          </span>
+          <span class="ads-legend__label">
+            Payable <span class="ads-legend__note">(for cashout after Beta)</span>
+          </span>
+        </li>
+      </ul>
+    </section>
     """
   end
 
