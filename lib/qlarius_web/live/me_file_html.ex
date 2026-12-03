@@ -424,7 +424,9 @@ defmodule QlariusWeb.MeFileHTML do
                 </span>
                 <span class="tag-quality__text">{reason.text}</span>
               </div>
-              <span :if={!confirmed_warning_tone(reason)} class="tag-quality__text">{reason.text}</span>
+              <span :if={!confirmed_warning_tone(reason)} class="tag-quality__text">
+                {reason.text}
+              </span>
               <span :if={reason.check == :confirmed} class="tag-quality__confirmed">
                 Confirmed as accurate {confirmed_on(Map.get(reason, :confirmed_at), @timezone)}.
               </span>
@@ -977,35 +979,35 @@ defmodule QlariusWeb.MeFileHTML do
             phx-click={!@readonly && editable_parent_trait?(parent_trait_name) && "edit_tags"}
             phx-value-id={!@readonly && editable_parent_trait?(parent_trait_name) && parent_trait_id}
           >
-            <div class="min-w-0 flex-1">
-              <p class="mefile-row__label">
-                <.trait_signal
-                  :if={tags_traits != []}
-                  quality={Map.get(@quality, parent_trait_id)}
-                  inline
-                />
-                {parent_trait_name}
-              </p>
-              <p :if={tags_traits != []} class="mefile-row__value">
-                {Enum.map_join(tags_traits, " · ", fn {_tag_id, tag_value, _order} -> tag_value end)}
-              </p>
-              <p
-                :if={tags_traits == []}
-                class="mefile-row__empty empty-trait-header-strobe"
-                style={"--animation-delay: #{rem(abs(parent_trait_id), 2000)}ms"}
-              >
-                {QlariusWeb.Components.TraitComponents.empty_tag_tease_message()}
-              </p>
-              <p
-                :if={Map.get(@match_notes, parent_trait_id)}
-                class="trait-match"
-                title={Map.get(@match_notes, parent_trait_id)}
-              >
-                {Map.get(@match_notes, parent_trait_id)}
-              </p>
-              <p :if={Map.get(@nudges, parent_trait_id)} class="trait-nudge">
-                {Map.get(@nudges, parent_trait_id)}
-              </p>
+            <div class="mefile-row__main">
+              <.trait_signal
+                :if={tags_traits != []}
+                quality={Map.get(@quality, parent_trait_id)}
+                inline
+              />
+              <div class="mefile-row__copy">
+                <p class="mefile-row__label">{parent_trait_name}</p>
+                <p :if={tags_traits != []} class="mefile-row__value">
+                  {Enum.map_join(tags_traits, " · ", fn {_tag_id, tag_value, _order} -> tag_value end)}
+                </p>
+                <p
+                  :if={tags_traits == []}
+                  class="mefile-row__empty empty-trait-header-strobe"
+                  style={"--animation-delay: #{rem(abs(parent_trait_id), 2000)}ms"}
+                >
+                  {QlariusWeb.Components.TraitComponents.empty_tag_tease_message()}
+                </p>
+                <p
+                  :if={Map.get(@match_notes, parent_trait_id)}
+                  class="trait-match"
+                  title={Map.get(@match_notes, parent_trait_id)}
+                >
+                  {Map.get(@match_notes, parent_trait_id)}
+                </p>
+                <p :if={Map.get(@nudges, parent_trait_id)} class="trait-nudge">
+                  {Map.get(@nudges, parent_trait_id)}
+                </p>
+              </div>
             </div>
             <%!-- Skip before the chevron, so the chevron stays the row's last mark --%>
             <button
@@ -1035,7 +1037,7 @@ defmodule QlariusWeb.MeFileHTML do
           </li>
         </ul>
       <% _ -> %>
-        <div class={["flex flex-row flex-wrap gap-2", @inset_class, @bare && "trait-tags--bare"]}>
+        <div class={["flex flex-row flex-wrap gap-3", @inset_class, @bare && "trait-tags--bare"]}>
           <.trait_tag
             :for={
               {parent_trait_id, parent_trait_name, _parent_trait_display_order, tags_traits} <-
