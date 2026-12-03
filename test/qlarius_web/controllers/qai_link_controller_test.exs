@@ -43,79 +43,86 @@ defmodule QlariusWeb.QaiLinkControllerTest do
     %{trait: trait, survey: survey}
   end
 
+  defp assert_public_og_handoff(conn, expected_target, expected_title, expected_image) do
+    body = html_response(conn, 200)
+
+    assert get_resp_header(conn, "cache-control") == ["public, max-age=300"]
+    assert get_resp_header(conn, "set-cookie") == []
+
+    assert body =~ ~s(property="og:title" content="#{expected_title}")
+    assert body =~ ~s(property="og:image:type" content="image/png")
+    assert body =~ ~s(property="og:image:width" content="1200")
+    assert body =~ ~s(property="og:image:height" content="630")
+    assert body =~ ~s(name="twitter:card" content="summary_large_image")
+    assert body =~ expected_image
+    assert body =~ ~s[window.location.replace(#{Jason.encode!(expected_target)})]
+    assert body =~ ~s(href="#{expected_target}")
+    refute body =~ "http-equiv=\"refresh\""
+  end
+
   describe "GET /go/trait/:id" do
-    test "redirects real browsers straight to MeFile Builder with trait_id", %{
-      conn: conn,
-      trait: trait
-    } do
-      conn =
-        conn
-        |> put_req_header("user-agent", @browser_ua)
-        |> get(~p"/go/trait/#{trait.id}")
+    test "serves cookie-free 200 OG card with instant JS redirect for both Safari and crawler UAs",
+         %{trait: trait} do
+      for ua <- [@browser_ua, @imessage_ua] do
+        conn =
+          build_conn()
+          |> put_req_header("user-agent", ua)
+          |> get(~p"/go/trait/#{trait.id}")
 
-      assert redirected_to(conn, 302) == "/me_file_builder?trait_id=#{trait.id}"
-    end
-
-    test "returns Open Graph preview HTML for Apple Messages link crawler", %{
-      conn: conn,
-      trait: trait
-    } do
-      conn =
-        conn
-        |> put_req_header("user-agent", @imessage_ua)
-        |> get(~p"/go/trait/#{trait.id}")
-
-      body = html_response(conn, 200)
-      assert body =~ ~s(property="og:title" content="Meats Preferences — MeFile Builder")
-      assert body =~ ~s(property="og:image")
-      assert body =~ "/images/qadabra_app_icon_512.png"
+        assert_public_og_handoff(
+          conn,
+          "/me_file_builder?trait_id=#{trait.id}",
+          "Meats Preferences — MeFile Builder",
+          "/images/og/mefile.png"
+        )
+      end
     end
   end
 
   describe "GET /go/survey/:id" do
-    test "redirects browsers to survey_id and returns OG card for link previews", %{
-      conn: conn,
-      survey: survey
-    } do
-      browser_conn =
-        conn
-        |> put_req_header("user-agent", @browser_ua)
-        |> get(~p"/go/survey/#{survey.id}")
+    test "serves cookie-free 200 OG card with instant JS redirect for both Safari and crawler UAs",
+         %{survey: survey} do
+      for ua <- [@browser_ua, @imessage_ua] do
+        conn =
+          build_conn()
+          |> put_req_header("user-agent", ua)
+          |> get(~p"/go/survey/#{survey.id}")
 
-      assert redirected_to(browser_conn, 302) == "/me_file_builder?survey_id=#{survey.id}"
-
-      bot_conn =
-        build_conn()
-        |> put_req_header("user-agent", @imessage_ua)
-        |> get(~p"/go/survey/#{survey.id}")
-
-      body = html_response(bot_conn, 200)
-      assert body =~ ~s(property="og:title" content="Strong Start Essentials — MeFile Builder")
+        assert_public_og_handoff(
+          conn,
+          "/me_file_builder?survey_id=#{survey.id}",
+          "Strong Start Essentials — MeFile Builder",
+          "/images/og/mefile.png"
+        )
+      end
     end
   end
 
   describe "static /go/* shortcuts" do
-    test "redirects browsers and serves OG cards for warnings, review, ads, and mefile", %{
-      conn: conn
-    } do
-      for {path, expected_redirect, expected_title} <- [
-            {"/go/warnings", "/me_file?status=red", "Review MeFile Warnings — Qadabra"},
-            {"/go/review", "/me_file?status=yellow", "Review MeFile Tags — Qadabra"},
-            {"/go/ads", "/ads", "Live Sponster Ads — Qadabra"},
-            {"/go/mefile", "/me_file_builder", "MeFile Builder — Qadabra"},
-            {"/go/connectors", "/me_file/connectors", "Connect Your AI (MeCP) — Qadabra"},
-            {"/go/qai", "/qai", "Chat with Qai — Qadabra"},
-            {"/go/wallet", "/wallet", "My Wallet — Qadabra"},
-            {"/go/notifications", "/settings?setting=notifications", "Notifications — Qadabra"},
-            {"/go/referrals", "/referrals", "Referrals — Qadabra"},
-            {"/go/home", "/home", "Qadabra"},
-            {"/go/connect", "/connect", "Sign in or Create Account — Qadabra"}
-          ] do
-        r_conn = conn |> put_req_header("user-agent", @browser_ua) |> get(path)
-        assert redirected_to(r_conn, 302) == expected_redirect
-
-        b_conn = build_conn() |> put_req_header("user-agent", @imessage_ua) |> get(path)
-        assert html_response(b_conn, 200) =~ ~s(property="og:title" content="#{expected_title}")
+    test "serves cookie-free 200 OG cards with mapped 1200x630 images and JS redirect for all shortcuts" do
+      for {path, expected_target, expected_title, expected_image} <- [
+            {"/go/warnings", "/me_file?status=red", "Review MeFile Warnings — Qadabra",
+             "/images/og/mefile.png"},
+            {"/go/review", "/me_file?status=yellow", "Review MeFile Tags — Qadabra",
+             "/images/og/mefile.png"},
+            {"/go/ads", "/ads", "Live Sponster Ads — Qadabra", "/images/og/ads.png"},
+            {"/go/mefile", "/me_file_builder", "MeFile Builder — Qadabra",
+             "/images/og/mefile.png"},
+            {"/go/connectors", "/me_file/connectors", "Connect Your AI (MeCP) — Qadabra",
+             "/images/og/connectors.png"},
+            {"/go/qai", "/qai", "Chat with Qai — Qadabra", "/images/og/brand-qai.png"},
+            {"/go/wallet", "/wallet", "My Wallet — Qadabra", "/images/og/wallet.png"},
+            {"/go/notifications", "/settings?setting=notifications", "Notifications — Qadabra",
+             "/images/og/default.png"},
+            {"/go/referrals", "/referrals", "Referrals — Qadabra",
+             "/images/og/brand-qadabra-crowd.png"},
+            {"/go/home", "/home", "Qadabra", "/images/og/default.png"},
+            {"/go/connect", "/connect", "Sign in or Create Account — Qadabra",
+             "/images/og/connect.png"}
+          ],
+          ua <- [@browser_ua, @imessage_ua] do
+        conn = build_conn() |> put_req_header("user-agent", ua) |> get(path)
+        assert_public_og_handoff(conn, expected_target, expected_title, expected_image)
       end
     end
   end
@@ -187,6 +194,9 @@ defmodule QlariusWeb.QaiLinkControllerTest do
 
       body = html_response(bot_conn, 200)
       assert body =~ ~s(property="og:title" content="Sign in to Qadabra")
+      assert body =~ "/images/og/connect.png"
+      assert body =~ ~s(property="og:image:width" content="1200")
+      assert body =~ ~s(name="twitter:card" content="summary_large_image")
       refute body =~ user.alias
       assert get_resp_header(bot_conn, "cache-control") == ["no-store, private"]
       assert get_resp_header(bot_conn, "referrer-policy") == ["no-referrer"]
@@ -196,12 +206,12 @@ defmodule QlariusWeb.QaiLinkControllerTest do
       assert user_id == user.id
     end
 
-    test "GET renders POST confirmation page without consuming; POST signs in with remember_me, redirects to destination, and burns token",
+    test "GET renders POST confirmation page with OG card without consuming; POST signs in with remember_me, redirects to destination, and burns token",
          %{conn: conn} do
       user = create_signin_user!()
       token = Accounts.generate_qai_signin_token(user, "/ads")
 
-      # GET renders confirmation button and does not burn token or sign in
+      # GET renders confirmation button + OG card (for Safari LinkPresentation) and does not burn token or sign in
       get_conn =
         conn
         |> put_req_header("user-agent", @browser_ua)
@@ -209,6 +219,8 @@ defmodule QlariusWeb.QaiLinkControllerTest do
 
       html = html_response(get_conn, 200)
       assert html =~ "Sign in to Qadabra"
+      assert html =~ "/images/og/connect.png"
+      assert html =~ ~s(name="twitter:card" content="summary_large_image")
       assert html =~ "Continue to Sponster Ads"
       assert html =~ ~s(method="post")
       assert html =~ ~s(action="/go/signin/#{token}")

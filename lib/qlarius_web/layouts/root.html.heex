@@ -59,6 +59,22 @@
     <link rel="icon" type="image/png" href="/images/favicon.png" sizes="32x32" />
     <link rel="apple-touch-icon" sizes="180x180" href="/images/qlarius_app_icon_180.png" />
     <link rel="manifest" href={~p"/app-manifest.webmanifest"} />
+    <%= if og = assigns[:og_meta] do %>
+      <meta name="description" content={og.description} />
+      <meta property="og:type" content="website" />
+      <meta property="og:site_name" content="Qadabra" />
+      <meta property="og:title" content={og.title} />
+      <meta property="og:description" content={og.description} />
+      <meta property="og:url" content={og.url} />
+      <meta property="og:image" content={og.image} />
+      <meta property="og:image:type" content="image/png" />
+      <meta property="og:image:width" content="1200" />
+      <meta property="og:image:height" content="630" />
+      <meta name="twitter:card" content="summary_large_image" />
+      <meta name="twitter:title" content={og.title} />
+      <meta name="twitter:description" content={og.description} />
+      <meta name="twitter:image" content={og.image} />
+    <% end %>
     <%!-- Omit live_title `default` so a missing join `t` does not overwrite SSR title. --%>
     <.live_title>
       {assigns[:page_title] || "Qadabra"}

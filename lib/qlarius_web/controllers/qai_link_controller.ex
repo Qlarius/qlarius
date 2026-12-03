@@ -2,11 +2,13 @@ defmodule QlariusWeb.QaiLinkController do
   @moduledoc """
   Short public handoff links for Qai Messages (iMessage / RCS / SMS).
 
-  Link-preview crawlers (Apple Messages, Android Messages, WhatsApp, Slack, etc.)
-  receive a lightweight `200 OK` HTML page with Open Graph tags derived strictly
-  from public catalog names (never private user data) so iMessage renders a clean
-  tappable card instead of a raw query-string URL. Real browsers immediately
-  `302` redirect into the target Qadabra page.
+  Public `/go/*` routes always return a lightweight, cookie-free `200 OK` HTML
+  page with `1200x630` Open Graph (`summary_large_image`) metadata derived
+  strictly from public catalog names (never private user data), plus an
+  immediate client-side redirect (`window.location.replace`) and tappable
+  fallback link for humans. Avoiding User-Agent-sniffed `302` redirects ensures
+  modern Apple Messages `LinkPresentation` (which uses a standard Safari UA
+  with JavaScript disabled) always receives the rich link card.
   """
 
   use QlariusWeb, :controller
@@ -21,6 +23,10 @@ defmodule QlariusWeb.QaiLinkController do
 
   @preview_bot_regex ~r/facebookexternalhit|facebot|twitterbot|applebot|whatsapp|slackbot|discordbot|telegrambot|linkedinbot|pinterest|googlebot|bingpreview|embedly|vkshare|outbrain|quora|messagesviewservice|linkpresentation|cfnetwork/i
 
+  @default_og_image "/images/og/default.png"
+  @og_image_width 1200
+  @og_image_height 630
+
   def trait(conn, %{"id" => raw_id}) do
     case parse_positive_int(raw_id) do
       {:ok, id} ->
@@ -31,22 +37,25 @@ defmodule QlariusWeb.QaiLinkController do
             %Trait{trait_name: name} when is_binary(name) and name != "" ->
               %{
                 title: "#{name} — MeFile Builder",
-                description: "Tap to update your #{name} tags in Qadabra."
+                description: "Tap to update your #{name} tags in Qadabra.",
+                image: "/images/og/mefile.png"
               }
 
             _ ->
               %{
                 title: "MeFile Builder — Qadabra",
-                description: "Tap to update your MeFile tags in Qadabra."
+                description: "Tap to update your MeFile tags in Qadabra.",
+                image: "/images/og/mefile.png"
               }
           end
 
-        respond_or_redirect(conn, target, meta)
+        render_handoff(conn, target, meta)
 
       :error ->
-        respond_or_redirect(conn, "/me_file_builder", %{
+        render_handoff(conn, "/me_file_builder", %{
           title: "MeFile Builder — Qadabra",
-          description: "Tap to update your MeFile tags in Qadabra."
+          description: "Tap to update your MeFile tags in Qadabra.",
+          image: "/images/og/mefile.png"
         })
     end
   end
@@ -61,112 +70,129 @@ defmodule QlariusWeb.QaiLinkController do
             %Survey{name: name} when is_binary(name) and name != "" ->
               %{
                 title: "#{name} — MeFile Builder",
-                description: "Tap to complete #{name} in Qadabra."
+                description: "Tap to complete #{name} in Qadabra.",
+                image: "/images/og/mefile.png"
               }
 
             _ ->
               %{
                 title: "MeFile Survey — Qadabra",
-                description: "Tap to complete your survey in Qadabra."
+                description: "Tap to complete your survey in Qadabra.",
+                image: "/images/og/mefile.png"
               }
           end
 
-        respond_or_redirect(conn, target, meta)
+        render_handoff(conn, target, meta)
 
       :error ->
-        respond_or_redirect(conn, "/me_file_builder", %{
+        render_handoff(conn, "/me_file_builder", %{
           title: "MeFile Builder — Qadabra",
-          description: "Tap to update your MeFile tags in Qadabra."
+          description: "Tap to update your MeFile tags in Qadabra.",
+          image: "/images/og/mefile.png"
         })
     end
   end
 
   def warnings(conn, _params) do
-    respond_or_redirect(conn, "/me_file?status=red", %{
+    render_handoff(conn, "/me_file?status=red", %{
       title: "Review MeFile Warnings — Qadabra",
-      description: "Tap to review flagged tags in your MeFile."
+      description: "Tap to review flagged tags in your MeFile.",
+      image: "/images/og/mefile.png"
     })
   end
 
   def review(conn, _params) do
-    respond_or_redirect(conn, "/me_file?status=yellow", %{
+    render_handoff(conn, "/me_file?status=yellow", %{
       title: "Review MeFile Tags — Qadabra",
-      description: "Tap to refresh or confirm tags in your MeFile."
+      description: "Tap to refresh or confirm tags in your MeFile.",
+      image: "/images/og/mefile.png"
     })
   end
 
   def ads(conn, _params) do
-    respond_or_redirect(conn, "/ads", %{
+    render_handoff(conn, "/ads", %{
       title: "Live Sponster Ads — Qadabra",
-      description: "Tap to view your live Sponster offers in Qadabra."
+      description: "Tap to view your live Sponster offers in Qadabra.",
+      image: "/images/og/ads.png"
     })
   end
 
   def mefile(conn, _params) do
-    respond_or_redirect(conn, "/me_file_builder", %{
+    render_handoff(conn, "/me_file_builder", %{
       title: "MeFile Builder — Qadabra",
-      description: "Tap to update your MeFile tags in Qadabra."
+      description: "Tap to update your MeFile tags in Qadabra.",
+      image: "/images/og/mefile.png"
     })
   end
 
   def connectors(conn, _params) do
-    respond_or_redirect(conn, "/me_file/connectors", %{
+    render_handoff(conn, "/me_file/connectors", %{
       title: "Connect Your AI (MeCP) — Qadabra",
       description:
-        "Link Qai & your MeFile to another AI on a private, need-to-know basis (do-not-remember by default)."
+        "Link Qai & your MeFile to another AI on a private, need-to-know basis (do-not-remember by default).",
+      image: "/images/og/connectors.png"
     })
   end
 
   def qai(conn, _params) do
-    respond_or_redirect(conn, "/qai", %{
+    render_handoff(conn, "/qai", %{
       title: "Chat with Qai — Qadabra",
-      description: "Open Qai directly inside the Qadabra app."
+      description: "Open Qai directly inside the Qadabra app.",
+      image: "/images/og/brand-qai.png"
     })
   end
 
   def connect(conn, _params) do
-    respond_or_redirect(conn, "/connect", %{
+    render_handoff(conn, "/connect", %{
       title: "Sign in or Create Account — Qadabra",
-      description: "Set up or sign in to your Qadabra account in under 2 minutes."
+      description: "Set up or sign in to your Qadabra account in under 2 minutes.",
+      image: "/images/og/connect.png"
     })
   end
 
   def wallet(conn, _params) do
-    respond_or_redirect(conn, "/wallet", %{
+    render_handoff(conn, "/wallet", %{
       title: "My Wallet — Qadabra",
-      description: "View your Qadabra wallet balance and recent activity."
+      description: "View your Qadabra wallet balance and recent activity.",
+      image: "/images/og/wallet.png"
     })
   end
 
   def notifications(conn, _params) do
-    respond_or_redirect(conn, "/settings?setting=notifications", %{
+    render_handoff(conn, "/settings?setting=notifications", %{
       title: "Notifications — Qadabra",
-      description: "Turn on alerts so you catch fresh Sponster ads right away."
+      description: "Turn on alerts so you catch fresh Sponster ads right away.",
+      image: @default_og_image
     })
   end
 
   def referrals(conn, _params) do
-    respond_or_redirect(conn, "/referrals", %{
+    render_handoff(conn, "/referrals", %{
       title: "Referrals — Qadabra",
-      description: "Share your referral link and earn when friends collect Sponster ads."
+      description: "Share your referral link and earn when friends collect Sponster ads.",
+      image: "/images/og/brand-qadabra-crowd.png"
     })
   end
 
   def home(conn, _params) do
-    respond_or_redirect(conn, "/home", %{
+    render_handoff(conn, "/home", %{
       title: "Qadabra",
-      description: "Open Qadabra and add it to your Home Screen for the best experience."
+      description: "Open Qadabra and add it to your Home Screen for the best experience.",
+      image: @default_og_image
     })
   end
 
   def signin(conn, %{"token" => token}) do
     conn = put_signin_security_headers(conn)
 
+    signin_meta = %{
+      title: "Sign in to Qadabra",
+      description: "Tap to continue to Qadabra from Qai Messages.",
+      image: "/images/og/connect.png"
+    }
+
     if link_preview_bot?(conn) do
-      render_og_preview(conn, "/connect", %{
-        title: "Sign in to Qadabra",
-        description: "Tap to continue to Qadabra from Qai Messages."
-      })
+      render_og_preview(conn, "/connect", signin_meta, redirect?: false)
     else
       case Accounts.peek_qai_signin_token(token) do
         {:ok, %{user_id: user_id, return_to: return_to}} ->
@@ -175,7 +201,8 @@ defmodule QlariusWeb.QaiLinkController do
           else
             conn
             |> put_layout(false)
-            |> assign(:page_title, "Sign in to Qadabra")
+            |> assign(:page_title, signin_meta.title)
+            |> assign(:og_meta, build_og_meta(conn, signin_meta))
             |> render(:signin,
               token: token,
               cta_label: signin_cta_label(return_to),
@@ -187,6 +214,7 @@ defmodule QlariusWeb.QaiLinkController do
           conn
           |> put_layout(false)
           |> assign(:page_title, "Sign-in link expired")
+          |> assign(:og_meta, build_og_meta(conn, signin_meta))
           |> render(:signin_expired)
       end
     end
@@ -211,28 +239,41 @@ defmodule QlariusWeb.QaiLinkController do
     end
   end
 
-  defp respond_or_redirect(conn, target_path, meta) do
-    if link_preview_bot?(conn) do
-      render_og_preview(conn, target_path, meta)
-    else
-      redirect(conn, to: target_path)
-    end
+  defp render_handoff(conn, target_path, meta) do
+    conn
+    |> put_resp_header("cache-control", "public, max-age=300")
+    |> put_resp_header("x-content-type-options", "nosniff")
+    |> put_resp_header("referrer-policy", "strict-origin-when-cross-origin")
+    |> render_og_preview(target_path, meta, redirect?: true)
   end
 
-  defp render_og_preview(conn, target_path, meta) do
-    canonical_url = public_url(conn.request_path)
+  defp render_og_preview(conn, target_path, meta, opts) do
+    og = build_og_meta(conn, meta)
     icon_url = public_url("/images/qadabra_app_icon_512.png")
-    title = html_escape(meta.title)
-    description = html_escape(meta.description)
-    escaped_url = html_escape(canonical_url)
+    title = html_escape(og.title)
+    description = html_escape(og.description)
+    escaped_url = html_escape(og.url)
+    escaped_image = html_escape(og.image)
     escaped_icon = html_escape(icon_url)
     escaped_target = html_escape(target_path)
+
+    # Link preview fetchers (including Apple LinkPresentation's WKWebView) run
+    # with JavaScript disabled, so they read the OG tags cleanly without
+    # bouncing into an authenticated route. Real browsers execute the script
+    # immediately and replace the history entry.
+    redirect_script =
+      if Keyword.get(opts, :redirect?, false) do
+        "<script>window.location.replace(#{Jason.encode!(target_path)});</script>"
+      else
+        ""
+      end
 
     html_body = """
     <!DOCTYPE html>
     <html lang="en">
     <head>
       <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1" />
       <title>#{title}</title>
       <meta name="description" content="#{description}" />
       <meta property="og:type" content="website" />
@@ -240,16 +281,18 @@ defmodule QlariusWeb.QaiLinkController do
       <meta property="og:title" content="#{title}" />
       <meta property="og:description" content="#{description}" />
       <meta property="og:url" content="#{escaped_url}" />
-      <meta property="og:image" content="#{escaped_icon}" />
-      <meta property="og:image:width" content="512" />
-      <meta property="og:image:height" content="512" />
-      <meta name="twitter:card" content="summary" />
+      <meta property="og:image" content="#{escaped_image}" />
+      <meta property="og:image:type" content="image/png" />
+      <meta property="og:image:width" content="#{@og_image_width}" />
+      <meta property="og:image:height" content="#{@og_image_height}" />
+      <meta name="twitter:card" content="summary_large_image" />
       <meta name="twitter:title" content="#{title}" />
       <meta name="twitter:description" content="#{description}" />
-      <meta name="twitter:image" content="#{escaped_icon}" />
+      <meta name="twitter:image" content="#{escaped_image}" />
       <link rel="apple-touch-icon" href="#{escaped_icon}" />
     </head>
     <body>
+      #{redirect_script}
       <p><a href="#{escaped_target}">#{title}</a></p>
     </body>
     </html>
@@ -257,22 +300,24 @@ defmodule QlariusWeb.QaiLinkController do
 
     conn
     |> put_resp_content_type("text/html", "utf-8")
-    |> maybe_put_public_preview_cache()
     |> send_resp(200, html_body)
+  end
+
+  defp build_og_meta(conn, meta) do
+    image_path = Map.get(meta, :image) || @default_og_image
+
+    %{
+      title: meta.title,
+      description: meta.description,
+      url: public_url(conn.request_path),
+      image: public_url(image_path)
+    }
   end
 
   defp put_signin_security_headers(conn) do
     conn
     |> put_resp_header("cache-control", "no-store, private")
     |> put_resp_header("referrer-policy", "no-referrer")
-  end
-
-  defp maybe_put_public_preview_cache(conn) do
-    if get_resp_header(conn, "cache-control") == [] do
-      put_resp_header(conn, "cache-control", "public, max-age=300")
-    else
-      conn
-    end
   end
 
   defp already_signed_in_as?(conn, user_id) do

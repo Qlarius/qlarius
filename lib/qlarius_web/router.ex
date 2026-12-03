@@ -24,6 +24,10 @@ defmodule QlariusWeb.Router do
     plug :accepts, ["html", "json"]
   end
 
+  pipeline :public_link_preview do
+    plug :accepts, ["html"]
+  end
+
   pipeline :widgets do
     plug :accepts, ["html"]
     plug :fetch_session
@@ -691,26 +695,32 @@ defmodule QlariusWeb.Router do
     get "/contact.vcf", QaiVCardController, :show
   end
 
+  # Public cookie-free Qai Messages handoff links with 1200x630 Open Graph cards.
+  scope "/go", QlariusWeb do
+    pipe_through [:public_link_preview]
+
+    get "/trait/:id", QaiLinkController, :trait
+    get "/survey/:id", QaiLinkController, :survey
+    get "/warnings", QaiLinkController, :warnings
+    get "/review", QaiLinkController, :review
+    get "/ads", QaiLinkController, :ads
+    get "/mefile", QaiLinkController, :mefile
+    get "/connectors", QaiLinkController, :connectors
+    get "/qai", QaiLinkController, :qai
+    get "/wallet", QaiLinkController, :wallet
+    get "/notifications", QaiLinkController, :notifications
+    get "/referrals", QaiLinkController, :referrals
+    get "/home", QaiLinkController, :home
+    get "/connect", QaiLinkController, :connect
+  end
+
   scope "/", QlariusWeb do
     pipe_through [:browser]
 
     # Stamp publisher referral on .app, then bounce to qadabra.co/sponster.
     get "/go/sponster", SponsterInfoRedirectController, :go
 
-    # Short Qai Messages handoff links with Open Graph cards for iMessage/SMS.
-    get "/go/trait/:id", QaiLinkController, :trait
-    get "/go/survey/:id", QaiLinkController, :survey
-    get "/go/warnings", QaiLinkController, :warnings
-    get "/go/review", QaiLinkController, :review
-    get "/go/ads", QaiLinkController, :ads
-    get "/go/mefile", QaiLinkController, :mefile
-    get "/go/connectors", QaiLinkController, :connectors
-    get "/go/qai", QaiLinkController, :qai
-    get "/go/wallet", QaiLinkController, :wallet
-    get "/go/notifications", QaiLinkController, :notifications
-    get "/go/referrals", QaiLinkController, :referrals
-    get "/go/home", QaiLinkController, :home
-    get "/go/connect", QaiLinkController, :connect
+    # One-time Qai sign-in handoff requires browser session + CSRF.
     get "/go/signin/:token", QaiLinkController, :signin
     post "/go/signin/:token", QaiLinkController, :confirm_signin
 
