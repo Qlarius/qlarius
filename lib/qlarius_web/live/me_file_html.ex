@@ -42,6 +42,10 @@ defmodule QlariusWeb.MeFileHTML do
     if Enum.any?(conflict_reasons(quality), &(&1.status == :red)), do: "red", else: "yellow"
   end
 
+  defp conflict_advertiser_exclusion_sentence do
+    "With a conflict like this, advertisers may choose to exclude your tag from pulling their ads."
+  end
+
   defp conflict_tags(quality) do
     quality
     |> conflict_reasons()
@@ -268,6 +272,7 @@ defmodule QlariusWeb.MeFileHTML do
               </p>
               <span :for={text <- tag.reasons} class="tag-conflicts__reason">{text}</span>
             </div>
+            <span class="tag-conflicts__reason">{conflict_advertiser_exclusion_sentence()}</span>
           </div>
           <div
             :if={@mode != "review" && @trait_in_edit && conflict_reasons(@quality) != []}
@@ -297,6 +302,9 @@ defmodule QlariusWeb.MeFileHTML do
                       <span :for={text <- tag.reasons} class="tag-conflicts__reason">{text}</span>
                     </div>
                   </div>
+                  <span class="tag-conflicts__reason">
+                    {conflict_advertiser_exclusion_sentence()}
+                  </span>
                 </div>
               </:content>
             </.popover>

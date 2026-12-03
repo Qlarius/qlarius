@@ -1,5 +1,5 @@
 defmodule QlariusWeb.TagQualityLiveTest do
-  use QlariusWeb.ConnCase, async: true
+  use QlariusWeb.ConnCase, async: false
 
   import Ecto.Query
   import Phoenix.LiveViewTest
@@ -110,12 +110,16 @@ defmodule QlariusWeb.TagQualityLiveTest do
 
   test "a stale tag shows a red light, the edit sheet explains it, and saving freshens it",
        ctx do
+    sentence =
+      "With a conflict like this, advertisers may choose to exclude your tag from pulling their ads."
+
     me_file = Repo.preload(ctx.user, :me_file).me_file
     {:ok, view, _html} = live(ctx.conn, ~p"/me_file")
     html = render_async(view)
 
     assert html =~ "trait-signal--red"
     assert html =~ "Out of date. Saving confirms these values."
+    refute html =~ sentence
 
     view |> element("#trait-card-#{ctx.income.id}") |> render_click()
     html = render(view)
@@ -123,6 +127,7 @@ defmodule QlariusWeb.TagQualityLiveTest do
     assert html =~ "tag-edit-tag"
     assert html =~ "trait-signal--red"
     assert html =~ "Out of date. Saving confirms these values."
+    refute html =~ sentence
     refute html =~ ~s(name="child_trait_ids[])
 
     view |> element("button", "Edit tag") |> render_click()
@@ -138,6 +143,7 @@ defmodule QlariusWeb.TagQualityLiveTest do
     html = render(view)
     refute html =~ "trait-signal--red"
     refute html =~ "Out of date"
+    refute html =~ sentence
     assert html =~ "trait-signal--green"
 
     saved =
@@ -177,6 +183,9 @@ defmodule QlariusWeb.TagQualityLiveTest do
   end
 
   test "the edit sheet summarizes conflicts behind Show", ctx do
+    sentence =
+      "With a conflict like this, advertisers may choose to exclude your tag from pulling their ads."
+
     category = insert_category!("Cannabis")
 
     formats =
@@ -224,7 +233,9 @@ defmodule QlariusWeb.TagQualityLiveTest do
     assert html =~
              "class=\"tag-conflicts__reason\">&quot;Never&quot; (Frequency) combined with Formats does not make sense.</span>"
 
-    assert length(String.split(html, "tag-conflicts__reason")) == 2
+    assert html =~ sentence
+    assert length(String.split(html, sentence)) == 2
+    assert length(String.split(html, "tag-conflicts__reason")) == 3
     assert has_element?(view, "button", "Confirm")
     refute html =~ ~s(name="child_trait_ids[])
     refute html =~ ~s(class="tag-quality")
@@ -235,6 +246,9 @@ defmodule QlariusWeb.TagQualityLiveTest do
     assert html =~ "Which kinds do you use?"
     assert html =~ "Save"
     assert html =~ ~s(name="child_trait_ids[])
+    assert html =~ "Conflicting tags detected"
+    assert html =~ sentence
+    assert length(String.split(html, sentence)) == 2
     refute has_element?(view, "button", "Confirm")
 
     view |> element("button.btn-lg", "Cancel") |> render_click()
@@ -266,6 +280,9 @@ defmodule QlariusWeb.TagQualityLiveTest do
 
   test "review mode shows conflict warnings as text (not an extra tag card) for conflicts within the same tag",
        ctx do
+    sentence =
+      "With a conflict like this, advertisers may choose to exclude your tag from pulling their ads."
+
     category = insert_category!("Body")
 
     goals =
@@ -307,11 +324,111 @@ defmodule QlariusWeb.TagQualityLiveTest do
     assert html =~ "Review tag"
     assert html =~ "Weight goals are mutually exclusive"
     assert html =~ "Consider prioritizing to 4 or fewer tag values."
+    assert html =~ sentence
+    assert length(String.split(html, sentence)) == 2
 
     doc = Floki.parse_document!(html)
     assert Floki.find(doc, ".tag-review-conflicts .trait-tag") == []
     assert Floki.find(doc, ".tag-review-conflicts .trait-tag__name") == []
     assert Floki.find(doc, ".tag-review-conflicts .trait-tag__values") == []
+  end
+
+  test "soft conflicts include the advertiser exclusion sentence in review and edit modes", ctx do
+    sentence =
+      "With a conflict like this, advertisers may choose to exclude your tag from pulling their ads."
+
+    category = insert_category!("Pets")
+
+    pet_type =
+      category
+      |> insert_trait!("Pet Type")
+      |> Ecto.Changeset.change(input_type: "single_select")
+      |> Repo.update!()
+      |> survey_trait!("What kind of pet?")
+
+    dog = insert_trait!(category, "Dog", parent_trait_id: pet_type.id)
+
+    walking =
+      category
+      |> insert_trait!("Dog Walking Frequency")
+      |> Ecto.Changeset.change(input_type: "single_select")
+      |> Repo.update!()
+      |> survey_trait!("How often do you walk your dog?")
+
+    never = insert_trait!(category, "Never", parent_trait_id: walking.id)
+
+    me_file = Repo.preload(ctx.user, :me_file).me_file
+    insert_tag!(me_file, dog, "Dog")
+    insert_tag!(me_file, never, "Never")
+
+    {:ok, _link} =
+      TraitRelationships.create(%{
+        trait_id: dog.id,
+        related_trait_id: never.id,
+        kind: "conflicts",
+        severity: "soft"
+      })
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/me_file")
+    render_async(view)
+
+    view |> element("#trait-card-#{pet_type.id}") |> render_click()
+    html = render(view)
+
+    assert html =~ "Review tag"
+    assert html =~ "trait-signal--yellow"
+    assert html =~ sentence
+    assert length(String.split(html, sentence)) == 2
+
+    view |> element("button", "Edit tag") |> render_click()
+    html = render(view)
+
+    assert html =~ "Edit tag"
+    assert html =~ "Conflicting tags detected"
+    assert html =~ sentence
+    assert length(String.split(html, sentence)) == 2
+  end
+
+  test "requires warnings do not include the advertiser exclusion sentence", ctx do
+    sentence =
+      "With a conflict like this, advertisers may choose to exclude your tag from pulling their ads."
+
+    category = insert_category!("Health")
+
+    condition =
+      category
+      |> insert_trait!("Condition")
+      |> Ecto.Changeset.change(input_type: "single_select")
+      |> Repo.update!()
+      |> survey_trait!("Do you have a condition?")
+
+    yes = insert_trait!(category, "Yes", parent_trait_id: condition.id)
+
+    medication =
+      category
+      |> insert_trait!("Medication")
+      |> Ecto.Changeset.change(input_type: "single_select")
+      |> Repo.update!()
+      |> survey_trait!("Do you take medication?")
+
+    me_file = Repo.preload(ctx.user, :me_file).me_file
+    insert_tag!(me_file, yes, "Yes")
+
+    {:ok, _link} =
+      TraitRelationships.create(%{
+        trait_id: condition.id,
+        related_trait_id: medication.id,
+        kind: "requires"
+      })
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/me_file")
+    render_async(view)
+    view |> element("#trait-card-#{condition.id}") |> render_click()
+    html = render(view)
+
+    assert html =~ "Review tag"
+    assert html =~ "Usually comes with"
+    refute html =~ sentence
   end
 
   test "a tag with no warning opens ready to edit", ctx do
