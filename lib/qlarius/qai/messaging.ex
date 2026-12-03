@@ -14,7 +14,7 @@ defmodule Qlarius.Qai.Messaging do
   alias Qlarius.Repo
   alias Qlarius.YouData.MeFiles.MeFile
 
-  @default_intro_text "Yo Qai"
+  @default_intro_text "Yo Qai!"
   @default_daily_proactive_limit 180
   @default_daily_llm_turn_limit 20
   @default_messages_max_tokens 300

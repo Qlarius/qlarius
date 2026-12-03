@@ -46,7 +46,7 @@ defmodule QlariusWeb.Webhooks.QaiMessagingControllerTest do
         |> post(~p"/webhooks/qai/sendblue", %{
           "message_handle" => "sb_bad_1",
           "from_number" => "+15551112222",
-          "content" => "Yo Qai"
+          "content" => "Yo Qai!"
         })
 
       assert conn.status == 401
@@ -69,7 +69,7 @@ defmodule QlariusWeb.Webhooks.QaiMessagingControllerTest do
           |> post(~p"/webhooks/qai/sendblue", %{
             "message_handle" => "sb_blank_secret",
             "from_number" => "+15551112222",
-            "content" => "Yo Qai"
+            "content" => "Yo Qai!"
           })
 
         assert resp.status == 401
@@ -86,7 +86,7 @@ defmodule QlariusWeb.Webhooks.QaiMessagingControllerTest do
         "message_handle" => "sb_msg_dedup_1",
         "from_number" => "+15551112222",
         "to_number" => "+15550199999",
-        "content" => "Yo Qai",
+        "content" => "Yo Qai!",
         "is_outbound" => false
       }
 
@@ -111,7 +111,7 @@ defmodule QlariusWeb.Webhooks.QaiMessagingControllerTest do
       {:ok, session} = Sessions.get_or_create_messages_session(me_file.id)
 
       {:ok, _} =
-        Sessions.add_message(session, "user", "Yo Qai", external_id: "sb_msg_dedup_1")
+        Sessions.add_message(session, "user", "Yo Qai!", external_id: "sb_msg_dedup_1")
 
       conn2 =
         build_conn()
@@ -262,7 +262,7 @@ defmodule QlariusWeb.Webhooks.QaiMessagingControllerTest do
         |> post(~p"/webhooks/qai/local", %{
           "external_id" => "local_blocked_1",
           "from_number" => "+15551112222",
-          "content" => "Yo Qai"
+          "content" => "Yo Qai!"
         })
 
       assert resp1.status == 404
@@ -282,7 +282,7 @@ defmodule QlariusWeb.Webhooks.QaiMessagingControllerTest do
         |> post(~p"/webhooks/qai/local", %{
           "external_id" => "local_blocked_2",
           "from_number" => "+15551112222",
-          "content" => "Yo Qai"
+          "content" => "Yo Qai!"
         })
 
       assert resp2.status == 404

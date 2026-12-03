@@ -259,7 +259,7 @@ defmodule Qlarius.Qai.OnboardingTest do
                  args: %{
                    "external_id" => "onb_hs_1",
                    "from_number" => phone,
-                   "content" => "Yo Qai"
+                   "content" => "Yo Qai!"
                  }
                })
 
@@ -314,7 +314,7 @@ defmodule Qlarius.Qai.OnboardingTest do
                  args: %{
                    "external_id" => "onb_ess_a",
                    "from_number" => phone_a,
-                   "content" => "Yo Qai"
+                   "content" => "Yo Qai!"
                  }
                })
 
@@ -347,7 +347,7 @@ defmodule Qlarius.Qai.OnboardingTest do
                  args: %{
                    "external_id" => "onb_ess_b",
                    "from_number" => phone_b,
-                   "content" => "Yo Qai"
+                   "content" => "Yo Qai!"
                  }
                })
 
@@ -381,7 +381,7 @@ defmodule Qlarius.Qai.OnboardingTest do
                  args: %{
                    "external_id" => "onb_later_hs",
                    "from_number" => phone,
-                   "content" => "Yo Qai"
+                   "content" => "Yo Qai!"
                  }
                })
 

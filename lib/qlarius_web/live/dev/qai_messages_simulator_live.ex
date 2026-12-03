@@ -1,7 +1,7 @@
 defmodule QlariusWeb.Dev.QaiMessagesSimulatorLive do
   @moduledoc """
   Dev-only local iMessage/SMS simulator for testing the Qai Messages concierge
-  end-to-end ("Yo Qai" handshake, Qai.vcf card, STOP/PAUSE/FORGET, 2-way Qai
+  end-to-end ("Yo Qai!" handshake, Qai.vcf card, STOP/PAUSE/FORGET, 2-way Qai
   replies, and Sponster alerts) using `Qlarius.Qai.Messaging.Adapters.Local`.
   """
 
@@ -31,7 +31,7 @@ defmodule QlariusWeb.Dev.QaiMessagesSimulatorLive do
      |> assign(:page_title, "Qai Messages Simulator (Dev)")
      |> assign(:users, users)
      |> assign(:phone_number, first_phone)
-     |> assign(:draft, "Yo Qai")
+     |> assign(:draft, "Yo Qai!")
      |> assign(:messages, Local.list_messages(first_phone))
      |> assign(:connection, connection_for_phone(first_phone))}
   end
@@ -168,7 +168,7 @@ defmodule QlariusWeb.Dev.QaiMessagesSimulatorLive do
 
           <div class="flex flex-wrap gap-1.5">
             <button
-              :for={cmd <- ["Yo Qai", "PAUSE", "START", "FORGET", "STOP"]}
+              :for={cmd <- ["Yo Qai!", "PAUSE", "START", "FORGET", "STOP"]}
               type="button"
               phx-click="quick_command"
               phx-value-cmd={cmd}
@@ -205,7 +205,7 @@ defmodule QlariusWeb.Dev.QaiMessagesSimulatorLive do
           </h2>
 
           <p :if={@messages == []} class="text-sm text-base-content/50">
-            No outbound Qai messages recorded for {@phone_number} yet. Send "Yo Qai" above to trigger the handshake and vCard.
+            No outbound Qai messages recorded for {@phone_number} yet. Send "Yo Qai!" above to trigger the handshake and vCard.
           </p>
 
           <div

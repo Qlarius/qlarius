@@ -125,7 +125,7 @@ defmodule QlariusWeb.Components.QaiConnectCard do
 
           <p class="text-xs text-base-content/55">
             Tapping Open Messages pre-fills
-            <span class="font-semibold text-base-content/80">"Yo Qai"</span>
+            <span class="font-semibold text-base-content/80">"Yo Qai!"</span>
             — just hit send.
           </p>
 

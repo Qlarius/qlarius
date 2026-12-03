@@ -169,7 +169,7 @@ defmodule Qlarius.Qai.MessagingTest do
       assert vcf =~ "END:VCARD"
     end
 
-    test "builds Yo Qai SMS URIs for Apple and Android and renders QR SVG" do
+    test "builds Yo Qai! SMS URIs for Apple and Android and renders QR SVG" do
       assert Messaging.sms_uri(:apple) =~ "&body=Yo%20Qai"
       assert Messaging.sms_uri(:android) =~ "?body=Yo%20Qai"
       svg = Messaging.qr_svg(width: 200)
@@ -224,13 +224,13 @@ defmodule Qlarius.Qai.MessagingTest do
               %{
                 external_id: "sb_in_1",
                 from_number: "+15550108888",
-                content: "Yo Qai"
+                content: "Yo Qai!"
               }} =
                Sendblue.parse_inbound(%{
                  "message_handle" => "sb_in_1",
                  "from_number" => "+15550108888",
                  "to_number" => "+15550199999",
-                 "content" => "Yo Qai",
+                 "content" => "Yo Qai!",
                  "is_outbound" => false
                })
     end
@@ -277,7 +277,7 @@ defmodule Qlarius.Qai.MessagingTest do
                    args: %{
                      "external_id" => "unreg_#{i}",
                      "from_number" => phone,
-                     "content" => "Yo Qai"
+                     "content" => "Yo Qai!"
                    }
                  })
       end
@@ -288,7 +288,7 @@ defmodule Qlarius.Qai.MessagingTest do
                  args: %{
                    "external_id" => "unreg_4",
                    "from_number" => phone,
-                   "content" => "Yo Qai"
+                   "content" => "Yo Qai!"
                  }
                })
 
@@ -306,7 +306,7 @@ defmodule Qlarius.Qai.MessagingTest do
       assert link_bubble.content =~ ~r|^https?://[^/]+/go/connect$|
     end
 
-    test "first Yo Qai handshake with live Sponster ads sends welcome bubble + vCard + kickoff bubble + standalone /go/ads card (no tilde)",
+    test "first Yo Qai! handshake with live Sponster ads sends welcome bubble + vCard + kickoff bubble + standalone /go/ads card (no tilde)",
          %{male: male, age: age} do
       phone = "+15550109905"
       {_user, me_file} = create_user!(male, age, phone)
@@ -317,7 +317,7 @@ defmodule Qlarius.Qai.MessagingTest do
                  args: %{
                    "external_id" => "yo_qai_with_ads",
                    "from_number" => phone,
-                   "content" => "Yo Qai"
+                   "content" => "Yo Qai!"
                  }
                })
 
@@ -335,7 +335,7 @@ defmodule Qlarius.Qai.MessagingTest do
       assert ads_link_bubble.content =~ ~r|^https?://[^/]+/go/ads$|
     end
 
-    test "first Yo Qai handshake creates MeFile connection, enables MeCP grant, sends split bubbles + vCard, and handles STOP/PAUSE/START/FORGET",
+    test "first Yo Qai! handshake creates MeFile connection, enables MeCP grant, sends split bubbles + vCard, and handles STOP/PAUSE/START/FORGET",
          %{male: male, age: age} do
       phone = "+15550109902"
       {user, me_file} = create_user!(male, age, phone)
@@ -346,7 +346,7 @@ defmodule Qlarius.Qai.MessagingTest do
         args: %{
           "external_id" => "yo_qai_1",
           "from_number" => phone,
-          "content" => "Yo Qai"
+          "content" => "Yo Qai!"
         }
       }
 
@@ -456,7 +456,7 @@ defmodule Qlarius.Qai.MessagingTest do
         args: %{
           "external_id" => "dup_handshake_1",
           "from_number" => phone,
-          "content" => "Yo Qai"
+          "content" => "Yo Qai!"
         }
       }
 
@@ -548,7 +548,7 @@ defmodule Qlarius.Qai.MessagingTest do
                  args: %{
                    "external_id" => "proxy_yo_1",
                    "from_number" => admin_phone,
-                   "content" => "Yo Qai"
+                   "content" => "Yo Qai!"
                  }
                })
 
@@ -584,7 +584,7 @@ defmodule Qlarius.Qai.MessagingTest do
 
       assert :ok =
                ProcessQaiInboundMessageWorker.perform(%Oban.Job{
-                 args: %{"external_id" => "hs_tag", "from_number" => phone, "content" => "Yo Qai"}
+                 args: %{"external_id" => "hs_tag", "from_number" => phone, "content" => "Yo Qai!"}
                })
 
       step = Agent.start_link(fn -> 0 end) |> elem(1)
@@ -720,7 +720,7 @@ defmodule Qlarius.Qai.MessagingTest do
 
       assert :ok =
                ProcessQaiInboundMessageWorker.perform(%Oban.Job{
-                 args: %{"external_id" => "hs_no", "from_number" => phone, "content" => "Yo Qai"}
+                 args: %{"external_id" => "hs_no", "from_number" => phone, "content" => "Yo Qai!"}
                })
 
       grant = Qai.active_grant(user.id, me_file.id)
@@ -800,7 +800,7 @@ defmodule Qlarius.Qai.MessagingTest do
                  args: %{
                    "external_id" => "hs_cap",
                    "from_number" => phone,
-                   "content" => "Yo Qai"
+                   "content" => "Yo Qai!"
                  }
                })
 
@@ -869,7 +869,7 @@ defmodule Qlarius.Qai.MessagingTest do
                  args: %{
                    "external_id" => "hs_guard",
                    "from_number" => phone,
-                   "content" => "Yo Qai"
+                   "content" => "Yo Qai!"
                  }
                })
 
@@ -953,7 +953,7 @@ defmodule Qlarius.Qai.MessagingTest do
                  args: %{
                    "external_id" => "hs_unmatched",
                    "from_number" => phone,
-                   "content" => "Yo Qai"
+                   "content" => "Yo Qai!"
                  }
                })
 
@@ -1029,7 +1029,7 @@ defmodule Qlarius.Qai.MessagingTest do
                  args: %{
                    "external_id" => "hs_ext_ans",
                    "from_number" => phone,
-                   "content" => "Yo Qai"
+                   "content" => "Yo Qai!"
                  }
                })
 
@@ -1733,7 +1733,7 @@ defmodule Qlarius.Qai.MessagingTest do
       assert saved_assistant.content =~ "/go/signin/[redacted]"
       refute saved_assistant.content =~ token
 
-      # Opted-out users do not receive sign-in links until START/Yo Qai
+      # Opted-out users do not receive sign-in links until START/Yo Qai!
       {:ok, _} = Messaging.opt_out_connection(conn)
       Local.clear()
 
