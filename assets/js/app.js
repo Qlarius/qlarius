@@ -263,10 +263,27 @@ function reconnectLiveSocket() {
 const SESSION_SYNC_RECONNECT_DELAY_MS = 200
 let sessionSyncReconnectTimer = null
 
+// Signup welcome sets the cookie, then must stay on screen until the visitor
+// picks a next step. Session sync would otherwise remount /connect and bounce
+// a now-authenticated visitor to /home. Other tabs still reconnect.
+function holdAuthReconnect() {
+  window.__qlariusDeferAuthReconnect = true
+  if (sessionSyncReconnectTimer) {
+    clearTimeout(sessionSyncReconnectTimer)
+    sessionSyncReconnectTimer = null
+  }
+}
+
+function releaseAuthReconnect() {
+  window.__qlariusDeferAuthReconnect = false
+}
+
 function scheduleSessionSyncReconnect() {
+  if (window.__qlariusDeferAuthReconnect) return
   if (sessionSyncReconnectTimer) clearTimeout(sessionSyncReconnectTimer)
   sessionSyncReconnectTimer = setTimeout(() => {
     sessionSyncReconnectTimer = null
+    if (window.__qlariusDeferAuthReconnect) return
     reconnectLiveSocket()
   }, SESSION_SYNC_RECONNECT_DELAY_MS)
 }
@@ -4264,7 +4281,11 @@ Hooks.AuthFinalize = {
     this.finalizedOk = false
 
     this.handleEvent("qadabra:finalize-auth", ({ token, csrf_token, defer_reconnect }) => {
-      this.finalizePromise = this.finalize(token, csrf_token, Boolean(defer_reconnect))
+      const defer = Boolean(defer_reconnect)
+      // Set before the fetch. The session-sync reconnect can arrive while
+      // /auth/finalize_session is still in flight.
+      if (defer) holdAuthReconnect()
+      this.finalizePromise = this.finalize(token, csrf_token, defer)
     })
 
     this.handleEvent("qadabra:complete-auth-reconnect", async ({ navigate_to } = {}) => {
@@ -4277,6 +4298,7 @@ Hooks.AuthFinalize = {
   },
 
   finishReconnect(navigateTo) {
+    releaseAuthReconnect()
     if (this.el.dataset.authPopup === "true") {
       window.location.href = popupDoneUrl()
       return
@@ -4343,10 +4365,12 @@ Hooks.AuthFinalize = {
         } catch (_e) {
           // non-JSON body; ignore
         }
+        releaseAuthReconnect()
         this.pushEventTo(this.el, "auth:finalize_failed", { reason })
       }
     } catch (err) {
       console.warn("[AuthFinalize] fetch failed", err)
+      releaseAuthReconnect()
       this.pushEventTo(this.el, "auth:finalize_failed", { reason: "network" })
     }
   }
