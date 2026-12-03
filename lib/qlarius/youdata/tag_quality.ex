@@ -426,9 +426,9 @@ defmodule Qlarius.YouData.TagQuality do
     Map.merge(%{status: status, check: check, text: text}, extra)
   end
 
-  # Keep the warning they already read. Green and :confirmed stop it from
-  # coloring the tag, and the edit sheet can still show the sentence.
-  # withdraw_ids lets that sheet delete the override without a save.
+  # Green and :confirmed keep the tag light green. concern_status is the
+  # warning color the sheet still shows under the tag. withdraw_ids lets
+  # that sheet delete the override without a save.
   defp confirmed_reason(reason, confirmed_at) do
     id = Map.get(reason, :relationship_id)
 
@@ -436,6 +436,7 @@ defmodule Qlarius.YouData.TagQuality do
     |> Map.drop([:confirmable, :tag, :relationship_id])
     |> Map.merge(%{
       status: :green,
+      concern_status: reason.status,
       check: :confirmed,
       confirmed_at: confirmed_at,
       withdraw_kind: if(reason.check == :count, do: "count", else: "conflict"),
@@ -448,8 +449,11 @@ defmodule Qlarius.YouData.TagQuality do
       %{check: :confirmed, text: text} = reason, acc ->
         case Enum.split_while(acc, &(!match?(%{check: :confirmed, text: ^text}, &1))) do
           {head, [existing | tail]} ->
-            merged =
-              %{existing | withdraw_ids: Enum.uniq(existing.withdraw_ids ++ reason.withdraw_ids)}
+            merged = %{
+              existing
+              | withdraw_ids: Enum.uniq(existing.withdraw_ids ++ reason.withdraw_ids),
+                concern_status: worse_status(existing.concern_status, reason.concern_status)
+            }
 
             head ++ [merged | tail]
 
@@ -479,7 +483,11 @@ defmodule Qlarius.YouData.TagQuality do
     |> Enum.max_by(&status_rank/1)
   end
 
+  defp worse_status(left, right) do
+    if status_rank(left) >= status_rank(right), do: left, else: right
+  end
+
   defp status_rank(:red), do: 2
   defp status_rank(:yellow), do: 1
-  defp status_rank(:green), do: 0
+  defp status_rank(_), do: 0
 end

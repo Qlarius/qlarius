@@ -47,7 +47,10 @@ defmodule QlariusWeb.MeFileLive do
               These are your tags. Tap to edit. Add to build more.
             </Layouts.mobile_page_intro>
 
-            <div :if={@tag_status_options != []} class="mefile-status-pills flex shrink-0 items-center">
+            <div
+              :if={@tag_status_options != []}
+              class="mefile-status-pills flex shrink-0 items-center"
+            >
               <.pill_join_selector label="Tag status">
                 <.pill_join_item
                   :for={status <- @tag_status_options}
@@ -177,38 +180,27 @@ defmodule QlariusWeb.MeFileLive do
 
   def handle_event("confirm_tag_accuracy", _params, socket) do
     quality = quality_entry(socket.assigns.tag_quality, socket.assigns.trait_in_edit)
-    %{conflicts: conflicts, count: count?} = open_confirmations(quality)
     me_file_id = socket.assigns.current_scope.user.me_file.id
     parent_id = socket.assigns.trait_in_edit.id
 
-    results =
-      []
-      |> then(fn acc ->
-        if conflicts == [] do
-          acc
-        else
-          [
-            QualityConfirmations.confirm_ids(me_file_id, "conflict", Enum.join(conflicts, ","))
-            | acc
-          ]
-        end
-      end)
-      |> then(fn acc ->
-        if count?,
-          do: [QualityConfirmations.confirm(me_file_id, "count", parent_id) | acc],
-          else: acc
-      end)
+    case confirm_accuracy(me_file_id, parent_id, quality) do
+      {:ok, :close} ->
+        {:noreply,
+         socket
+         |> assign(:show_modal, false)
+         |> assign(:show_delete_confirm, false)
+         |> assign(:show_skip_conflict, false)
+         |> assign_tag_quality()
+         |> assign_filtered_tag_display()}
 
-    if :ok in results do
-      {:noreply,
-       socket
-       |> assign(:show_modal, false)
-       |> assign(:show_delete_confirm, false)
-       |> assign(:show_skip_conflict, false)
-       |> assign_tag_quality()
-       |> assign_filtered_tag_display()}
-    else
-      {:noreply, socket}
+      {:ok, :stay} ->
+        {:noreply,
+         socket
+         |> assign_tag_quality()
+         |> assign_filtered_tag_display()}
+
+      :error ->
+        {:noreply, socket}
     end
   end
 

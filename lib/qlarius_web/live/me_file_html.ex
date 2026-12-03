@@ -1,6 +1,7 @@
 defmodule QlariusWeb.MeFileHTML do
   use QlariusWeb, :html
 
+  alias Qlarius.YouData.QualityConfirmations
   alias Qlarius.YouData.TraitSearch
   alias QlariusWeb.Components.Targeting
 
@@ -32,6 +33,80 @@ defmodule QlariusWeb.MeFileHTML do
     conflicts != [] or count?
   end
 
+  # A held confirmation can be confirmed again. That refreshes its date.
+  def confirm_action?(quality) do
+    confirmable_quality?(quality) or held_confirmation?(quality)
+  end
+
+  def confirm_accuracy(me_file_id, parent_id, quality) do
+    open = open_confirmations(quality)
+    held = held_confirmations(quality)
+
+    {source, after_confirm} =
+      cond do
+        open.conflicts != [] or open.count -> {open, :close}
+        held.conflicts != [] or held.count -> {held, :stay}
+        true -> {nil, :close}
+      end
+
+    case source do
+      nil ->
+        :error
+
+      %{conflicts: conflicts, count: count?} ->
+        results = apply_confirmations(me_file_id, parent_id, conflicts, count?)
+        if :ok in results, do: {:ok, after_confirm}, else: :error
+    end
+  end
+
+  def held_confirmations(%{reasons: reasons}) when is_list(reasons) do
+    conflicts =
+      for %{check: :confirmed, withdraw_kind: "conflict", withdraw_ids: ids} <- reasons,
+          id <- List.wrap(ids),
+          is_integer(id),
+          uniq: true,
+          do: id
+
+    count? = Enum.any?(reasons, &(&1.check == :confirmed && &1.withdraw_kind == "count"))
+    %{conflicts: conflicts, count: count?}
+  end
+
+  def held_confirmations(_), do: %{conflicts: [], count: false}
+
+  defp held_confirmation?(quality) do
+    %{conflicts: conflicts, count: count?} = held_confirmations(quality)
+    conflicts != [] or count?
+  end
+
+  defp apply_confirmations(me_file_id, parent_id, conflicts, count?) do
+    []
+    |> then(fn acc ->
+      if conflicts == [] do
+        acc
+      else
+        [
+          QualityConfirmations.confirm_ids(me_file_id, "conflict", Enum.join(conflicts, ","))
+          | acc
+        ]
+      end
+    end)
+    |> then(fn acc ->
+      if count?,
+        do: [QualityConfirmations.confirm(me_file_id, "count", parent_id) | acc],
+        else: acc
+    end)
+  end
+
+  defp confirmed_warning_tone(%{
+         check: :confirmed,
+         withdraw_kind: "count",
+         concern_status: status
+       })
+       when status in [:red, :yellow],
+       do: status
+
+  defp confirmed_warning_tone(_), do: nil
+
   defp conflict_reasons(%{reasons: reasons}) when is_list(reasons) do
     Enum.filter(reasons, &(&1.check == :conflict))
   end
@@ -42,8 +117,39 @@ defmodule QlariusWeb.MeFileHTML do
     if Enum.any?(conflict_reasons(quality), &(&1.status == :red)), do: "red", else: "yellow"
   end
 
-  defp conflict_advertiser_exclusion_sentence do
-    "With a conflict like this, advertisers may choose to exclude your tag from pulling their ads."
+  defp conflict_advice(quality), do: conflict_advice_for(conflict_tone(quality))
+
+  # The active conflict block already shows this sentence. A confirmed
+  # conflict shows it once, in the color the warning had before confirm.
+  defp confirmed_conflict_advice(quality) do
+    if conflict_reasons(quality) == [] and confirmed_conflict_reasons(quality) != [] do
+      conflict_advice_for(confirmed_conflict_tone(quality))
+    end
+  end
+
+  defp confirmed_conflict_tone(quality) do
+    if Enum.any?(confirmed_conflict_reasons(quality), &(&1.concern_status == :red)),
+      do: "red",
+      else: "yellow"
+  end
+
+  defp confirmed_conflict_reasons(quality) do
+    quality
+    |> other_quality_reasons()
+    |> Enum.filter(&(&1.check == :confirmed && &1.withdraw_kind == "conflict"))
+  end
+
+  defp conflict_advice_for("red") do
+    "Most marketers will be skeptical of tags that conflict like this. " <> conflict_advice_tail()
+  end
+
+  defp conflict_advice_for(_tone) do
+    "Some marketers might have low confidence when tags conflict like this. " <>
+      conflict_advice_tail()
+  end
+
+  defp conflict_advice_tail do
+    "Edit the tag if one of these changed. If both are still accurate, you can \"Confirm\" as is."
   end
 
   defp conflict_tags(quality) do
@@ -265,7 +371,7 @@ defmodule QlariusWeb.MeFileHTML do
               </p>
               <span :for={text <- tag.reasons} class="tag-conflicts__reason">{text}</span>
             </div>
-            <span class="tag-conflicts__reason">{conflict_advertiser_exclusion_sentence()}</span>
+            <span class="tag-conflicts__reason">{conflict_advice(@quality)}</span>
           </div>
           <div
             :if={@mode != "review" && @trait_in_edit && conflict_reasons(@quality) != []}
@@ -296,15 +402,29 @@ defmodule QlariusWeb.MeFileHTML do
                     </div>
                   </div>
                   <span class="tag-conflicts__reason">
-                    {conflict_advertiser_exclusion_sentence()}
+                    {conflict_advice(@quality)}
                   </span>
                 </div>
               </:content>
             </.popover>
           </div>
           <ul :if={@quality && other_quality_reasons(@quality) != []} class="tag-quality">
-            <li :for={reason <- other_quality_reasons(@quality)} class="tag-quality__item">
-              <span>{reason.text}</span>
+            <li
+              :for={reason <- other_quality_reasons(@quality)}
+              class={[
+                "tag-quality__item",
+                confirmed_warning_tone(reason) && "tag-quality__item--warned"
+              ]}
+            >
+              <div :if={confirmed_warning_tone(reason)} class="tag-quality__concern-line">
+                <span
+                  class={"trait-signal trait-signal--inline trait-signal--#{confirmed_warning_tone(reason)}"}
+                  aria-hidden="true"
+                >
+                </span>
+                <span class="tag-quality__text">{reason.text}</span>
+              </div>
+              <span :if={!confirmed_warning_tone(reason)} class="tag-quality__text">{reason.text}</span>
               <span :if={reason.check == :confirmed} class="tag-quality__confirmed">
                 Confirmed as accurate {confirmed_on(Map.get(reason, :confirmed_at), @timezone)}.
               </span>
@@ -318,6 +438,14 @@ defmodule QlariusWeb.MeFileHTML do
               >
                 Remove confirmation
               </button>
+            </li>
+            <li :if={confirmed_conflict_advice(@quality)} class="tag-quality__concern-row">
+              <span
+                class={"trait-signal trait-signal--inline trait-signal--#{confirmed_conflict_tone(@quality)}"}
+                aria-hidden="true"
+              >
+              </span>
+              <span class="tag-quality__concern">{confirmed_conflict_advice(@quality)}</span>
             </li>
           </ul>
         </div>
@@ -375,7 +503,7 @@ defmodule QlariusWeb.MeFileHTML do
                 Cancel
               </button>
               <button
-                :if={confirmable_quality?(@quality)}
+                :if={confirm_action?(@quality)}
                 type="button"
                 phx-click="confirm_tag_accuracy"
                 class="btn btn-lg btn-outline btn-success rounded-full"
@@ -583,9 +711,7 @@ defmodule QlariusWeb.MeFileHTML do
                 </div>
 
                 <p
-                  :if={
-                    @show_empty_selection && @trait_in_edit.input_type != "single_select_zip"
-                  }
+                  :if={@show_empty_selection && @trait_in_edit.input_type != "single_select_zip"}
                   class="px-6 pt-3 text-sm font-medium text-error"
                 >
                   Select at least one answer.

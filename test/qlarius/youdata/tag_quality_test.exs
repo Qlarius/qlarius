@@ -303,6 +303,7 @@ defmodule Qlarius.YouData.TagQualityTest do
     held = TagQuality.for_me_file(me_file.id, @now)[living.id]
     assert held.status == :green
     assert reason(held, :confirmed).text == "Conflicts with Roommates"
+    assert reason(held, :confirmed).concern_status == :red
     assert %DateTime{} = reason(held, :confirmed).confirmed_at
     assert reason(held, :confirmed).withdraw_kind == "conflict"
     assert reason(held, :confirmed).withdraw_ids == [relationship.id]
@@ -330,6 +331,7 @@ defmodule Qlarius.YouData.TagQualityTest do
     assert reason(confirmed, :confirmed).text ==
              "Some marketers might have low confidence in this data if they think there are too many tag values. Consider prioritizing to 1 or fewer tag values. If all the current values are truly accurate, you can \"Confirm\" as is."
 
+    assert reason(confirmed, :confirmed).concern_status == :yellow
     assert reason(confirmed, :confirmed).withdraw_kind == "count"
     refute reason(confirmed, :count)
 

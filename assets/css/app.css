@@ -3535,6 +3535,32 @@
     @apply flex flex-wrap items-center gap-x-2 gap-y-1;
   }
 
+  .tag-quality__item--warned {
+    align-items: flex-start;
+  }
+
+  .tag-quality__concern-line {
+    display: flex;
+    width: 100%;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+
+  .tag-quality__concern-line .trait-signal--inline {
+    margin-top: 0.3rem;
+    margin-right: 0;
+    flex: none;
+  }
+
+  .tag-quality__concern-line .tag-quality__text {
+    min-width: 0;
+  }
+
+  .tag-quality__item--warned .tag-quality__confirmed,
+  .tag-quality__item--warned .tag-quality__remove {
+    margin-top: 0.5rem;
+  }
+
   .tag-quality__remove {
     @apply inline-flex cursor-pointer items-center rounded-full border px-3.5 py-1.5 text-xs font-medium text-base-content/80 transition-colors;
     background-color: var(--color-base-100);
@@ -3546,9 +3572,23 @@
   }
 
   .tag-quality__confirmed {
-    @apply inline-flex w-fit items-center rounded-full border px-2 py-0.5 text-xs font-medium text-success;
+    @apply inline-flex w-fit items-center border px-3.5 py-1.5 text-xs font-medium text-success;
+    border-radius: var(--radius-selector);
     background-color: color-mix(in oklab, var(--color-success) 12%, transparent);
     border-color: color-mix(in oklab, var(--color-success) 28%, transparent);
+  }
+
+  .tag-quality__concern-row {
+    @apply flex items-start gap-x-2 gap-y-1;
+  }
+
+  .tag-quality__concern-row .trait-signal--inline {
+    margin-top: 0.2rem;
+    margin-right: 0;
+  }
+
+  .tag-quality__concern {
+    @apply min-w-0 text-xs font-normal leading-snug text-base-content/55;
   }
 
   /*
@@ -4974,7 +5014,8 @@
     position: relative;
     z-index: 1;
     /* Drop the 90vh cap and daisyUI's `100vh - 5em` sheet limit.
-       On a phone the sheet fills the screen and the option list scrolls. */
+       Phones size the sheet to its content, up to the screen, in the
+       mobile rule below. */
     max-height: none;
     height: 100%;
     min-height: 0;
@@ -7105,13 +7146,20 @@ html.keyboard-open .tag-edit-modal__box {
 
 /*
  * DaisyUI's `.modal-bottom` sets `height: auto` and `max-height: calc(100vh - 5em)`
- * in the utilities layer, which beats the component rule. On a phone the editor
- * fills the screen and the option list scrolls.
+ * in the utilities layer, which beats the component rule. On a phone the sheet
+ * is only as tall as its content, and may grow to the screen. Past that the
+ * option list scrolls. `flex-1` is basis 0%, which would collapse that list
+ * once the sheet is no longer a forced full-height column.
  */
 @media (max-width: 47.99rem) {
   .tag-edit-modal .modal-box {
-    height: 100% !important;
-    max-height: none !important;
-    align-self: stretch !important;
+    height: auto !important;
+    max-height: 100% !important;
+    align-self: end !important;
+  }
+
+  .tag-edit-modal .modal-box .flex-1 {
+    flex: 1 1 auto;
+    min-height: 0;
   }
 }

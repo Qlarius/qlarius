@@ -110,16 +110,13 @@ defmodule QlariusWeb.TagQualityLiveTest do
 
   test "a stale tag shows a red light, the edit sheet explains it, and saving freshens it",
        ctx do
-    sentence =
-      "With a conflict like this, advertisers may choose to exclude your tag from pulling their ads."
-
     me_file = Repo.preload(ctx.user, :me_file).me_file
     {:ok, view, _html} = live(ctx.conn, ~p"/me_file")
     html = render_async(view)
 
     assert html =~ "trait-signal--red"
     assert html =~ "Out of date. Saving confirms these values."
-    refute html =~ sentence
+    refute html =~ conflict_advice_tail()
 
     view |> element("#trait-card-#{ctx.income.id}") |> render_click()
     html = render(view)
@@ -127,7 +124,7 @@ defmodule QlariusWeb.TagQualityLiveTest do
     assert html =~ "tag-edit-tag"
     assert html =~ "trait-signal--red"
     assert html =~ "Out of date. Saving confirms these values."
-    refute html =~ sentence
+    refute html =~ conflict_advice_tail()
     refute html =~ ~s(name="child_trait_ids[])
 
     view |> element("button", "Edit tag") |> render_click()
@@ -143,7 +140,7 @@ defmodule QlariusWeb.TagQualityLiveTest do
     html = render(view)
     refute html =~ "trait-signal--red"
     refute html =~ "Out of date"
-    refute html =~ sentence
+    refute html =~ conflict_advice_tail()
     assert html =~ "trait-signal--green"
 
     saved =
@@ -183,8 +180,7 @@ defmodule QlariusWeb.TagQualityLiveTest do
   end
 
   test "the edit sheet summarizes conflicts behind Show", ctx do
-    sentence =
-      "With a conflict like this, advertisers may choose to exclude your tag from pulling their ads."
+    sentence = conflict_advice(:red)
 
     category = insert_category!("Cannabis")
 
@@ -234,6 +230,7 @@ defmodule QlariusWeb.TagQualityLiveTest do
              "class=\"tag-conflicts__reason\">&quot;Never&quot; (Frequency) combined with Formats does not make sense.</span>"
 
     assert html =~ sentence
+    refute html =~ conflict_advice(:yellow)
     assert length(String.split(html, sentence)) == 2
     assert length(String.split(html, "tag-conflicts__reason")) == 3
     assert has_element?(view, "button", "Confirm")
@@ -248,6 +245,7 @@ defmodule QlariusWeb.TagQualityLiveTest do
     assert html =~ ~s(name="child_trait_ids[])
     assert html =~ "Conflicting tags detected"
     assert html =~ sentence
+    refute html =~ conflict_advice(:yellow)
     assert length(String.split(html, sentence)) == 2
     refute has_element?(view, "button", "Confirm")
 
@@ -259,9 +257,27 @@ defmodule QlariusWeb.TagQualityLiveTest do
     assert html =~ "trait-signal--green"
     assert html =~ "Confirmed as accurate"
     assert html =~ "Remove confirmation"
-    refute has_element?(view, "button", "Confirm")
+    assert html =~ sentence
+    refute html =~ conflict_advice(:yellow)
+    assert length(String.split(html, sentence)) == 2
+    assert warning_signal?(html, "red")
+    assert tag_signal?(html, "green")
+    assert has_element?(view, "button", "Confirm")
+
+    view |> element("button", "Confirm") |> render_click()
+    html = render(view)
+    assert html =~ "Review tag"
+    assert html =~ "Confirmed as accurate"
+    assert has_element?(view, "button", "Confirm")
 
     view |> element("button", "Edit tag") |> render_click()
+    html = render(view)
+    assert html =~ "Edit tag"
+    assert html =~ sentence
+    assert length(String.split(html, sentence)) == 2
+    assert warning_signal?(html, "red")
+    assert tag_signal?(html, "green")
+    refute html =~ "Conflicting tags detected"
 
     view
     |> form("form[phx-submit='save_tags']", %{
@@ -280,8 +296,7 @@ defmodule QlariusWeb.TagQualityLiveTest do
 
   test "review mode shows conflict warnings as text (not an extra tag card) for conflicts within the same tag",
        ctx do
-    sentence =
-      "With a conflict like this, advertisers may choose to exclude your tag from pulling their ads."
+    sentence = conflict_advice(:red)
 
     category = insert_category!("Body")
 
@@ -325,6 +340,7 @@ defmodule QlariusWeb.TagQualityLiveTest do
     assert html =~ "Weight goals are mutually exclusive"
     assert html =~ "Consider prioritizing to 4 or fewer tag values."
     assert html =~ sentence
+    refute html =~ conflict_advice(:yellow)
     assert length(String.split(html, sentence)) == 2
 
     doc = Floki.parse_document!(html)
@@ -333,9 +349,8 @@ defmodule QlariusWeb.TagQualityLiveTest do
     assert Floki.find(doc, ".tag-review-conflicts .trait-tag__values") == []
   end
 
-  test "soft conflicts include the advertiser exclusion sentence in review and edit modes", ctx do
-    sentence =
-      "With a conflict like this, advertisers may choose to exclude your tag from pulling their ads."
+  test "soft conflicts include the yellow conflict advice in review and edit modes", ctx do
+    sentence = conflict_advice(:yellow)
 
     category = insert_category!("Pets")
 
@@ -378,6 +393,7 @@ defmodule QlariusWeb.TagQualityLiveTest do
     assert html =~ "Review tag"
     assert html =~ "trait-signal--yellow"
     assert html =~ sentence
+    refute html =~ conflict_advice(:red)
     assert length(String.split(html, sentence)) == 2
 
     view |> element("button", "Edit tag") |> render_click()
@@ -386,12 +402,80 @@ defmodule QlariusWeb.TagQualityLiveTest do
     assert html =~ "Edit tag"
     assert html =~ "Conflicting tags detected"
     assert html =~ sentence
+    refute html =~ conflict_advice(:red)
     assert length(String.split(html, sentence)) == 2
+
+    view |> element("button.btn-lg", "Cancel") |> render_click()
+    view |> element("#trait-card-#{pet_type.id}") |> render_click()
+    view |> element("button", "Confirm") |> render_click()
+    view |> element("#trait-card-#{pet_type.id}") |> render_click()
+    html = render(view)
+
+    assert html =~ "Confirmed as accurate"
+    assert html =~ sentence
+    refute html =~ conflict_advice(:red)
+    assert length(String.split(html, sentence)) == 2
+    assert warning_signal?(html, "yellow")
+    assert tag_signal?(html, "green")
+    refute warning_signal?(html, "red")
+    assert has_element?(view, "button", "Confirm")
+
+    view |> element("button", "Edit tag") |> render_click()
+    html = render(view)
+
+    assert html =~ "Edit tag"
+    assert html =~ sentence
+    assert warning_signal?(html, "yellow")
+    assert tag_signal?(html, "green")
   end
 
-  test "requires warnings do not include the advertiser exclusion sentence", ctx do
-    sentence =
-      "With a conflict like this, advertisers may choose to exclude your tag from pulling their ads."
+  test "a confirmed wide count keeps its warning color and Confirm", ctx do
+    category = insert_category!("Trips")
+
+    places =
+      category
+      |> insert_trait!("Places")
+      |> Ecto.Changeset.change(%{input_type: "multi_select", ideal_max_tags: 1})
+      |> Repo.update!()
+      |> survey_trait!("Where do you go?")
+
+    hawaii = insert_trait!(category, "Hawaii", parent_trait_id: places.id)
+    europe = insert_trait!(category, "Europe", parent_trait_id: places.id)
+    me_file = Repo.preload(ctx.user, :me_file).me_file
+    insert_tag!(me_file, hawaii, "Hawaii")
+    insert_tag!(me_file, europe, "Europe")
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/me_file")
+    render_async(view)
+    view |> element("#trait-card-#{places.id}") |> render_click()
+    html = render(view)
+
+    assert html =~ "Review tag"
+    assert html =~ "you can"
+    assert tag_signal?(html, "yellow")
+    refute warning_signal?(html, "yellow")
+
+    view |> element("button", "Confirm") |> render_click()
+    view |> element("#trait-card-#{places.id}") |> render_click()
+    html = render(view)
+
+    assert html =~ "Confirmed as accurate"
+    assert html =~ "you can &quot;Confirm&quot; as is."
+    assert tag_signal?(html, "green")
+    assert warning_signal?(html, "yellow")
+    refute warning_signal?(html, "red")
+    assert has_element?(view, "button", "Confirm")
+
+    view |> element("button", "Confirm") |> render_click()
+    html = render(view)
+    assert html =~ "Review tag"
+    assert html =~ "Confirmed as accurate"
+    assert warning_signal?(html, "yellow")
+    assert tag_signal?(html, "green")
+  end
+
+  test "requires warnings do not include the conflict advice", ctx do
+    sentence = conflict_advice_tail()
 
     category = insert_category!("Health")
 
@@ -456,5 +540,26 @@ defmodule QlariusWeb.TagQualityLiveTest do
     assert html =~ ~s(name="child_trait_ids[])
     refute html =~ "Review tag"
     refute has_element?(view, "button", "Confirm")
+  end
+
+  defp conflict_advice(:red) do
+    "Most marketers will be skeptical of tags that conflict like this. " <> conflict_advice_tail()
+  end
+
+  defp conflict_advice(:yellow) do
+    "Some marketers might have low confidence when tags conflict like this. " <>
+      conflict_advice_tail()
+  end
+
+  defp conflict_advice_tail do
+    "Edit the tag if one of these changed. If both are still accurate, you can &quot;Confirm&quot; as is."
+  end
+
+  defp warning_signal?(html, tone) do
+    html |> Floki.parse_document!() |> Floki.find(".tag-quality .trait-signal--#{tone}") != []
+  end
+
+  defp tag_signal?(html, tone) do
+    html |> Floki.parse_document!() |> Floki.find(".tag-edit-tag .trait-signal--#{tone}") != []
   end
 end

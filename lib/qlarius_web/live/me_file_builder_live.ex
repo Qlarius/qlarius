@@ -561,37 +561,23 @@ defmodule QlariusWeb.MeFileBuilderLive do
 
   def handle_event("confirm_tag_accuracy", _params, socket) do
     quality = quality_entry(socket.assigns.tag_quality, socket.assigns.trait_in_edit)
-    %{conflicts: conflicts, count: count?} = open_confirmations(quality)
     me_file_id = socket.assigns.current_scope.user.me_file.id
     parent_id = socket.assigns.trait_in_edit.id
 
-    results =
-      []
-      |> then(fn acc ->
-        if conflicts == [] do
-          acc
-        else
-          [
-            QualityConfirmations.confirm_ids(me_file_id, "conflict", Enum.join(conflicts, ","))
-            | acc
-          ]
-        end
-      end)
-      |> then(fn acc ->
-        if count?,
-          do: [QualityConfirmations.confirm(me_file_id, "count", parent_id) | acc],
-          else: acc
-      end)
+    case confirm_accuracy(me_file_id, parent_id, quality) do
+      {:ok, :close} ->
+        {:noreply,
+         socket
+         |> assign(:show_modal, false)
+         |> assign(:show_delete_confirm, false)
+         |> assign(:show_skip_conflict, false)
+         |> assign_tag_quality()}
 
-    if :ok in results do
-      {:noreply,
-       socket
-       |> assign(:show_modal, false)
-       |> assign(:show_delete_confirm, false)
-       |> assign(:show_skip_conflict, false)
-       |> assign_tag_quality()}
-    else
-      {:noreply, socket}
+      {:ok, :stay} ->
+        {:noreply, assign_tag_quality(socket)}
+
+      :error ->
+        {:noreply, socket}
     end
   end
 
