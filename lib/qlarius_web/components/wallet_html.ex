@@ -104,7 +104,7 @@ defmodule QlariusWeb.WalletHTML do
               <dt>
                 <span><i class="wallet-dot wallet-dot--in_app"></i>in-app</span>
                 <small>
-                  Proceeds from attention sales, gifts and bonuses. Spend it in the app; it can't be cashed out.
+                  Proceeds from attention sales, gifts and bonuses. Spendable, but not eligible for withdrawal.
                 </small>
               </dt>
               <dd>{balance_usd(@summary.non_payable_balance)}</dd>
@@ -112,7 +112,7 @@ defmodule QlariusWeb.WalletHTML do
             <div class="wallet-statement__row wallet-statement__row--sub">
               <dt>
                 <span><i class="wallet-dot wallet-dot--cashable"></i>cashable</span>
-                <small>Proceeds from attention sales, eligible for withdrawal.</small>
+                <small>Proceeds from attention sales. Spendable, and eligible for withdrawal.</small>
               </dt>
               <dd>{balance_usd(@summary.balance_payable)}</dd>
             </div>
@@ -120,7 +120,7 @@ defmodule QlariusWeb.WalletHTML do
               <dt>
                 <span><i class="wallet-dot wallet-dot--credit"></i>credit</span>
                 <small>
-                  A spending allowance, used only once activity runs out. Not for tips.
+                  A spending allowance, used only when activity funds run out. Not available for tipping.
                   <%= if @credit_in_use? do %>
                     {format_usd(@credit_used)} in use; eligible sponsored activity can restore your activity balance.
                   <% end %>
@@ -129,7 +129,7 @@ defmodule QlariusWeb.WalletHTML do
               <dd>{format_usd(@summary.credit_allowance)}</dd>
             </div>
             <div class="wallet-statement__row wallet-statement__row--total">
-              <dt>spendable</dt>
+              <dt>total spendable</dt>
               <dd>{format_usd(@summary.available_to_spend)}</dd>
             </div>
           </dl>
