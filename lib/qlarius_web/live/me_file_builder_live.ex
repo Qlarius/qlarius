@@ -25,7 +25,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
     <div id="mefilebuilder-pwa-detect" phx-hook="HiPagePWADetect">
       <Layouts.mobile
         {assigns}
-        title="Builder"
+        title="Tag Index"
         slide_over_active={@editing}
         slide_over_title={(@survey_in_edit && @survey_in_edit.name) || "Survey"}
       >
@@ -46,7 +46,6 @@ defmodule QlariusWeb.MeFileBuilderLive do
             zip_lookup_error={@zip_lookup_error}
             dual_pane={true}
             show_expanded_tags={@show_expanded_tags}
-            is_pwa={@is_pwa}
             highlight_ids={@highlight_child_ids}
             chat_note={@chat_note}
             quality={quality_entry(@tag_quality, @trait_in_edit)}
@@ -91,7 +90,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
                   </span>
                 </span>
             <% end %>
-            <p class="survey-progress__intro">Tap a tag to answer or change it.</p>
+            <p class="survey-progress__intro !text-xl">Tap a tag to fill or change it.</p>
           </div>
 
           <.survey_traits_display
@@ -139,8 +138,8 @@ defmodule QlariusWeb.MeFileBuilderLive do
           />
         </:floating_actions>
 
-        <Layouts.mobile_page_intro>
-          Tap a topic to add or update its tags.
+        <Layouts.mobile_page_intro class=" text-xl !mb-6 min-w-0">
+          Tap a topic to add or update tags.
         </Layouts.mobile_page_intro>
 
         <%!-- Hidden while a survey is open: that survey already owns the

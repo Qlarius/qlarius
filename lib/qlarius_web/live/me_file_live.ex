@@ -35,20 +35,19 @@ defmodule QlariusWeb.MeFileLive do
             zip_lookup_error={@zip_lookup_error}
             dual_pane={true}
             show_expanded_tags={@show_expanded_tags}
-            is_pwa={@is_pwa}
             quality={quality_entry(@tag_quality, @trait_in_edit)}
             timezone={@timezone}
             mode={@tag_modal_mode}
           />
         </:modals>
 
-        <div class="mb-6">
-          <div class="flex items-center justify-between gap-3">
-            <Layouts.mobile_page_intro class="!mb-0 min-w-0">
-              Manage your tags below.
+        <div class="mefile-intro mb-6">
+          <div class="mefile-intro-row">
+            <Layouts.mobile_page_intro class="text-xl !mb-0 min-w-0">
+              These are your tags. Tap to edit. Add to build more.
             </Layouts.mobile_page_intro>
 
-            <div :if={@tag_status_options != []} class="flex shrink-0 items-center">
+            <div :if={@tag_status_options != []} class="mefile-status-pills flex shrink-0 items-center">
               <.pill_join_selector label="Tag status">
                 <.pill_join_item
                   :for={status <- @tag_status_options}

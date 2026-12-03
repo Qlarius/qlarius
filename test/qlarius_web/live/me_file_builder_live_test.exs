@@ -140,7 +140,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
       })
 
       assert has_element?(view, "button[type=submit][disabled]", "Save")
-      assert render(view) =~ "Select at least one answer."
+      refute render(view) =~ "Select at least one answer."
 
       render_submit(view, "save_tags", %{
         "me_file_id" => to_string(ctx.me_file.id),
@@ -405,7 +405,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
     dead = conn |> get(~p"/me_file_builder") |> html_response(200)
     assert dead =~ ~s(id="builder-index-skeleton")
     assert dead =~ ~s(aria-busy="true")
-    assert dead =~ "Tap a topic to add or update its tags."
+    assert dead =~ "Tap a topic to add or update tags."
 
     {:ok, view, _html} = live(conn, ~p"/me_file_builder")
     html = render_async(view)

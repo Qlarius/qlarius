@@ -4360,6 +4360,48 @@
     @apply text-sm leading-snug text-base-content/80;
   }
 
+  /* MeFile intro + status pills. Narrow: stacked, pills on the left.
+     Once the column can hold both, one row with the pills on the right. */
+  .mefile-intro {
+    container-type: inline-size;
+    container-name: mefile-intro;
+  }
+
+  .mefile-intro-row {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+    width: 100%;
+  }
+
+  .mefile-intro-row > .mobile-page-intro {
+    width: 100%;
+  }
+
+  .mefile-intro-row > .mefile-status-pills {
+    align-self: flex-start;
+  }
+
+  @container mefile-intro (min-width: 40rem) {
+    .mefile-intro-row {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .mefile-intro-row > .mobile-page-intro {
+      width: auto;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .mefile-intro-row > .mefile-status-pills {
+      align-self: center;
+      margin-left: auto;
+    }
+  }
+
   .mobile-shell:has(.mobile-bottom-nav-area) .slide-panels .panel-scroll {
     scroll-padding-bottom: var(--mobile-bottom-nav-offset);
   }
@@ -4931,6 +4973,11 @@
   .tag-edit-modal .modal-box {
     position: relative;
     z-index: 1;
+    /* Drop the 90vh cap and daisyUI's `100vh - 5em` sheet limit.
+       On a phone the sheet fills the screen and the option list scrolls. */
+    max-height: none;
+    height: 100%;
+    min-height: 0;
     scale: 1 !important;
     opacity: 1 !important;
     /* Same column as Layouts.mobile content (`max-w-4xl mx-auto`).
@@ -4957,6 +5004,7 @@
   @media (min-width: 48rem) {
     .tag-edit-modal .modal-box {
       width: min(100% - 2rem, 56rem);
+      height: auto;
       --modal-bl: 1rem;
       --modal-br: 1rem;
       box-shadow: 0 16px 48px rgb(0 0 0 / 0.25);
@@ -7052,5 +7100,18 @@ html.keyboard-open .mobile-shell #mefile-floating-toolbar {
 }
 
 html.keyboard-open .tag-edit-modal__box {
-  max-height: calc(var(--vv-height, 90vh) - 1rem);
+  max-height: var(--vv-height, 100%);
+}
+
+/*
+ * DaisyUI's `.modal-bottom` sets `height: auto` and `max-height: calc(100vh - 5em)`
+ * in the utilities layer, which beats the component rule. On a phone the editor
+ * fills the screen and the option list scrolls.
+ */
+@media (max-width: 47.99rem) {
+  .tag-edit-modal .modal-box {
+    height: 100% !important;
+    max-height: none !important;
+    align-self: stretch !important;
+  }
 }

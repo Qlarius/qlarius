@@ -190,7 +190,6 @@ defmodule QlariusWeb.MeFileHTML do
   attr :zip_lookup_error, :string, default: nil
   attr :dual_pane, :boolean, default: false
   attr :show_expanded_tags, :boolean, default: false
-  attr :is_pwa, :boolean, default: false
   attr :highlight_ids, :list, default: [], doc: "Tag options ticked from a chat suggestion"
   attr :chat_note, :string, default: nil
   attr :quality, :map, default: nil
@@ -217,13 +216,7 @@ defmodule QlariusWeb.MeFileHTML do
           close
         </button>
       </div>
-      <div class={[
-        "tag-edit-modal__box modal-box flex flex-col bg-base-100 p-0 overflow-hidden",
-        "w-full max-w-4xl mx-auto",
-        "border-x border-b border-base-content/10 md:border-t",
-        @is_pwa && "max-h-[calc(90vh-env(safe-area-inset-top))]",
-        !@is_pwa && "max-h-[90vh]"
-      ]}>
+      <div class="tag-edit-modal__box modal-box flex flex-col bg-base-100 p-0 overflow-hidden w-full max-w-4xl mx-auto border-x border-b border-base-content/10 md:border-t">
         <%!-- The tag being edited: same element as the Tags view, values update as boxes change --%>
         <div class="tag-edit-head shrink-0">
           <div class="flex items-center justify-between gap-3">
@@ -591,8 +584,7 @@ defmodule QlariusWeb.MeFileHTML do
 
                 <p
                   :if={
-                    empty_tag_selection?(@trait_in_edit, @selected_ids) ||
-                      (@show_empty_selection && @trait_in_edit.input_type != "single_select_zip")
+                    @show_empty_selection && @trait_in_edit.input_type != "single_select_zip"
                   }
                   class="px-6 pt-3 text-sm font-medium text-error"
                 >
@@ -601,7 +593,7 @@ defmodule QlariusWeb.MeFileHTML do
                 <div class="relative z-10 py-4 px-6 flex flex-row items-center justify-between gap-3 bg-base-200 border-t border-base-300">
                   <div class="shrink-0">
                     <button
-                      :if={deletable_trait?(@trait_in_edit)}
+                      :if={deletable_trait?(@trait_in_edit) && @selected_ids != []}
                       type="button"
                       phx-click="request_delete_confirm"
                       class={[
