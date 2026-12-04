@@ -12,8 +12,8 @@ defmodule Qlarius.YouData.MeFiles.MeFileTest do
       end
     end
 
-    test "defaults to list" do
-      assert %MeFile{}.tag_display_mode == "list"
+    test "defaults to tag" do
+      assert %MeFile{}.tag_display_mode == "tag"
     end
 
     test "rejects invalid display mode" do

@@ -27,7 +27,7 @@ defmodule Qlarius.YouData.MeFiles.MeFile do
     field :strong_start_data, :map, default: %{}
     field :split_reminder_dismissed_at, :utc_datetime
     field :split_reminder_shown_count, :integer, default: 0
-    field :tag_display_mode, :string, default: "list"
+    field :tag_display_mode, :string, default: "tag"
     field :credit_allowance, :decimal, default: Decimal.new("0.00")
     field :throttle_ad_count, :integer, default: 3
     field :throttle_days, :integer, default: 7

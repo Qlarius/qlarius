@@ -217,7 +217,7 @@ defmodule QlariusWeb.WalletLive do
     mode =
       case socket.assigns.current_scope.user.me_file do
         %{tag_display_mode: mode} when mode in ~w(tag list) -> mode
-        _ -> "list"
+        _ -> "tag"
       end
 
     assign(socket, :tag_display_mode, mode)
