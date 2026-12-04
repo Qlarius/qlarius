@@ -43,10 +43,14 @@ defmodule Qlarius.Accounts.Scope do
   Returns nil if no user is given.
   """
   def for_user(user) do
+    # Session mount preloads `me_file.ledger_header` and that same struct
+    # stays on `true_user` for the life of the LiveView. A plain preload
+    # would keep that header, so a stats refresh after an ad collect would
+    # paint the balance from page load. Force the reload.
     proxy_user =
       user
       |> User.active_proxy_user_or_self()
-      |> Repo.preload(me_file: :ledger_header)
+      |> Repo.preload([me_file: :ledger_header], force: true)
 
     summary = Wallets.consumer_wallet_summary(proxy_user.me_file)
     proxy_user = sync_ledger_balance(proxy_user, summary.activity_balance)
