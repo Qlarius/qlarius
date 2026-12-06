@@ -104,5 +104,6 @@ defmodule Qlarius.Sponster.AdEvent do
     |> foreign_key_constraint(:campaign_id)
     |> foreign_key_constraint(:media_run_id)
     |> foreign_key_constraint(:media_piece_id)
+    |> unique_constraint(:offer_id, name: :ad_events_one_full_funnel_per_offer_idx)
   end
 end

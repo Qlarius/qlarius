@@ -6,6 +6,7 @@ defmodule Qlarius.Sponster.Ads.VideoTest do
   alias Qlarius.Repo
   alias Qlarius.Referrals
   alias Qlarius.Referrals.ReferralClick
+  alias Qlarius.Sponster.AdEvent
   alias Qlarius.Sponster.Ads.{MediaPiece, MediaPiecePhase, MediaPieceType, Video}
   alias Qlarius.Sponster.Campaigns.{Campaign, MediaRun, MediaSequence, Target, TargetBand}
   alias Qlarius.Sponster.Offer
@@ -136,6 +137,50 @@ defmodule Qlarius.Sponster.Ads.VideoTest do
 
       reader_header = Repo.get_by!(LedgerHeader, me_file_id: ctx.reader_me_file.id)
       assert Decimal.eq?(reader_header.balance, Decimal.new("0.20"))
+    end
+
+    test "a repeated video collect does not insert another AdEvent or double-debit the campaign" do
+      ctx = build_video_context!(offer_amt: "0.20")
+
+      assert {:ok, first} = Video.create_video_ad_event(ctx.offer, nil, 0, "127.0.0.1")
+      assert {:ok, second} = Video.create_video_ad_event(ctx.offer, nil, 0, "127.0.0.1")
+
+      assert second.id == first.id
+      assert Repo.aggregate(from(a in AdEvent, where: a.offer_id == ^ctx.offer.id), :count) == 1
+
+      campaign_header = Repo.get_by!(LedgerHeader, campaign_id: ctx.campaign.id)
+      assert Decimal.eq?(campaign_header.balance, Decimal.negate(first.event_marketer_cost_amt))
+    end
+
+    @tag :capture_log
+    test "concurrent video collects only debit the campaign once" do
+      ctx = build_video_context!(offer_amt: "0.20")
+      parent = self()
+      offer = ctx.offer
+
+      task = fn ->
+        Ecto.Adapters.SQL.Sandbox.allow(Qlarius.Repo, parent, self())
+        Video.create_video_ad_event(offer, nil, 0, "127.0.0.1")
+      end
+
+      results =
+        1..2
+        |> Enum.map(fn _ -> Task.async(task) end)
+        |> Enum.map(&Task.await(&1, 5_000))
+
+      assert Enum.all?(results, &match?({:ok, %AdEvent{}}, &1))
+
+      event_ids =
+        results
+        |> Enum.map(fn {:ok, event} -> event.id end)
+        |> Enum.uniq()
+
+      assert length(event_ids) == 1
+      assert Repo.aggregate(from(a in AdEvent, where: a.offer_id == ^offer.id), :count) == 1
+
+      [{:ok, event} | _] = results
+      campaign_header = Repo.get_by!(LedgerHeader, campaign_id: ctx.campaign.id)
+      assert Decimal.eq?(campaign_header.balance, Decimal.negate(event.event_marketer_cost_amt))
     end
 
     test "caps the publisher credit when sponster keep is smaller than $0.02" do

@@ -9,7 +9,6 @@ defmodule Qlarius.Sponster.Ads.ThreeTapTest do
   alias Qlarius.Sponster.Campaigns.{Campaign, MediaRun, MediaSequence, Target, TargetBand}
   alias Qlarius.Sponster.Offer
 
-  import ExUnit.CaptureLog
   alias Qlarius.Sponster.Recipient
   alias Qlarius.Wallets
   alias Qlarius.Wallets.{LedgerEntry, LedgerHeader}
@@ -122,21 +121,16 @@ defmodule Qlarius.Sponster.Ads.ThreeTapTest do
     assert jump.matching_tags_snapshot == %{}
   end
 
-  test "a missing target band fails the banner collect and writes no ad event" do
+  test "collecting after the offer is deleted fails without writing an ad event" do
     ctx = build_three_tap_context!()
-    offer = %{ctx.offer | target_band_id: nil}
+    offer_id = ctx.offer.id
+    Repo.delete!(ctx.offer)
 
-    log =
-      capture_log(fn ->
-        assert {:error, reason} = ThreeTap.create_banner_ad_event(offer, nil, 0, "127.0.0.1")
-        ThreeTap.log_collect_failure(:banner, offer.id, reason)
-      end)
+    assert_raise Ecto.NoResultsError, fn ->
+      ThreeTap.create_banner_ad_event(ctx.offer, nil, 0, "127.0.0.1")
+    end
 
-    assert log =~ "offer_id=#{offer.id}"
-    assert log =~ "target_band_id"
-    assert log =~ "can't be blank"
-    refute log =~ "127.0.0.1"
-    refute Repo.exists?(from a in AdEvent, where: a.offer_id == ^offer.id)
+    refute Repo.exists?(from a in AdEvent, where: a.offer_id == ^offer_id)
   end
 
   test "a 50% split still moves the reader's share and pays the publisher credit on both phases" do
@@ -158,6 +152,94 @@ defmodule Qlarius.Sponster.Ads.ThreeTapTest do
     assert Decimal.eq?(jump.event_me_file_collect_amt, Decimal.new("0.08"))
     assert Decimal.eq?(jump.event_sponster_to_recipient_amt, Decimal.new("0.01"))
     assert Decimal.eq?(jump.event_marketer_cost_amt, Decimal.new("0.24"))
+  end
+
+  test "a repeated jump collect does not insert another AdEvent or double-debit the campaign" do
+    ctx = build_three_tap_context!()
+
+    assert {:ok, first} = ThreeTap.create_jump_ad_event(ctx.offer, nil, 0, "127.0.0.1")
+    assert {:ok, second} = ThreeTap.create_jump_ad_event(ctx.offer, nil, 0, "127.0.0.1")
+
+    assert second.id == first.id
+    assert Repo.aggregate(from(a in AdEvent, where: a.offer_id == ^ctx.offer.id), :count) == 1
+
+    campaign_header = Repo.get_by!(LedgerHeader, campaign_id: ctx.offer.campaign_id)
+    assert Decimal.eq?(campaign_header.balance, Decimal.negate(first.event_marketer_cost_amt))
+  end
+
+  test "a banner collect inside the retry buffer reuses the prior event without another debit" do
+    ctx =
+      build_three_tap_context!(
+        maximum_banner_count: 3,
+        banner_retry_buffer_hours: 10
+      )
+
+    assert {:ok, first} = ThreeTap.create_banner_ad_event(ctx.offer, nil, 0, "127.0.0.1")
+    assert {:ok, second} = ThreeTap.create_banner_ad_event(ctx.offer, nil, 0, "127.0.0.1")
+
+    assert second.id == first.id
+    assert Repo.aggregate(from(a in AdEvent, where: a.offer_id == ^ctx.offer.id), :count) == 1
+
+    campaign_header = Repo.get_by!(LedgerHeader, campaign_id: ctx.offer.campaign_id)
+    assert Decimal.eq?(campaign_header.balance, Decimal.negate(first.event_marketer_cost_amt))
+  end
+
+  test "a banner collect after the retry buffer can bill again under maximum_banner_count" do
+    ctx =
+      build_three_tap_context!(
+        maximum_banner_count: 3,
+        banner_retry_buffer_hours: 1
+      )
+
+    assert {:ok, first} = ThreeTap.create_banner_ad_event(ctx.offer, nil, 0, "127.0.0.1")
+
+    first
+    |> Ecto.Changeset.change(created_at: NaiveDateTime.add(first.created_at, -2 * 3600, :second))
+    |> Repo.update!()
+
+    assert {:ok, second} = ThreeTap.create_banner_ad_event(ctx.offer, nil, 0, "127.0.0.1")
+    assert second.id != first.id
+    assert Repo.aggregate(from(a in AdEvent, where: a.offer_id == ^ctx.offer.id), :count) == 2
+
+    campaign_header = Repo.get_by!(LedgerHeader, campaign_id: ctx.offer.campaign_id)
+
+    expected =
+      first.event_marketer_cost_amt
+      |> Decimal.add(second.event_marketer_cost_amt)
+      |> Decimal.negate()
+
+    assert Decimal.eq?(campaign_header.balance, expected)
+  end
+
+  @tag :capture_log
+  test "concurrent jump collects only debit the campaign once" do
+    ctx = build_three_tap_context!()
+    parent = self()
+    offer = ctx.offer
+
+    task = fn ->
+      Ecto.Adapters.SQL.Sandbox.allow(Qlarius.Repo, parent, self())
+      ThreeTap.create_jump_ad_event(offer, nil, 0, "127.0.0.1")
+    end
+
+    results =
+      1..2
+      |> Enum.map(fn _ -> Task.async(task) end)
+      |> Enum.map(&Task.await(&1, 5_000))
+
+    assert Enum.all?(results, &match?({:ok, %AdEvent{}}, &1))
+
+    event_ids =
+      results
+      |> Enum.map(fn {:ok, event} -> event.id end)
+      |> Enum.uniq()
+
+    assert length(event_ids) == 1
+    assert Repo.aggregate(from(a in AdEvent, where: a.offer_id == ^offer.id), :count) == 1
+
+    [{:ok, event} | _] = results
+    campaign_header = Repo.get_by!(LedgerHeader, campaign_id: offer.campaign_id)
+    assert Decimal.eq?(campaign_header.balance, Decimal.negate(event.event_marketer_cost_amt))
   end
 
   defp recipient_entries(header, ad_event) do
@@ -207,9 +289,8 @@ defmodule Qlarius.Sponster.Ads.ThreeTapTest do
       })
       |> Repo.insert!()
 
-    media_run =
-      %MediaRun{}
-      |> MediaRun.changeset(%{
+    media_run_attrs =
+      %{
         marketer_id: marketer.id,
         media_piece_id: media_piece.id,
         media_sequence_id: sequence.id,
@@ -218,7 +299,13 @@ defmodule Qlarius.Sponster.Ads.ThreeTapTest do
         is_active: true,
         sequence_start_phase: 1,
         sequence_end_phase: 2
-      })
+      }
+      |> maybe_put(:maximum_banner_count, opts[:maximum_banner_count])
+      |> maybe_put(:banner_retry_buffer_hours, opts[:banner_retry_buffer_hours])
+
+    media_run =
+      %MediaRun{}
+      |> MediaRun.changeset(media_run_attrs)
       |> Repo.insert!()
 
     target =
@@ -324,9 +411,8 @@ defmodule Qlarius.Sponster.Ads.ThreeTapTest do
       })
     end
 
-    unless Repo.get(MediaPiecePhase, 1) do
+    unless Repo.get_by(MediaPiecePhase, media_piece_type_id: 1, phase: 1) do
       Repo.insert!(%MediaPiecePhase{
-        id: 1,
         media_piece_type_id: 1,
         phase: 1,
         name: "Banner",
@@ -338,9 +424,8 @@ defmodule Qlarius.Sponster.Ads.ThreeTapTest do
       })
     end
 
-    unless Repo.get(MediaPiecePhase, 2) do
+    unless Repo.get_by(MediaPiecePhase, media_piece_type_id: 1, phase: 2) do
       Repo.insert!(%MediaPiecePhase{
-        id: 2,
         media_piece_type_id: 1,
         phase: 2,
         name: "Jump",
@@ -387,4 +472,7 @@ defmodule Qlarius.Sponster.Ads.ThreeTapTest do
     id = 1_000_000_000 + System.unique_integer([:positive])
     Repo.insert!(struct(LedgerHeader, Map.put(Map.new(attrs), :id, id)))
   end
+
+  defp maybe_put(map, _key, nil), do: map
+  defp maybe_put(map, key, value), do: Map.put(map, key, value)
 end

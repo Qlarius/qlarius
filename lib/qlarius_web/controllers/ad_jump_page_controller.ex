@@ -3,7 +3,7 @@ defmodule QlariusWeb.AdJumpPageController do
 
   alias Qlarius.Repo
   alias Qlarius.Sponster.Offers
-  alias Qlarius.Sponster.Ads.{PublisherCredit, ThreeTap}
+  alias Qlarius.Sponster.Ads.{CollectGuard, PublisherCredit, ThreeTap}
   alias Qlarius.Sponster.Recipient
   alias QlariusWeb.Plugs.HostAwareSession
 
@@ -53,42 +53,58 @@ defmodule QlariusWeb.AdJumpPageController do
 
       offer ->
         offer = Repo.preload(offer, me_file: [])
+        me_file_id = current_me_file_id(conn)
 
-        # autosplit=0 is a native /tiqit visit: no host, so no fixed credit.
-        # A reader at 0% on a hosted page omits the flag and still sends
-        # recipient_id, so that publisher keeps the fixed credit.
-        native_visit? = params["autosplit"] == "0"
-
-        loaded_recipient =
-          if recipient_id && recipient_id != "", do: Repo.get(Recipient, recipient_id), else: nil
-
-        recipient = PublisherCredit.host_from_jump(loaded_recipient, params)
-
-        split_amount =
-          if native_visit? do
-            0
-          else
-            (offer.me_file && offer.me_file.split_amount) || 0
-          end
-
-        # Get request info for ad event
-        ip = get_client_ip(conn)
-        host = conn.host
-
-        # Create the jump ad event (processes payment) - this also enqueues the completion worker
-        case ThreeTap.create_jump_ad_event(offer, recipient, split_amount, ip, host) do
-          {:ok, _ad_event} ->
-            conn
-            |> put_status(:ok)
-            |> json(%{success: true, jump_url: offer.media_piece.jump_url})
-
-          {:error, reason} ->
-            ThreeTap.log_collect_failure(:jump, offer.id, reason)
-
-            conn
-            |> put_status(:unprocessable_entity)
-            |> json(%{error: "Failed to process payment"})
+        if CollectGuard.owned_by_me_file?(offer, me_file_id) do
+          collect_owned_offer(conn, offer, recipient_id, params)
+        else
+          conn
+          |> put_status(:forbidden)
+          |> json(%{error: "Offer not available"})
         end
+    end
+  end
+
+  defp collect_owned_offer(conn, offer, recipient_id, params) do
+    # autosplit=0 is a native /tiqit visit: no host, so no fixed credit.
+    # A reader at 0% on a hosted page omits the flag and still sends
+    # recipient_id, so that publisher keeps the fixed credit.
+    native_visit? = params["autosplit"] == "0"
+
+    loaded_recipient =
+      if recipient_id && recipient_id != "", do: Repo.get(Recipient, recipient_id), else: nil
+
+    recipient = PublisherCredit.host_from_jump(loaded_recipient, params)
+
+    split_amount =
+      if native_visit? do
+        0
+      else
+        (offer.me_file && offer.me_file.split_amount) || 0
+      end
+
+    ip = get_client_ip(conn)
+    host = conn.host
+
+    case ThreeTap.create_jump_ad_event(offer, recipient, split_amount, ip, host) do
+      {:ok, _ad_event} ->
+        conn
+        |> put_status(:ok)
+        |> json(%{success: true, jump_url: offer.media_piece.jump_url})
+
+      {:error, reason} ->
+        ThreeTap.log_collect_failure(:jump, offer.id, reason)
+
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{error: "Failed to process payment"})
+    end
+  end
+
+  defp current_me_file_id(conn) do
+    case conn.assigns[:current_scope] do
+      %{user: %{me_file: %{id: id}}} when is_integer(id) -> id
+      _ -> nil
     end
   end
 

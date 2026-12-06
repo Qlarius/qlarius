@@ -3,7 +3,15 @@ defmodule Qlarius.Sponster.Ads.ThreeTap do
   import Ecto.Query, except: [update: 2, update: 3]
 
   alias Qlarius.Sponster.AdEvent
-  alias Qlarius.Sponster.Ads.{MediaPiecePhase, MediaPieceType, PublisherCredit, Rates}
+
+  alias Qlarius.Sponster.Ads.{
+    CollectGuard,
+    MediaPiecePhase,
+    MediaPieceType,
+    PublisherCredit,
+    Rates
+  }
+
   alias Qlarius.Sponster.Campaigns.CampaignPubSub
   alias Qlarius.Wallets
   alias Qlarius.Jobs.HandleOfferCompletionWorker
@@ -15,16 +23,95 @@ defmodule Qlarius.Sponster.Ads.ThreeTap do
         ip \\ "0.0.0.0",
         url \\ "https://here.com"
       ) do
-    offer = Repo.preload(offer, campaign: [])
-    phase = Repo.get_by!(MediaPiecePhase, media_piece_type_id: 1, phase: 1)
+    case Repo.transaction(fn ->
+           locked_offer =
+             offer.id
+             |> CollectGuard.lock_offer!()
+             |> Repo.preload(campaign: [])
 
+           phase = Repo.get_by!(MediaPiecePhase, media_piece_type_id: 1, phase: 1)
+
+           case CollectGuard.banner_collect_decision(locked_offer, phase.id) do
+             {:reuse, existing} ->
+               {:reuse, existing}
+
+             :allow ->
+               case insert_and_bill_banner(locked_offer, phase, recipient, split_amount, ip, url) do
+                 {:ok, ad_event} -> {:created, ad_event}
+                 {:error, reason} -> Repo.rollback(reason)
+               end
+           end
+         end) do
+      {:ok, {:reuse, ad_event}} ->
+        {:ok, ad_event}
+
+      {:ok, {:created, ad_event}} ->
+        broadcast_campaign_updates(ad_event)
+        enqueue_completion_worker_if_needed(ad_event)
+        {:ok, ad_event}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  def create_jump_ad_event(
+        offer,
+        recipient \\ nil,
+        split_amount \\ 0,
+        ip \\ "0.0.0.0",
+        url \\ "https://here.com"
+      ) do
+    case Repo.transaction(fn ->
+           locked_offer =
+             offer.id
+             |> CollectGuard.lock_offer!()
+             |> Repo.preload(campaign: [])
+
+           case CollectGuard.existing_full_funnel_event(locked_offer.id) do
+             %AdEvent{} = existing ->
+               {:reuse, existing}
+
+             nil ->
+               case insert_and_bill_jump(locked_offer, recipient, split_amount, ip, url) do
+                 {:ok, ad_event} -> {:created, ad_event}
+                 {:error, reason} -> Repo.rollback(reason)
+               end
+           end
+         end) do
+      {:ok, {:reuse, ad_event}} ->
+        {:ok, ad_event}
+
+      {:ok, {:created, ad_event}} ->
+        broadcast_campaign_updates(ad_event)
+        enqueue_completion_worker_if_needed(ad_event)
+        {:ok, ad_event}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        reuse_full_funnel_on_conflict(offer.id, changeset)
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  @doc false
+  def log_collect_failure(step, offer_id, reason) when step in [:banner, :jump] do
+    require Logger
+
+    Logger.error(
+      "ThreeTap #{step} collect failed offer_id=#{offer_id} reason=#{format_collect_failure(reason)}"
+    )
+  end
+
+  defp insert_and_bill_banner(offer, phase, recipient, split_amount, ip, url) do
     ad_event_attrs = %{
       offer_id: offer.id,
       me_file_id: offer.me_file_id,
       offer_bid_amt: offer.offer_amt,
       is_throttled: offer.is_throttled,
       media_piece_id: offer.media_piece_id,
-      media_piece_phase_id: 1,
+      media_piece_phase_id: phase.id,
       media_run_id: offer.media_run_id,
       campaign_id: offer.campaign_id,
       target_band_id: offer.target_band_id,
@@ -49,40 +136,10 @@ defmodule Qlarius.Sponster.Ads.ThreeTap do
         PublisherCredit.share_of(ad_event_attrs.event_me_file_collect_amt, split_amount)
       )
 
-    ad_event_changeset = AdEvent.changeset(%AdEvent{}, ad_event_attrs)
-
-    case Repo.insert(ad_event_changeset) do
-      {:ok, ad_event} ->
-        case Wallets.update_ledgers_from_ad_event(ad_event) do
-          {:ok, _} ->
-            CampaignPubSub.broadcast_campaign_updated(offer.campaign_id)
-
-            CampaignPubSub.broadcast_marketer_campaign_updated(
-              offer.campaign.marketer_id,
-              offer.campaign_id
-            )
-
-            enqueue_completion_worker_if_needed(ad_event)
-
-            {:ok, ad_event}
-
-          {:error, error} ->
-            {:error, error}
-        end
-
-      {:error, changeset} ->
-        {:error, changeset}
-    end
+    insert_billable_ad_event(ad_event_attrs)
   end
 
-  def create_jump_ad_event(
-        offer,
-        recipient \\ nil,
-        split_amount \\ 0,
-        ip \\ "0.0.0.0",
-        url \\ "https://here.com"
-      ) do
-    offer = Repo.preload(offer, campaign: [])
+  defp insert_and_bill_jump(offer, recipient, split_amount, ip, url) do
     type = Repo.get!(MediaPieceType, 1)
     phase = Repo.get_by!(MediaPiecePhase, media_piece_type_id: type.id, phase: 2)
     previous_phase = Repo.get_by!(MediaPiecePhase, media_piece_type_id: type.id, phase: 1)
@@ -103,7 +160,7 @@ defmodule Qlarius.Sponster.Ads.ThreeTap do
       offer_bid_amt: offer.offer_amt,
       is_throttled: offer.is_throttled,
       media_piece_id: offer.media_piece_id,
-      media_piece_phase_id: 2,
+      media_piece_phase_id: phase.id,
       media_run_id: offer.media_run_id,
       campaign_id: offer.campaign_id,
       target_band_id: offer.target_band_id,
@@ -157,25 +214,15 @@ defmodule Qlarius.Sponster.Ads.ThreeTap do
         reader_share
       )
 
-    ad_event_changeset = AdEvent.changeset(%AdEvent{}, ad_event_attrs)
+    insert_billable_ad_event(ad_event_attrs)
+  end
 
-    case Repo.insert(ad_event_changeset) do
+  defp insert_billable_ad_event(ad_event_attrs) do
+    case Repo.insert(AdEvent.changeset(%AdEvent{}, ad_event_attrs)) do
       {:ok, ad_event} ->
         case Wallets.update_ledgers_from_ad_event(ad_event) do
-          {:ok, _} ->
-            CampaignPubSub.broadcast_campaign_updated(offer.campaign_id)
-
-            CampaignPubSub.broadcast_marketer_campaign_updated(
-              offer.campaign.marketer_id,
-              offer.campaign_id
-            )
-
-            enqueue_completion_worker_if_needed(ad_event)
-
-            {:ok, ad_event}
-
-          {:error, error} ->
-            {:error, error}
+          {:ok, _} -> {:ok, ad_event}
+          {:error, error} -> {:error, error}
         end
 
       {:error, changeset} ->
@@ -183,13 +230,28 @@ defmodule Qlarius.Sponster.Ads.ThreeTap do
     end
   end
 
-  @doc false
-  def log_collect_failure(step, offer_id, reason) when step in [:banner, :jump] do
-    require Logger
+  defp reuse_full_funnel_on_conflict(offer_id, changeset) do
+    if CollectGuard.full_funnel_conflict?(changeset) do
+      case CollectGuard.existing_full_funnel_event(offer_id) do
+        %AdEvent{} = existing -> {:ok, existing}
+        nil -> {:error, changeset}
+      end
+    else
+      {:error, changeset}
+    end
+  end
 
-    Logger.error(
-      "ThreeTap #{step} collect failed offer_id=#{offer_id} reason=#{format_collect_failure(reason)}"
-    )
+  defp broadcast_campaign_updates(ad_event) do
+    offer = Repo.preload(ad_event, campaign: [])
+
+    CampaignPubSub.broadcast_campaign_updated(offer.campaign_id)
+
+    if offer.campaign do
+      CampaignPubSub.broadcast_marketer_campaign_updated(
+        offer.campaign.marketer_id,
+        offer.campaign_id
+      )
+    end
   end
 
   defp format_collect_failure(%Ecto.Changeset{} = changeset) do
