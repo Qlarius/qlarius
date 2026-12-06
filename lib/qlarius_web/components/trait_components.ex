@@ -47,6 +47,25 @@ defmodule QlariusWeb.Components.TraitComponents do
     """
   end
 
+  # Soft outlined pill so Skip reads as its own control next to the row/
+  # tag select target. Nested phx-click is handled by LiveView's closest
+  # binding, so tapping Skip does not also fire edit_tags on the parent.
+  attr :parent_trait_id, :integer, required: true
+  attr :class, :any, default: nil
+
+  def inline_skip_button(assigns) do
+    ~H"""
+    <button
+      type="button"
+      phx-click="skip_parent_trait"
+      phx-value-id={@parent_trait_id}
+      class={["mefile-skip", @class]}
+    >
+      Skip
+    </button>
+    """
+  end
+
   def trait_card(assigns) do
     assigns =
       assigns
@@ -128,14 +147,7 @@ defmodule QlariusWeb.Components.TraitComponents do
           :if={@show_inline_skip?}
           class="mt-auto flex shrink-0 justify-end bg-base-200 px-2 py-1.5 dark:bg-base-300/55"
         >
-          <button
-            type="button"
-            phx-click="skip_parent_trait"
-            phx-value-id={@parent_trait_id}
-            class="btn btn-ghost btn-sm rounded-full"
-          >
-            Skip
-          </button>
+          <.inline_skip_button parent_trait_id={@parent_trait_id} />
         </div>
       </div>
     </div>
@@ -194,15 +206,11 @@ defmodule QlariusWeb.Components.TraitComponents do
           </span>
           <span :if={@tags_traits == []} class="trait-tag__empty">
             {empty_tag_tease_message()}
-            <button
+            <.inline_skip_button
               :if={@show_inline_skip?}
-              type="button"
-              phx-click="skip_parent_trait"
-              phx-value-id={@parent_trait_id}
-              class="trait-tag__skip"
-            >
-              Skip
-            </button>
+              parent_trait_id={@parent_trait_id}
+              class="ml-auto"
+            />
           </span>
           <span :if={@match_note} class="trait-match" title={@match_note}>{@match_note}</span>
         </div>
