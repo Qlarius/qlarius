@@ -3776,14 +3776,21 @@
     @apply mt-1 flex flex-wrap items-end gap-x-5 gap-y-1.5 text-sm italic leading-snug text-base-content/50;
   }
 
-  .trait-tag__skip {
-    @apply ml-auto inline-flex h-6 shrink-0 cursor-pointer items-center rounded-full border px-2.5 text-xs font-semibold not-italic leading-none text-base-content/75 transition-colors hover:text-base-content;
-    border-color: color-mix(in oklab, var(--color-base-content) 16%, transparent);
+  /* Soft outlined Skip pill used by list rows, cards, and blank tags so the
+     action reads separately from the row/tag select target in light and dark. */
+  .mefile-skip {
+    @apply inline-flex h-8 min-h-8 shrink-0 cursor-pointer items-center rounded-full border px-3 text-xs font-semibold not-italic leading-none text-base-content/75 transition-colors hover:text-base-content;
+    border-color: color-mix(in oklab, var(--color-base-content) 20%, transparent);
     background-color: color-mix(in oklab, var(--color-base-100) 70%, transparent);
   }
 
-  .trait-tag__skip:hover {
+  .mefile-skip:hover {
     background-color: var(--color-base-100);
+    border-color: color-mix(in oklab, var(--color-base-content) 32%, transparent);
+  }
+
+  .trait-tag__empty .mefile-skip {
+    @apply h-6 min-h-6 px-2.5;
   }
 
   /* Search reason under a result. Two lines, then an ellipsis. A hairline
