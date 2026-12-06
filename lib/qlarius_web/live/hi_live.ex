@@ -559,7 +559,7 @@ defmodule QlariusWeb.HiLive do
             />
           </figure>
           <div class="p-6">
-            <h2 class="text-3xl font-bold mb-3 tracking-tighter">Own your data.</h2>
+            <h2 class="text-2xl font-bold mb-3 tracking-tight">Own your data.</h2>
             <p class="text-base-content/70 text-lg">
               Absolute privacy and ownership of your data.
             </p>

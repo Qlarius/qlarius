@@ -59,7 +59,7 @@ defmodule QlariusWeb.Components.QaiConnectCard do
             Message Qai
           </h2>
           <p class="max-w-sm text-sm leading-relaxed text-base-content/75">
-            I'm Qai, your Qadabra AI concierge. Let's connect directly so I can better help optimize your Qadabra experience, keep you posted on what matters, and answer your questions directly. I promise to stay well-behaved.
+            I'm Qai, your Personal AI concierge for all things Qadabra. Let's connect directly so I can optimize your experience. I promise to stay well-behaved.
           </p>
         <% end %>
       </div>
@@ -140,9 +140,6 @@ defmodule QlariusWeb.Components.QaiConnectCard do
             </div>
           </div>
 
-          <p class="text-[11px] leading-relaxed text-base-content/55">
-            Connecting gives me permission to personalize messages from your MeFile. Pause or revoke anytime by texting STOP or in Settings.
-          </p>
         <% end %>
 
         <p
