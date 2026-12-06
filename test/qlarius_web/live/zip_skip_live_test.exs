@@ -79,7 +79,8 @@ defmodule QlariusWeb.ZipSkipLiveTest do
 
     assert has_element?(
              view,
-             "#trait-card-#{ctx.work.id} button[phx-click='skip_parent_trait']"
+             "#trait-card-#{ctx.work.id} button.mefile-skip[phx-click='skip_parent_trait']",
+             "Skip"
            )
 
     refute has_element?(

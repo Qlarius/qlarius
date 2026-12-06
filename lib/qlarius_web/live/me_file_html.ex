@@ -1010,7 +1010,7 @@ defmodule QlariusWeb.MeFileHTML do
               </div>
             </div>
             <%!-- Skip before the chevron, so the chevron stays the row's last mark --%>
-            <button
+            <.inline_skip_button
               :if={
                 inline_skip_id(
                   @skip_child_ids,
@@ -1020,13 +1020,9 @@ defmodule QlariusWeb.MeFileHTML do
                   @readonly
                 )
               }
-              type="button"
-              phx-click="skip_parent_trait"
-              phx-value-id={parent_trait_id}
-              class="btn btn-ghost btn-sm rounded-full shrink-0 self-center"
-            >
-              Skip
-            </button>
+              parent_trait_id={parent_trait_id}
+              class="self-center"
+            />
             <.trait_actions
               parent_trait_id={parent_trait_id}
               parent_trait_name={parent_trait_name}
