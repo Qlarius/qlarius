@@ -1,6 +1,7 @@
 defmodule Qlarius.Sponster.Ads.Video do
   alias Qlarius.Repo
   alias Qlarius.Sponster.AdEvent
+  alias Qlarius.Sponster.Ads.CollectGuard
   alias Qlarius.Sponster.Ads.MediaPiecePhase
   alias Qlarius.Sponster.Ads.PublisherCredit
   alias Qlarius.Sponster.Ads.Rates
@@ -8,7 +9,39 @@ defmodule Qlarius.Sponster.Ads.Video do
   alias Qlarius.Jobs.HandleOfferCompletionWorker
 
   def create_video_ad_event(offer, recipient \\ nil, split_amount \\ 0, ip \\ "0.0.0.0") do
-    offer = Repo.preload(offer, media_run: [media_piece: :media_piece_type])
+    case Repo.transaction(fn ->
+           locked_offer =
+             offer.id
+             |> CollectGuard.lock_offer!()
+             |> Repo.preload(media_run: [media_piece: :media_piece_type])
+
+           case CollectGuard.existing_full_funnel_event(locked_offer.id) do
+             %AdEvent{} = existing ->
+               {:reuse, existing}
+
+             nil ->
+               case insert_and_bill_video(locked_offer, recipient, split_amount, ip) do
+                 {:ok, ad_event} -> {:created, ad_event}
+                 {:error, reason} -> Repo.rollback(reason)
+               end
+           end
+         end) do
+      {:ok, {:reuse, ad_event}} ->
+        {:ok, ad_event}
+
+      {:ok, {:created, ad_event}} ->
+        enqueue_completion_worker(ad_event)
+        {:ok, ad_event}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        reuse_full_funnel_on_conflict(offer.id, changeset)
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp insert_and_bill_video(offer, recipient, split_amount, ip) do
     media_run = offer.media_run
     media_piece_type = media_run.media_piece.media_piece_type
 
@@ -65,45 +98,50 @@ defmodule Qlarius.Sponster.Ads.Video do
         PublisherCredit.share_of(ad_event_attrs.event_me_file_collect_amt, split_amount)
       )
 
-    ad_event_changeset = AdEvent.changeset(%AdEvent{}, ad_event_attrs)
-
-    case Repo.insert(ad_event_changeset) do
+    case Repo.insert(AdEvent.changeset(%AdEvent{}, ad_event_attrs)) do
       {:ok, ad_event} ->
         case Wallets.update_ledgers_from_ad_event(ad_event) do
-          {:ok, _} ->
-            require Logger
-
-            Logger.info(
-              "📹 Video ad_event created, enqueueing HandleOfferCompletionWorker for offer #{ad_event.offer_id}"
-            )
-
-            # Credit referral click if applicable
-            create_referral_click_if_applicable(ad_event)
-
-            case HandleOfferCompletionWorker.new(%{
-                   offer_id: ad_event.offer_id,
-                   completed_at: NaiveDateTime.to_iso8601(ad_event.created_at)
-                 })
-                 |> Oban.insert() do
-              {:ok, job} ->
-                Logger.info("✅ HandleOfferCompletionWorker job enqueued successfully: #{job.id}")
-                {:ok, ad_event}
-
-              {:error, changeset} ->
-                Logger.error(
-                  "❌ Failed to enqueue HandleOfferCompletionWorker: #{inspect(changeset)}"
-                )
-
-                # Still return success for the ad_event itself
-                {:ok, ad_event}
-            end
-
-          {:error, error} ->
-            {:error, error}
+          {:ok, _} -> {:ok, ad_event}
+          {:error, error} -> {:error, error}
         end
 
       {:error, changeset} ->
         {:error, changeset}
+    end
+  end
+
+  defp reuse_full_funnel_on_conflict(offer_id, changeset) do
+    if CollectGuard.full_funnel_conflict?(changeset) do
+      case CollectGuard.existing_full_funnel_event(offer_id) do
+        %AdEvent{} = existing -> {:ok, existing}
+        nil -> {:error, changeset}
+      end
+    else
+      {:error, changeset}
+    end
+  end
+
+  defp enqueue_completion_worker(ad_event) do
+    require Logger
+
+    Logger.info(
+      "📹 Video ad_event created, enqueueing HandleOfferCompletionWorker for offer #{ad_event.offer_id}"
+    )
+
+    create_referral_click_if_applicable(ad_event)
+
+    case HandleOfferCompletionWorker.new(%{
+           offer_id: ad_event.offer_id,
+           completed_at: NaiveDateTime.to_iso8601(ad_event.created_at)
+         })
+         |> Oban.insert() do
+      {:ok, job} ->
+        Logger.info("✅ HandleOfferCompletionWorker job enqueued successfully: #{job.id}")
+        :ok
+
+      {:error, changeset} ->
+        Logger.error("❌ Failed to enqueue HandleOfferCompletionWorker: #{inspect(changeset)}")
+        :ok
     end
   end
 
