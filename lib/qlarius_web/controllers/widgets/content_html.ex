@@ -11,13 +11,7 @@ defmodule QlariusWeb.Widgets.ContentHTML do
     >
       <div class="container mx-auto px-4 py-4 max-w-4xl">
         <div class="mb-3">
-          <.back navigate={
-            if Qlarius.Widgets.Theme.pin(@force_theme) && @base_path == "/widgets",
-              do:
-                "#{@base_path}/arqade/group/#{@content.content_group.id}?content_id=#{@content.id}&force_theme=#{Qlarius.Widgets.Theme.pin(@force_theme)}",
-              else:
-                "#{@base_path}/arqade/group/#{@content.content_group.id}?content_id=#{@content.id}"
-          }>
+          <.back navigate={@return_to}>
             To full {String.capitalize(to_string(@content.content_group.catalog.piece_type))} arqade
           </.back>
         </div>

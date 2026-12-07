@@ -3,8 +3,9 @@ defmodule Qlarius.Widgets.Theme do
   How an embeddable widget chooses light, dark, or the viewer's device.
 
   An explicit `force_theme` of light or dark wins. Otherwise an arqade uses
-  its content group's override, then the creator default. Ad strip and tip
-  jar use the creator fields for that widget. Anything else is `"system"`.
+  a content group's light or dark override, then the creator. A group theme
+  of `"system"` or blank inherits the creator. Ad strip and tip jar use the
+  creator fields for that widget. Anything else is `"system"`.
 
   `"system"` is not a `data-theme` value. `pin/1` drops it so the page follows
   the viewer. `concrete/1` is the light fallback for a caller that must paint
@@ -27,6 +28,14 @@ defmodule Qlarius.Widgets.Theme do
 
   def options do
     [{"Light", "light"}, {"Dark", "dark"}, {"System", "system"}]
+  end
+
+  @doc """
+  Light or dark only. A content group uses these to override its creator.
+  Blank, and a stored `"system"`, leave the choice on the creator.
+  """
+  def pinned_options do
+    [{"Light", "light"}, {"Dark", "dark"}]
   end
 
   def label("light"), do: "Light"
@@ -120,7 +129,9 @@ defmodule Qlarius.Widgets.Theme do
     resolve(explicit, stored)
   end
 
-  defp normalize_group(value) when value in @themes, do: value
+  # "system" and blank are not a group override. They inherit the creator,
+  # who is the one that chooses whether readers follow the device.
+  defp normalize_group(value) when value in @pinned, do: value
   defp normalize_group(_), do: nil
 
   defp themes_for_group(group_id) do

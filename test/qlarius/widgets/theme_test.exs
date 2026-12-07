@@ -116,8 +116,25 @@ defmodule Qlarius.Widgets.ThemeTest do
       |> ContentGroup.changeset(%{"arqade_theme" => "system"})
       |> Repo.update()
 
+    # A stored group "system" inherits. It does not pin the reader to their device
+    # ahead of the creator.
+    assert Theme.for_group(group.id, nil) == "dark"
+    assert Theme.for_piece(piece.id, nil) == "dark"
+
+    {:ok, creator} = Creators.update_creator(creator, %{"arqade_theme" => "system"})
     assert Theme.for_group(group.id, nil) == "system"
-    assert creator.arqade_theme == "dark"
+
+    {:ok, creator} = Creators.update_creator(creator, %{"arqade_theme" => "light"})
+    assert Theme.for_group(group.id, nil) == "light"
+
+    {:ok, group} =
+      group
+      |> ContentGroup.changeset(%{"arqade_theme" => "dark"})
+      |> Repo.update()
+
+    assert Theme.for_group(group.id, nil) == "dark"
+    assert Theme.for_piece(piece.id, "light") == "light"
+    assert creator.arqade_theme == "light"
   end
 
   test "a blank creator theme becomes system and an unknown theme is rejected", %{

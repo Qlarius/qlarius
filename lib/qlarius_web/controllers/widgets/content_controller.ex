@@ -3,6 +3,7 @@ defmodule QlariusWeb.Widgets.ContentController do
 
   alias Qlarius.Tiqit.Arcade.Arcade
   alias Qlarius.Widgets.Theme
+  alias QlariusWeb.Widgets.EmbedQuery
 
   # This controller serves two contexts:
   # - /widgets/content/:id (embedded widget)
@@ -11,7 +12,8 @@ defmodule QlariusWeb.Widgets.ContentController do
   # fallback redirects stay within the correct context.
   def show(conn, %{"id" => id} = params) do
     piece = Arcade.get_content_piece!(id)
-    explicit = Theme.explicit(Map.get(params, "force_theme"))
+    embed = EmbedQuery.from(params)
+    explicit = Theme.explicit(embed["force_theme"])
     base = if String.starts_with?(conn.request_path, "/widgets/"), do: "/widgets", else: ""
 
     force_theme =
@@ -21,6 +23,11 @@ defmodule QlariusWeb.Widgets.ContentController do
         explicit || "system"
       end
 
+    group_id = piece.content_group_id || piece.content_group.id
+
+    return_to =
+      EmbedQuery.append("#{base}/arqade/group/#{group_id}?content_id=#{piece.id}", embed)
+
     conn = assign(conn, :widget_document_theme, Theme.widget_attr(base, force_theme))
 
     if tiqit = Arcade.get_valid_tiqit(conn.assigns.current_scope, piece) do
@@ -28,21 +35,13 @@ defmodule QlariusWeb.Widgets.ContentController do
         content: piece,
         tiqit: tiqit,
         force_theme: force_theme,
-        base_path: base
+        base_path: base,
+        return_to: return_to
       )
     else
-      group_id = piece.content_group_id || piece.content_group.id
-
-      redirect_path =
-        if explicit do
-          "#{base}/arqade/group/#{group_id}?content_id=#{piece.id}&force_theme=#{explicit}"
-        else
-          "#{base}/arqade/group/#{group_id}?content_id=#{piece.id}"
-        end
-
       conn
       |> put_flash(:error, "No active tiqits found for this content. Ready for fresh purchases.")
-      |> redirect(to: redirect_path)
+      |> redirect(to: return_to)
     end
   end
 end

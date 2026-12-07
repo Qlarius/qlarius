@@ -118,7 +118,17 @@ defmodule QlariusWeb.Widgets.Arcade.ArcadeSingleLive do
           Qlarius.Widgets.Theme.explicit(explicit_theme) || "system"
         end
 
+      embed_query =
+        QlariusWeb.Widgets.EmbedQuery.from(%{
+          "force_theme" => explicit_theme,
+          "host_url" => session["host_url"] || params["host_url"],
+          "sync_id" => session["sync_id"] || params["sync_id"]
+        })
+
       return_to = Paths.piece(base_path, piece_id)
+
+      content_play_path =
+        QlariusWeb.Widgets.EmbedQuery.append("#{base_path}/content/#{piece_id}", embed_query)
 
       socket =
         socket
@@ -144,6 +154,7 @@ defmodule QlariusWeb.Widgets.Arcade.ArcadeSingleLive do
           auth_referral_context: Qlarius.Referrals.Context.none(),
           auth_sheet_host_enabled?: auth_sheet_host_enabled?,
           force_theme: force_theme,
+          content_play_path: content_play_path,
           widget_document_theme: Qlarius.Widgets.Theme.widget_attr(base_path, force_theme),
           show_tiqit_content_modal: false,
           tiqit_content_modal_leaving?: false,

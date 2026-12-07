@@ -125,15 +125,23 @@ defmodule QlariusWeb.Widgets.Arcade.ArcadeLive do
       #   3. Default to "" (main-app style).
       base_path = socket.assigns[:base_path] || session["base_path"] || ""
 
-      # Embeds follow the content group, then the creator. An explicit
-      # force_theme of light or dark still wins. System leaves the page
-      # unpinned so it follows the viewer. The signed-in app ignores this.
+      # Embeds follow an explicit force_theme, then a group's light or dark
+      # override, then the creator. A group theme of system or blank inherits
+      # the creator. System leaves the page unpinned so it follows the viewer.
+      # The signed-in app ignores this.
       force_theme =
         if base_path == "/widgets" do
           Qlarius.Widgets.Theme.for_group(group_id, explicit_theme)
         else
           Qlarius.Widgets.Theme.explicit(explicit_theme) || "system"
         end
+
+      embed_query =
+        QlariusWeb.Widgets.EmbedQuery.from(%{
+          "force_theme" => explicit_theme,
+          "host_url" => session["host_url"] || params["host_url"],
+          "sync_id" => session["sync_id"] || params["sync_id"]
+        })
 
       full_viewport_embed? = session["embed_host"] == "tiqit_arqade"
       embed_card? = inline? and not full_viewport_embed?
@@ -174,6 +182,7 @@ defmodule QlariusWeb.Widgets.Arcade.ArcadeLive do
          auth_referral_context: Qlarius.Referrals.Context.none(),
          auth_sheet_host_enabled?: auth_sheet_host_enabled?,
          force_theme: force_theme,
+         embed_query: embed_query,
          widget_document_theme: Qlarius.Widgets.Theme.widget_attr(base_path, force_theme),
          show_title: show_title,
          show_tiqit_content_modal: false,
@@ -930,7 +939,13 @@ defmodule QlariusWeb.Widgets.Arcade.ArcadeLive do
       piece ->
         case TiqitPlayer.play_frame_for(socket.assigns) do
           :page ->
-            push_navigate(socket, to: "#{socket.assigns.base_path}/content/#{piece.id}")
+            push_navigate(socket,
+              to:
+                QlariusWeb.Widgets.EmbedQuery.append(
+                  "#{socket.assigns.base_path}/content/#{piece.id}",
+                  socket.assigns.embed_query
+                )
+            )
 
           :modal ->
             socket
