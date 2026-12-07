@@ -3539,7 +3539,7 @@
   .trait-signal--neutral {
     background-color: color-mix(
       in oklab,
-      var(--color-youdata-500) var(--tag-edge, 60%),
+      var(--color-youdata-500) var(--tag-edge, 48%),
       var(--color-base-100)
     );
   }
@@ -3669,14 +3669,11 @@
     isolation: isolate;
     padding: calc(0.5rem + 4px) 0.875rem 0.5625rem 1.5625rem;
     --tag-top: var(--color-youdata-500);
-    --tag-fill: color-mix(
-      in oklab,
-      var(--color-youdata-500) var(--tag-tint, 17%),
-      var(--color-base-100)
-    );
+    --tag-fill: var(--color-base-100);
+    --tag-edge: 48%;
     background-color: color-mix(
       in oklab,
-      var(--color-youdata-500) var(--tag-edge, 60%),
+      var(--color-youdata-500) var(--tag-edge),
       var(--color-base-100)
     );
     background-image: linear-gradient(var(--tag-top) 0 4px, transparent 4px);
@@ -3715,39 +3712,29 @@
   }
 
   .trait-tag--editable:hover {
-    --tag-fill: color-mix(
-      in oklab,
-      var(--color-youdata-500) var(--tag-tint-hover, 26%),
-      var(--color-base-100)
-    );
+    --tag-fill: color-mix(in oklab, var(--color-base-200) 50%, var(--color-base-100));
+  }
+
+  /* Dark edges sit on a near-black surface, so the same mix reads about twice as strong. */
+  [data-theme="dark"] .trait-tag {
+    --tag-edge: 30%;
+  }
+
+  [data-theme="light"] .trait-tag {
+    --tag-edge: 48%;
   }
 
   /* Blank tags keep a lighter edge so filled ones still lead */
   .trait-tag--empty {
-    --tag-edge: var(--tag-edge-empty, 35%);
-    --tag-fill: color-mix(
-      in oklab,
-      var(--color-youdata-500) var(--tag-tint-empty, 7%),
-      var(--color-base-100)
-    );
+    --tag-edge: 28%;
   }
 
-  /*
-   * Tags straight on the page canvas (MeFile and Builder Tags views). In light
-   * mode the canvas is nearly as light as a 17% tint, so filled tags go
-   * stronger and empty ones near white (a blank tag, like the cards); in dark
-   * the lifted fill already stands off the black canvas.
-   */
-  .trait-tags--bare {
-    --tag-tint: 26%;
-    --tag-tint-hover: 34%;
-    --tag-tint-empty: 3%;
+  [data-theme="dark"] .trait-tag--empty {
+    --tag-edge: 18%;
   }
 
-  [data-theme="dark"] .trait-tags--bare {
-    --tag-tint: 17%;
-    --tag-tint-hover: 26%;
-    --tag-tint-empty: 7%;
+  [data-theme="light"] .trait-tag--empty {
+    --tag-edge: 28%;
   }
 
   .trait-tag--wide {
