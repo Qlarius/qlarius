@@ -490,9 +490,10 @@ defmodule Qlarius.Accounts do
   end
 
   @doc """
-  Account-deletion hook. Nilifies `me_file_id`, `matching_tags_snapshot`,
-  and `session_id` on engagement events so personal trait data does not
-  outlive the account, while aggregate history stays intact.
+  Account-deletion safety net. Nilifies any leftover `me_file_id`,
+  `matching_tags_snapshot`, and `session_id` on engagement events.
+  New engagement writes no longer store those fields; keep this until
+  the columns are dropped in a later change.
 
   There is no `delete_user/1` yet; call this from that path when it lands.
   """
