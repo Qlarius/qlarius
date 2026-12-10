@@ -23,7 +23,7 @@ defmodule QlariusWeb.Components.QaiConnectCard do
     formatted_phone = Messaging.formatted_phone_number(phone)
     apple_uri = Messaging.sms_uri(:apple)
     android_uri = Messaging.sms_uri(:android)
-    qr_svg = Messaging.qr_svg(width: if(assigns.compact, do: 168, else: 200))
+    qr_svg = Messaging.qr_svg(width: if(assigns.compact, do: 84, else: 100))
 
     assigns =
       assigns
@@ -133,13 +133,12 @@ defmodule QlariusWeb.Components.QaiConnectCard do
             <p class="text-xs font-medium text-base-content/60">
               Scan with your phone
             </p>
-            <div class="inline-flex items-center justify-center rounded-2xl bg-white p-3 shadow-sm ring-1 ring-black/10">
-              <div class={if(@compact, do: "h-[168px] w-[168px]", else: "h-[200px] w-[200px]")}>
+            <div class="inline-flex items-center justify-center rounded-xl bg-white p-2 shadow-sm ring-1 ring-black/10">
+              <div class={if(@compact, do: "h-[84px] w-[84px]", else: "h-[100px] w-[100px]")}>
                 {Phoenix.HTML.raw(@qr_svg)}
               </div>
             </div>
           </div>
-
         <% end %>
 
         <p
