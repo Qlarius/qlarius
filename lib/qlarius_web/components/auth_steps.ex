@@ -163,8 +163,8 @@ defmodule QlariusWeb.Components.AuthSteps do
 
       <div class="pt-4">
         <div
-          class="mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-5 md:gap-6"
-          aria-label="Qadabra includes Sponster, Tiqit, Qlink, and YouData"
+          class="mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-4 md:gap-5"
+          aria-label="Qadabra includes Sponster, Tiqit, Qlink, YouData, and Qai"
         >
           <div class="flex h-14 w-14 shrink-0 items-center justify-center md:h-[4.25rem] md:w-[4.25rem]">
             <img
@@ -191,6 +191,13 @@ defmodule QlariusWeb.Components.AuthSteps do
             <img
               src="/images/youdata_gray_square.svg"
               alt="YouData"
+              class="max-h-full max-w-full object-contain"
+            />
+          </div>
+          <div class="flex h-14 w-14 shrink-0 items-center justify-center md:h-[4.25rem] md:w-[4.25rem]">
+            <img
+              src="/images/qai_gray_square.svg"
+              alt="Qai"
               class="max-h-full max-w-full object-contain"
             />
           </div>
@@ -235,30 +242,49 @@ defmodule QlariusWeb.Components.AuthSteps do
       <div class="auth-alias">
         <div class="min-w-0">
           <p class="text-[13px] text-base-content/60">Your full alias</p>
-          <p class={[
-            "mt-0.5 flex min-h-[1.75rem] items-center break-words text-xl font-bold leading-tight tracking-tight",
-            if(@alias != "", do: "text-widget-900", else: "text-widget-800/85")
-          ]}>
-            <%= if @alias != "" do %>
-              {@alias}
-            <% else %>
-              <span class="inline-flex items-center gap-2" role="status" aria-live="polite">
-                <span class="loading loading-dots loading-md shrink-0 text-widget-700"></span>
-                <span class="sr-only">
-                  Your full alias will appear here as you pick a name and number.
+          <p
+            class={[
+              "mt-0.5 flex min-h-[1.75rem] items-center break-words text-xl font-bold leading-tight tracking-tight",
+              if(@alias != "", do: "text-widget-900", else: "text-widget-800/85")
+            ]}
+            aria-live="polite"
+          >
+            <%= cond do %>
+              <% @alias != "" -> %>
+                {@alias}
+              <% @selected_base -> %>
+                <span class="inline-flex flex-wrap items-center gap-1">
+                  <span class="text-widget-900">{@selected_base}-</span>
+                  <span class="rounded border border-dashed border-widget-600/50 px-2 py-1 text-sm font-medium leading-none text-widget-700/80">
+                    #
+                  </span>
                 </span>
-              </span>
+              <% true -> %>
+                <span class="inline-flex flex-wrap items-center gap-1 text-sm font-medium leading-none text-base-content/45">
+                  <span class="rounded border border-dashed border-base-content/25 px-2 py-1">
+                    name
+                  </span>
+                  <span aria-hidden="true">-</span>
+                  <span class="rounded border border-dashed border-base-content/25 px-2 py-1">
+                    #
+                  </span>
+                </span>
             <% end %>
           </p>
         </div>
-        <%= if @alias != "" do %>
-          <span class="badge-widget inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold">
-            <.icon name="hero-check-circle" class="h-4 w-4 shrink-0" /> Available
-          </span>
-        <% else %>
-          <span class="badge-widget-soft inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold">
-            <.icon name="hero-ellipsis-horizontal-circle" class="h-4 w-4 shrink-0" /> Building
-          </span>
+        <%= cond do %>
+          <% @alias != "" -> %>
+            <span class="badge-widget inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold">
+              <.icon name="hero-check-circle" class="h-4 w-4 shrink-0" /> Available
+            </span>
+          <% @selected_base -> %>
+            <span class="badge-widget-soft inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold">
+              <.icon name="hero-arrow-down" class="h-3.5 w-3.5 shrink-0" /> Pick #
+            </span>
+          <% true -> %>
+            <span class="badge-widget-soft inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold">
+              <.icon name="hero-arrow-down" class="h-3.5 w-3.5 shrink-0" /> Pick name
+            </span>
         <% end %>
       </div>
 
