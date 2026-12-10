@@ -3,6 +3,8 @@ defmodule QlariusWeb.Components.SponsterAnnouncerBarTest do
 
   import Phoenix.LiveViewTest
 
+  alias Qlarius.Accounts.Scope
+
   test "wide and narrow tracks use one height and the bounce image" do
     html =
       render_component(&QlariusWeb.Components.SponsterAnnouncerBar.sponster_announcer_bar/1, %{
@@ -33,5 +35,40 @@ defmodule QlariusWeb.Components.SponsterAnnouncerBarTest do
     assert html =~ "SellYourAttention_640.png"
     assert html =~ "/images/sponster_us_quarter.png"
     assert html =~ "height: 80px"
+  end
+
+  test "authenticated toggle renders positive offered total as Sponster-green +$" do
+    html =
+      render_component(&QlariusWeb.Components.SponsterAnnouncerBar.sponster_announcer_bar/1, %{
+        current_scope: %Scope{
+          user: %{id: 1},
+          wallet_balance: Decimal.new("4.15"),
+          ads_count: 27,
+          offered_amount: Decimal.new("3.26")
+        }
+      })
+
+    assert html =~ "27 ads"
+    assert html =~ "w-px bg-base-content/20"
+    refute html =~ "•"
+    assert html =~ "+$3.26"
+    assert html =~ "text-sponster-600 dark:text-sponster-400"
+  end
+
+  test "authenticated toggle omits + prefix when offered total is zero" do
+    html =
+      render_component(&QlariusWeb.Components.SponsterAnnouncerBar.sponster_announcer_bar/1, %{
+        current_scope: %Scope{
+          user: %{id: 1},
+          wallet_balance: Decimal.new("4.15"),
+          ads_count: 0,
+          offered_amount: Decimal.new("0.00")
+        }
+      })
+
+    assert html =~ "0 ads"
+    assert html =~ "w-px bg-base-content/20"
+    assert html =~ "$0.00"
+    refute html =~ "+$0.00"
   end
 end

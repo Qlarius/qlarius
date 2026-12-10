@@ -91,7 +91,7 @@ defmodule QlariusWeb.InstaTipComponents do
         "text-md mb-5 font-bold text-base-content text-center",
         if(!@show_image && !@show_message, do: "mt-4")
       ]}>
-        Select an amount to InstaTip
+        Select an amount
       </div>
 
       <.insta_tip_button_group

@@ -2422,7 +2422,7 @@
     top: 0;
     left: 0;
     width: 100%;
-    height: 145px;
+    height: 100%;
     transition: transform 0.35s ease-in-out;
   }
 
@@ -2571,7 +2571,8 @@
 
   html[data-theme="dark"] .surface-panel-fill:not([data-theme="light"]),
   html[data-theme="dark"] .surface-panel:not([data-theme="light"]),
-  html[data-theme="dark"] .three-tap-offer-cover:not([data-theme="light"]) {
+  html[data-theme="dark"] .three-tap-offer-cover:not([data-theme="light"]),
+  html[data-theme="dark"] .video-offer-card:not([data-theme="light"]) {
     background-color: #000000;
   }
 
@@ -2609,12 +2610,14 @@
      `.surface-panel-fill`, so they have to lift with the cover. */
   html[data-theme="dark"] .mobile-shell .surface-panel-fill:not([data-theme="light"]),
   html[data-theme="dark"] .mobile-shell .surface-panel:not([data-theme="light"]),
-  html[data-theme="dark"] .mobile-shell .three-tap-offer-cover:not([data-theme="light"]) {
+  html[data-theme="dark"] .mobile-shell .three-tap-offer-cover:not([data-theme="light"]),
+  html[data-theme="dark"] .mobile-shell .video-offer-card:not([data-theme="light"]) {
     background-color: var(--color-base-100);
   }
 
   html[data-theme="dark"] .three-tap-offer-cover:not([data-theme="light"]),
   html[data-theme="dark"] .three-tap-offer-cover:not([data-theme="light"]) .surface-panel-fill:not([data-theme="light"]),
+  html[data-theme="dark"] .video-offer-card:not([data-theme="light"]),
   html[data-theme="dark"] .surface-panel.surface-panel--flat:not([data-theme="light"]) {
     background-color: #141416;
   }

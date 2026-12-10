@@ -87,14 +87,23 @@ defmodule QlariusWeb.OfferHTML do
       style="width: 347px; height: 152px;"
     >
       <div class="absolute inset-0 overflow-hidden">
-        <div class={"offer-phase phase-0 #{if @phase > 0, do: "slide-left"}"}>
+        <div class={[
+          "offer-phase phase-0",
+          if(@phase > 0, do: "slide-left"),
+          if(@phase > 1, do: "hidden")
+        ]}>
           <.offer_container
             offer={@offer}
             class="p-5 text-base-content surface-panel-fill"
             target={@target}
             recipient={@recipient}
           >
-            <div class="text-2xl font-bold mb-2 tabular-amount">{format_usd(@offer.offer_amt)}</div>
+            <div class={[
+              "text-2xl font-bold mb-2 tabular-amount text-sponster-600",
+              if(!@force_light, do: "dark:text-sponster-400")
+            ]}>
+              +{format_usd(@offer.offer_amt)}
+            </div>
             <div
               class="mb-4 truncate text-base-content/50"
               title={@offer.media_piece.ad_category.ad_label}
@@ -119,7 +128,11 @@ defmodule QlariusWeb.OfferHTML do
       </div>
 
       <div class="absolute inset-0 overflow-hidden">
-        <div class={"offer-phase phase-1 #{if @phase > 1, do: "slide-up"}"}>
+        <div class={[
+          "offer-phase phase-1",
+          if(@phase < 1 || @phase > 2, do: "hidden"),
+          if(@phase > 1, do: "slide-up")
+        ]}>
           <.offer_container offer={@offer} target={@target} recipient={@recipient}>
             <div class="flex justify-center items-center bg-white">
               <%= if @offer.media_piece.banner_image do %>
@@ -145,7 +158,7 @@ defmodule QlariusWeb.OfferHTML do
       </div>
 
       <div class="absolute inset-0 overflow-hidden" style="height: 150px;">
-        <div class={"offer-phase phase-2 #{if @phase > 2, do: "hidden"}"}>
+        <div class={"offer-phase phase-2 #{if @phase != 2, do: "hidden"}"}>
           <.offer_container offer={@offer} class="px-3 py-2" target={@target} recipient={@recipient}>
             <a
               class="block w-full h-full"
@@ -234,8 +247,8 @@ defmodule QlariusWeb.OfferHTML do
     >
       <div
         class={[
-          "flex-1 flex items-center justify-center",
-          if(@phase_1_complete?, do: "bg-base-200", else: "text-base-content")
+          "flex-1 flex items-center justify-center bg-base-200",
+          if(!@phase_1_complete?, do: "text-base-content")
         ]}
         style="height: 35px;"
       >
@@ -243,7 +256,12 @@ defmodule QlariusWeb.OfferHTML do
           <.icon name="hero-check" class="text-green-500 w-4 h-4" />
         <% else %>
           <span>TAP: </span>
-          <span class="font-semibold ml-1 tabular-amount">$0.05</span>
+          <span class={[
+            "font-semibold ml-1 tabular-amount text-sponster-600",
+            if(!@force_light, do: "dark:text-sponster-400")
+          ]}>
+            +$0.05
+          </span>
         <% end %>
       </div>
       <div
@@ -258,7 +276,13 @@ defmodule QlariusWeb.OfferHTML do
         style="height: 35px;"
       >
         <span>JUMP: </span>
-        <span class="font-semibold ml-1 tabular-amount">{format_usd(@phase_2_amount)}</span>
+        <span class={[
+          "font-semibold ml-1 tabular-amount",
+          if(@phase_1_complete?, do: "text-sponster-600"),
+          if(@phase_1_complete? && !@force_light, do: "dark:text-sponster-400")
+        ]}>
+          +{format_usd(@phase_2_amount)}
+        </span>
       </div>
     </div>
     """

@@ -89,7 +89,7 @@ defmodule QlariusWeb.AdsLive do
       |> assign(:selected_ad_type, selected_ad_type)
       |> assign(:loading, true)
       |> assign(:host_uri, host_uri)
-      |> assign(:title, "Ads")
+      |> assign(:title, "Ad Wall")
       |> assign(:show_video_player, false)
       |> assign(:current_video_offer, nil)
       |> assign(:video_watched_complete, false)

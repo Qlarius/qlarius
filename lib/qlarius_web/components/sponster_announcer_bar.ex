@@ -47,6 +47,16 @@ defmodule QlariusWeb.Components.SponsterAnnouncerBar do
     promo? = !authed && assigns.anon_display == :promo && !assigns.show_sponster_drawer
     fallback = PromoSequences.fallback_slides()
 
+    offered_amount =
+      if authed, do: assigns.current_scope.offered_amount || Decimal.new("0"), else: nil
+
+    offered_positive? =
+      case offered_amount do
+        %Decimal{} = amt -> Decimal.gt?(amt, 0)
+        amt when is_number(amt) -> amt > 0
+        _ -> false
+      end
+
     assigns =
       assigns
       |> assign(:authed, authed)
@@ -59,13 +69,8 @@ defmodule QlariusWeb.Components.SponsterAnnouncerBar do
         :ads_count,
         if(authed, do: to_string(assigns.current_scope.ads_count || 0), else: "")
       )
-      |> assign(
-        :offered,
-        if(authed,
-          do: format_usd(assigns.current_scope.offered_amount || Decimal.new("0")),
-          else: ""
-        )
-      )
+      |> assign(:offered, if(authed, do: format_usd(offered_amount), else: ""))
+      |> assign(:offered_positive?, offered_positive?)
 
     ~H"""
     <div
@@ -167,8 +172,14 @@ defmodule QlariusWeb.Components.SponsterAnnouncerBar do
           ]}
         >
           <%= if @authed do %>
-            <span class="shrink-0 font-bold whitespace-nowrap">
-              {@ads_count} ads • {@offered}
+            <span class="inline-flex shrink-0 items-center gap-2 font-bold whitespace-nowrap">
+              <span>{@ads_count} {if @ads_count == "1", do: "ad", else: "ads"}</span>
+              <span class="h-3.5 w-px bg-base-content/20" aria-hidden="true" />
+              <%= if @offered_positive? do %>
+                <span class="text-sponster-600 dark:text-sponster-400">+{@offered}</span>
+              <% else %>
+                <span>{@offered}</span>
+              <% end %>
             </span>
           <% else %>
             <span class="text-sm font-bold whitespace-nowrap">

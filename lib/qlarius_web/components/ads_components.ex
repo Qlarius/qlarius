@@ -5,7 +5,6 @@ defmodule QlariusWeb.Components.AdsComponents do
   use Phoenix.Component
   import QlariusWeb.CoreComponents
   import QlariusWeb.Money
-  import QlariusWeb.Components.SurfaceComponents
   import QlariusWeb.Components.WalletBalance, only: [wallet_balance: 1]
   alias Decimal
   alias Phoenix.LiveView.JS
@@ -773,9 +772,7 @@ defmodule QlariusWeb.Components.AdsComponents do
   end
 
   @doc """
-  Video ad offer list in the shared `/ads` surface panel style.
-
-  Wraps `video_offer_list_item/1` rows in `surface_panel` with dividers so
+  Video ad offer stack using the same individual card format as 3-tap ads so
   drawer, qlink, and standalone ads pages stay visually in sync.
   """
   attr :video_offers, :list, required: true
@@ -796,21 +793,18 @@ defmodule QlariusWeb.Components.AdsComponents do
       <div class="pointer-events-none absolute h-0 w-0 overflow-hidden" aria-hidden="true">
         <img :for={url <- poster_urls(@video_offers)} src={url} alt="" loading="eager" />
       </div>
-      <.surface_panel padding={false} class={@class}>
-        <ul class="list divide-y divide-base-300/60 dark:divide-base-content/10 overflow-hidden">
-          <.video_offer_list_item
-            :for={{offer, rate} <- @video_offers}
-            offer={offer}
-            rate={rate}
-            completed={offer.id in @completed_video_offers}
-            me_file_id={@me_file_id}
-            recipient={@recipient}
-            tip_only={@tip_only}
-            force_light={@force_light}
-            surface_panel_row?={true}
-          />
-        </ul>
-      </.surface_panel>
+      <ul class={["space-y-4", @class]}>
+        <.video_offer_list_item
+          :for={{offer, rate} <- @video_offers}
+          offer={offer}
+          rate={rate}
+          completed={offer.id in @completed_video_offers}
+          me_file_id={@me_file_id}
+          recipient={@recipient}
+          tip_only={@tip_only}
+          force_light={@force_light}
+        />
+      </ul>
     <% end %>
     """
   end
@@ -907,25 +901,32 @@ defmodule QlariusWeb.Components.AdsComponents do
   attr :recipient, :any, default: nil
   # See docs/embedded_theming.md for force_light/pub_theme strategy
   attr :force_light, :boolean, default: false
-  attr :surface_panel_row?, :boolean, default: false
   attr :tip_only, :boolean, default: false
 
-  # One row for /ads and the Sponster drawer: amount left, film icon then the
-  # rate at the top right, category under the amount, length and chevrons at
-  # the bottom right.
+  # One video card matching 3-tap's card frame, padding, and hierarchy: green
+  # payout top-left, muted duration + rate top-right, category middle,
+  # indicators bottom-left, green chevron bottom-right.
   def video_offer_list_item(assigns) do
     ~H"""
     <li
+      data-theme={if @force_light, do: "light"}
       class={[
-        "flex items-center gap-3 w-full min-w-0 px-4 transition-all duration-200 !rounded-none min-h-[120px]",
-        surface_panel_row_classes(@completed, @surface_panel_row?, @force_light)
+        "surface-panel-shadow flex min-h-[152px] w-full min-w-0 overflow-hidden rounded-md border border-gray-300 transition-all duration-200",
+        if(!@force_light, do: "dark:border-gray-600"),
+        if(@completed,
+          do: "bg-base-300 cursor-default select-none",
+          else: [
+            "video-offer-card surface-panel-fill cursor-pointer hover:border-gray-400",
+            if(!@force_light, do: "dark:hover:border-gray-500")
+          ]
+        )
       ]}
       phx-click={if !@completed, do: "open_video_ad"}
       phx-value-offer_id={@offer.id}
     >
       <%= if @completed do %>
         <%!-- Completed state: text left, checkmark right --%>
-        <div class="flex w-full items-center justify-between gap-4">
+        <div class="flex w-full items-center justify-between gap-4 p-5 text-base-content">
           <div class="flex min-w-0 flex-1 flex-col justify-center">
             <div class="text-sm font-semibold text-gray-400">
               Attention Paid™
@@ -957,43 +958,41 @@ defmodule QlariusWeb.Components.AdsComponents do
           </div>
         </div>
       <% else %>
-        <%!-- Amount and rate up top, film icon with them. Bottom row matches the 3-tap card: cues left, chevron right. --%>
-        <div class="flex min-w-0 flex-1 flex-col py-5">
-          <div class="mb-2 flex items-start justify-between gap-3">
-            <div class="text-2xl font-bold leading-none tabular-amount">
-              ${Decimal.round(@offer.offer_amt || Decimal.new("0"), 2)}
+        <div class="w-full min-w-0 p-5 text-base-content">
+          <div class="mb-2 flex items-center justify-between gap-3">
+            <div class={[
+              "text-2xl font-bold tabular-amount text-sponster-600",
+              if(!@force_light, do: "dark:text-sponster-400")
+            ]}>
+              +{format_usd(@offer.offer_amt)}
             </div>
-            <div class="flex shrink-0 items-center gap-3">
-              <span class={[
-                "inline-flex h-8 w-8 items-center justify-center rounded-full !bg-sponster-200",
-                if(!@force_light, do: "dark:!bg-sponster-800")
-              ]}>
-                <.icon name="hero-film" class="h-5 w-5 text-base-content" />
+            <div class="flex shrink-0 items-center gap-2 text-xs font-medium text-base-content/55">
+              <span class="inline-flex items-center gap-1">
+                <.icon name="hero-film" class="size-3.5 text-base-content/45" />
+                <span>{format_duration(@offer.media_run.media_piece.duration || 0)}</span>
               </span>
-              <span class="text-sm font-normal text-sponster-600 dark:text-sponster-400 tabular-amount">
-                ${Decimal.round(@rate, 3)}/sec
-              </span>
+              <span class="h-3 w-px bg-base-content/20" aria-hidden="true" />
+              <span class="tabular-amount">${Decimal.round(@rate, 3)}/sec</span>
             </div>
           </div>
           <div
-            class="mb-4 min-w-0 truncate text-base text-base-content/50"
+            class="mb-4 min-w-0 truncate text-base-content/50"
             title={@offer.media_run.media_piece.ad_category.ad_label}
           >
             {@offer.media_run.media_piece.ad_category.ad_label}
           </div>
-          <div class="flex min-w-0 items-center justify-between gap-2">
-            <.offer_indicators
-              offer={@offer}
-              ad_category={@offer.media_run.media_piece.ad_category}
-              size={:md}
-              force_light={@force_light}
-            />
-            <span class="ml-auto flex shrink-0 items-center gap-2 leading-none text-green-600">
-              <span class="text-base font-bold">
-                {format_duration(@offer.media_run.media_piece.duration || 0)}
-              </span>
+          <div class="flex w-full justify-between">
+            <div class="flex items-center">
+              <.offer_indicators
+                offer={@offer}
+                ad_category={@offer.media_run.media_piece.ad_category}
+                size={:md}
+                force_light={@force_light}
+              />
+            </div>
+            <div class="shrink-0 text-green-600">
               <.icon name="hero-chevron-double-right" class="h-6 w-6" />
-            </span>
+            </div>
           </div>
         </div>
       <% end %>
@@ -1014,29 +1013,4 @@ defmodule QlariusWeb.Components.AdsComponents do
   end
 
   defp poster_url(_), do: nil
-
-  defp surface_panel_row_classes(true, true, _force_light) do
-    ["cursor-default select-none bg-base-200/50 dark:bg-base-300/25"]
-  end
-
-  defp surface_panel_row_classes(false, true, force_light) do
-    [
-      "cursor-pointer hover:bg-base-200/70",
-      if(!force_light, do: "dark:hover:bg-base-300/35")
-    ]
-  end
-
-  defp surface_panel_row_classes(true, false, force_light) do
-    [
-      "bg-base-300 cursor-default select-none",
-      if(!force_light, do: "dark:!bg-base-300")
-    ]
-  end
-
-  defp surface_panel_row_classes(false, false, force_light) do
-    [
-      "bg-base-200 cursor-pointer hover:bg-base-300",
-      if(!force_light, do: "dark:!bg-base-200 dark:hover:!bg-base-100")
-    ]
-  end
 end
