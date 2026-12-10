@@ -81,7 +81,7 @@ defmodule Qlarius.Tiqit.ContentEngagementTest do
     }
   end
 
-  test "record/1 writes matching FK and _ss pairs from the same struct", ctx do
+  test "record/1 writes matching FK and _ss pairs and ignores reader identity", ctx do
     {:ok, event} =
       ContentEngagement.record(%{
         type: :click,
@@ -93,6 +93,7 @@ defmodule Qlarius.Tiqit.ContentEngagementTest do
         band: ctx.band,
         target: ctx.target,
         me_file_id: ctx.user.me_file.id,
+        session_id: "sess-should-not-persist",
         snapshot: %{"tags" => [%{"trait_name" => "Music"}]},
         tier: 0,
         population_count: 12,
@@ -109,7 +110,43 @@ defmodule Qlarius.Tiqit.ContentEngagementTest do
     assert event.creator_id == ctx.creator.id
     assert event.creator_id_ss == ctx.creator.id
     assert event.creator_name_ss == ctx.creator.name
-    assert event.matching_tags_snapshot["tags"]
+    assert is_nil(event.me_file_id)
+    assert is_nil(event.session_id)
+    assert is_nil(event.matching_tags_snapshot)
+  end
+
+  test "discovery helpers never attach MeFile, session, or tag snapshot", ctx do
+    {:ok, click} =
+      ContentEngagement.record_discovery_click(ctx.scope, %{
+        surface: :picked_for_you,
+        piece: ctx.piece,
+        creator: ctx.creator,
+        band: ctx.band,
+        target: ctx.target,
+        snapshot: %{"tags" => [%{"trait_name" => "Music"}]},
+        session_id: "sess-1"
+      })
+
+    {:ok, open} =
+      ContentEngagement.record_content_open(ctx.scope, %{
+        surface: :direct,
+        piece: ctx.piece,
+        creator: ctx.creator,
+        snapshot: %{"tags" => [%{"trait_name" => "Music"}]}
+      })
+
+    {:ok, preview} =
+      ContentEngagement.record_preview_start(ctx.scope, %{
+        surface: :direct,
+        piece: ctx.piece,
+        creator: ctx.creator
+      })
+
+    for event <- [click, open, preview] do
+      assert is_nil(event.me_file_id)
+      assert is_nil(event.session_id)
+      assert is_nil(event.matching_tags_snapshot)
+    end
   end
 
   test "an event survives deleting its content with _ss intact", ctx do
@@ -162,17 +199,22 @@ defmodule Qlarius.Tiqit.ContentEngagementTest do
     assert boosted.target_band_id_ss == ctx.band.id
   end
 
-  test "anonymize_for_me_file/1 clears the trait snapshot and session", ctx do
+  test "anonymize_for_me_file/1 clears leftover identifying fields", ctx do
     {:ok, event} =
-      ContentEngagement.record(%{
+      %ContentEngagementEvent{}
+      |> ContentEngagementEvent.changeset(%{
         type: :click,
         surface: :direct,
-        piece: ctx.piece,
-        creator: ctx.creator,
+        content_piece_id: ctx.piece.id,
+        content_piece_id_ss: ctx.piece.id,
+        content_piece_title_ss: "Episode",
+        creator_id: ctx.creator.id,
+        creator_id_ss: ctx.creator.id,
         me_file_id: ctx.user.me_file.id,
         session_id: "sess-1",
-        snapshot: %{"tags" => [%{"trait_name" => "Music"}]}
+        matching_tags_snapshot: %{"tags" => [%{"trait_name" => "Music"}]}
       })
+      |> Repo.insert()
 
     {1, _} = Accounts.anonymize_user_personal_data(ctx.user)
 
@@ -253,8 +295,8 @@ defmodule Qlarius.Tiqit.ContentEngagementTest do
     assert row.impressions == 0
   end
 
-  test "purchase copies last-touch click attribution", ctx do
-    {:ok, click} =
+  test "purchase without explicit attribution records surface :direct", ctx do
+    {:ok, _click} =
       ContentEngagement.record(%{
         type: :click,
         surface: :picked_for_you,
@@ -264,8 +306,6 @@ defmodule Qlarius.Tiqit.ContentEngagementTest do
         creator: ctx.creator,
         band: ctx.band,
         target: ctx.target,
-        me_file_id: ctx.user.me_file.id,
-        snapshot: %{"tags" => [%{"trait_name" => "Music"}]},
         tier: 0,
         population_count: 12,
         boost_level: "piece"
@@ -293,12 +333,45 @@ defmodule Qlarius.Tiqit.ContentEngagementTest do
     {:ok, purchase} = ContentEngagement.record_purchase(ctx.scope, tiqit, class)
 
     assert purchase.type == :tiqit_purchase
+    assert purchase.surface == :direct
+    assert is_nil(purchase.target_band_id)
+    assert is_nil(purchase.me_file_id)
+    assert is_nil(purchase.session_id)
+    assert is_nil(purchase.matching_tags_snapshot)
+    assert purchase.tiqit_id == tiqit.id
+    assert purchase.tiqit_id_ss == tiqit.id
+  end
+
+  test "purchase records explicit discovery_surface and target_band_id", ctx do
+    class =
+      %TiqitClass{content_piece_id: ctx.piece.id}
+      |> TiqitClass.changeset(%{duration_hours: 3, price: Decimal.new("0.10")})
+      |> Repo.insert!()
+      |> Repo.preload(content_piece: [content_group: [catalog: :creator]])
+
+    tiqit =
+      %Tiqit{
+        me_file_id: ctx.user.me_file.id,
+        tiqit_class_id: class.id
+      }
+      |> Tiqit.changeset(%{
+        purchased_at: DateTime.utc_now() |> DateTime.truncate(:second),
+        price: Decimal.new("0.10"),
+        duration_hours: 3,
+        content_piece_id: ctx.piece.id
+      })
+      |> Repo.insert!()
+
+    {:ok, purchase} =
+      ContentEngagement.record_purchase(ctx.scope, tiqit, class,
+        discovery_surface: :picked_for_you,
+        target_band_id: ctx.band.id
+      )
+
     assert purchase.surface == :picked_for_you
     assert purchase.target_band_id == ctx.band.id
     assert purchase.target_band_id_ss == ctx.band.id
-    assert purchase.matching_tags_snapshot == click.matching_tags_snapshot
-    assert purchase.tiqit_id == tiqit.id
-    assert purchase.tiqit_id_ss == tiqit.id
+    assert is_nil(purchase.me_file_id)
   end
 
   test "recommended_vs_organic/1 splits on target_band_id_ss", ctx do
@@ -353,10 +426,29 @@ defmodule Qlarius.Tiqit.ContentEngagementTest do
   end
 
   test "report_for_creator/1 stays aggregate and includes unused audiences", ctx do
+    {:ok, _} =
+      ContentEngagement.record(%{
+        type: :click,
+        surface: :picked_for_you,
+        piece: ctx.piece,
+        creator: ctx.creator,
+        band: ctx.band,
+        target: ctx.target
+      })
+
+    {:ok, _} =
+      ContentEngagement.record(%{
+        type: :tiqit_purchase,
+        surface: :direct,
+        piece: ctx.piece,
+        creator: ctx.creator
+      })
+
     report = ContentEngagement.report_for_creator(ctx.creator.id)
 
-    assert report.funnel.impressions == 0
-    assert report.funnel.purchases == 0
+    assert report.funnel.purchases == 1
+    assert report.split.recommended == 1
+    assert report.split.organic == 1
     assert Decimal.eq?(report.funnel.revenue, 0)
     assert Enum.any?(report.audiences, &(&1.target_id == ctx.target.id))
     refute Map.has_key?(report, :me_file_ids)

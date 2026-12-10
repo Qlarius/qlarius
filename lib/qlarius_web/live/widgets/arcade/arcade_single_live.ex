@@ -779,7 +779,6 @@ defmodule QlariusWeb.Widgets.Arcade.ArcadeSingleLive do
         creator: catalog && catalog.creator,
         target_band_id: result.boost_match && result.boost_match.band_id,
         target_id: result.boost_match && result.boost_match.target_id,
-        snapshot: result.matched_traits,
         boost_level: result.boost_source && to_string(result.boost_source)
       })
 

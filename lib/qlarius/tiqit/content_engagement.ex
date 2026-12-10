@@ -6,13 +6,16 @@ defmodule Qlarius.Tiqit.ContentEngagement do
   `record_purchase/4` so FK and `_ss` values are derived from the same
   loaded struct (or the same integer id) and cannot disagree.
 
+  Engagement events never store `me_file_id`, `session_id`, or
+  `matching_tags_snapshot`. Consumer anonymity beats click-to-purchase
+  attribution; creator Insights stay aggregate.
+
   `target_band_id_ss IS NULL` is the organic discriminator. A deleted
   band reads as `target_band_id IS NULL AND target_band_id_ss IS NOT NULL`.
   """
 
   import Ecto.Query
 
-  alias Qlarius.Accounts
   alias Qlarius.Accounts.Scope
   alias Qlarius.Repo
   alias Qlarius.Tiqit.{ContentAudiences, ContentEngagementEvent, ContentImpressionDaily}
@@ -25,10 +28,12 @@ defmodule Qlarius.Tiqit.ContentEngagement do
   @doc """
   Writes one action event. `attrs` must include `:type` and `:surface`.
   Optional loaded structs: `:piece`, `:group`, `:catalog`, `:creator`,
-  `:band`, `:target`, `:tiqit`, plus `:me_file_id`, `:session_id`,
-  `:snapshot`, `:tier`, `:population_count`, `:boost_level`,
-  `:rank_position`, integer `:target_band_id` / `:target_id`, and
-  `:from_click` to copy last-touch attribution for fields not set here.
+  `:band`, `:target`, `:tiqit`, plus `:tier`, `:population_count`,
+  `:boost_level`, `:rank_position`, and integer `:target_band_id` /
+  `:target_id`.
+
+  Identifying reader fields (`me_file_id`, `session_id`,
+  `matching_tags_snapshot` / `:snapshot`) are intentionally ignored.
   """
   def record(attrs) when is_map(attrs) do
     piece = Map.get(attrs, :piece)
@@ -38,19 +43,15 @@ defmodule Qlarius.Tiqit.ContentEngagement do
     band = Map.get(attrs, :band)
     target = Map.get(attrs, :target) || (band && band.target)
     tiqit = Map.get(attrs, :tiqit)
-    from_click = Map.get(attrs, :from_click)
 
     event_attrs =
       %{
         type: attrs.type,
         surface: attrs.surface,
-        session_id: Map.get(attrs, :session_id),
-        matching_tags_snapshot: Map.get(attrs, :snapshot),
         tier: Map.get(attrs, :tier),
         population_count: Map.get(attrs, :population_count),
         boost_level: Map.get(attrs, :boost_level),
-        rank_position: Map.get(attrs, :rank_position),
-        me_file_id: Map.get(attrs, :me_file_id)
+        rank_position: Map.get(attrs, :rank_position)
       }
       |> put_id_pair(:target_band, band, Map.get(attrs, :target_band_id))
       |> put_id_pair(:target, target, Map.get(attrs, :target_id))
@@ -61,7 +62,6 @@ defmodule Qlarius.Tiqit.ContentEngagement do
       |> put_id_pair(:tiqit, tiqit, nil)
       |> maybe_put_title(piece)
       |> maybe_put_creator_name(creator)
-      |> maybe_copy_attribution(from_click)
 
     %ContentEngagementEvent{}
     |> ContentEngagementEvent.changeset(event_attrs)
@@ -95,41 +95,22 @@ defmodule Qlarius.Tiqit.ContentEngagement do
   end
 
   @doc """
-  Last-touch attribution: most recent click or content_open for this
-  me_file and piece.
-  """
-  def last_click(me_file_id, piece_id) do
-    from(e in ContentEngagementEvent,
-      where:
-        e.me_file_id == ^me_file_id and e.content_piece_id == ^piece_id and
-          e.type in [:click, :content_open],
-      order_by: [desc: e.inserted_at],
-      limit: 1
-    )
-    |> Repo.one()
-  end
-
-  @doc """
   Writes a `:tiqit_purchase` event. Explicit `:discovery_surface` /
-  `:target_band_id` in `opts` win; otherwise attribution is copied from
-  the most recent click or content_open for this me_file and piece.
+  `:target_band_id` in `opts` are recorded when present; otherwise the
+  surface falls back to `:direct`. No last-click lookup is performed.
   """
-  def record_purchase(%Scope{} = scope, %Tiqit{} = tiqit, %TiqitClass{} = tiqit_class, opts \\ []) do
+  def record_purchase(
+        %Scope{} = _scope,
+        %Tiqit{} = tiqit,
+        %TiqitClass{} = tiqit_class,
+        opts \\ []
+      ) do
     piece = loaded(tiqit_class.content_piece)
     group = loaded(tiqit_class.content_group) || (piece && loaded(piece.content_group))
     catalog = loaded(tiqit_class.catalog) || (group && loaded(group.catalog))
     creator = catalog && loaded(catalog.creator)
-    me_file_id = me_file_id(scope)
 
-    click =
-      if piece && me_file_id && is_nil(Keyword.get(opts, :target_band_id)) do
-        last_click(me_file_id, piece.id)
-      end
-
-    surface =
-      Keyword.get(opts, :discovery_surface) ||
-        (click && click.surface) ||
-        :direct
+    surface = Keyword.get(opts, :discovery_surface) || :direct
 
     record(%{
       type: :tiqit_purchase,
@@ -139,12 +120,15 @@ defmodule Qlarius.Tiqit.ContentEngagement do
       catalog: catalog,
       creator: creator,
       tiqit: tiqit,
-      me_file_id: me_file_id,
-      target_band_id: Keyword.get(opts, :target_band_id),
-      from_click: click
+      target_band_id: Keyword.get(opts, :target_band_id)
     })
   end
 
+  @doc """
+  Safety net for account deletion: nulls any leftover identifying fields
+  on engagement events for this MeFile. New events no longer store them;
+  keep this until a later migration drops the columns.
+  """
   def anonymize_for_me_file(me_file_id) do
     from(e in ContentEngagementEvent, where: e.me_file_id == ^me_file_id)
     |> Repo.update_all(set: [me_file_id: nil, matching_tags_snapshot: nil, session_id: nil])
@@ -284,16 +268,16 @@ defmodule Qlarius.Tiqit.ContentEngagement do
     :ok
   end
 
-  def record_discovery_click(scope, attrs) when is_map(attrs) do
-    record(Map.put(attrs, :type, :click) |> Map.put(:me_file_id, me_file_id(scope)))
+  def record_discovery_click(_scope, attrs) when is_map(attrs) do
+    record(Map.put(attrs, :type, :click))
   end
 
-  def record_content_open(scope, attrs) when is_map(attrs) do
-    record(Map.put(attrs, :type, :content_open) |> Map.put(:me_file_id, me_file_id(scope)))
+  def record_content_open(_scope, attrs) when is_map(attrs) do
+    record(Map.put(attrs, :type, :content_open))
   end
 
-  def record_preview_start(scope, attrs) when is_map(attrs) do
-    record(Map.put(attrs, :type, :preview_start) |> Map.put(:me_file_id, me_file_id(scope)))
+  def record_preview_start(_scope, attrs) when is_map(attrs) do
+    record(Map.put(attrs, :type, :preview_start))
   end
 
   defp record_card_impression(%{kind: :piece, item: piece, resolve: resolve}, surface) do
@@ -323,18 +307,6 @@ defmodule Qlarius.Tiqit.ContentEngagement do
   defp band_id_from(%{boost_match: %{band_id: id}}) when is_integer(id), do: id
   defp band_id_from(_), do: nil
 
-  defp me_file_id(%Scope{user: %{me_file: %{id: id}}}), do: id
-  defp me_file_id(%Scope{user: %{me_file_id: id}}) when is_integer(id), do: id
-
-  defp me_file_id(%Scope{user: %{id: user_id}}) do
-    case Accounts.get_me_file_by_user_id(user_id) do
-      %{id: id} -> id
-      _ -> nil
-    end
-  end
-
-  defp me_file_id(_), do: nil
-
   defp loaded(%Ecto.Association.NotLoaded{}), do: nil
   defp loaded(other), do: other
 
@@ -363,28 +335,6 @@ defmodule Qlarius.Tiqit.ContentEngagement do
     do: Map.put(attrs, :creator_name_ss, name)
 
   defp maybe_put_creator_name(attrs, _), do: attrs
-
-  defp maybe_copy_attribution(attrs, nil), do: attrs
-
-  defp maybe_copy_attribution(attrs, click) do
-    attrs
-    |> put_if_blank(:target_band_id, click.target_band_id)
-    |> put_if_blank(:target_band_id_ss, click.target_band_id_ss)
-    |> put_if_blank(:target_id, click.target_id)
-    |> put_if_blank(:target_id_ss, click.target_id_ss)
-    |> put_if_blank(:matching_tags_snapshot, click.matching_tags_snapshot)
-    |> put_if_blank(:tier, click.tier)
-    |> put_if_blank(:population_count, click.population_count)
-    |> put_if_blank(:boost_level, click.boost_level)
-  end
-
-  defp put_if_blank(attrs, key, value) do
-    if is_nil(Map.get(attrs, key)) and not is_nil(value) do
-      Map.put(attrs, key, value)
-    else
-      attrs
-    end
-  end
 
   defp bump_daily(piece_id, surface, band_id, field) do
     surface = to_string(surface)
