@@ -185,16 +185,19 @@ defmodule QlariusWeb.QaiLinkController do
   def signin(conn, %{"token" => token}) do
     conn = put_signin_security_headers(conn)
 
-    signin_meta = %{
-      title: "Sign in to Qadabra",
-      description: "Tap to continue to Qadabra from Qai Messages.",
-      image: "/images/og/connect.png"
-    }
+    signin_meta = default_signin_meta()
+    peek = Accounts.peek_qai_signin_token(token)
 
     if link_preview_bot?(conn) do
-      render_og_preview(conn, "/connect", signin_meta, redirect?: false)
+      meta =
+        case peek do
+          {:ok, %{return_to: return_to}} -> signin_destination_meta(return_to)
+          :error -> signin_meta
+        end
+
+      render_og_preview(conn, conn.request_path, meta, redirect?: false)
     else
-      case Accounts.peek_qai_signin_token(token) do
+      case peek do
         {:ok, %{user_id: user_id, return_to: return_to}} ->
           if already_signed_in_as?(conn, user_id) do
             redirect(conn, to: return_to)
@@ -202,7 +205,7 @@ defmodule QlariusWeb.QaiLinkController do
             conn
             |> put_layout(false)
             |> assign(:page_title, signin_meta.title)
-            |> assign(:og_meta, build_og_meta(conn, signin_meta))
+            |> assign(:og_meta, build_og_meta(conn, signin_destination_meta(return_to)))
             |> render(:signin,
               token: token,
               cta_label: signin_cta_label(return_to),
@@ -336,6 +339,85 @@ defmodule QlariusWeb.QaiLinkController do
   defp signin_cta_label("/referrals" <> _), do: "Continue to Referrals"
   defp signin_cta_label("/settings" <> _), do: "Continue to Settings"
   defp signin_cta_label(_), do: "Continue to Qadabra"
+
+  defp default_signin_meta do
+    %{
+      title: "Sign in to Qadabra",
+      description: "Tap to continue to Qadabra from Qai Messages.",
+      image: "/images/og/connect.png"
+    }
+  end
+
+  defp signin_destination_meta(return_to) do
+    case return_to do
+      "/ads" <> _ ->
+        %{
+          title: "Live Sponster Ads — Qadabra",
+          description: "Tap to view your live Sponster offers in Qadabra.",
+          image: "/images/og/ads.png"
+        }
+
+      "/wallet" <> _ ->
+        %{
+          title: "My Wallet — Qadabra",
+          description: "View your Qadabra wallet balance and recent activity.",
+          image: "/images/og/wallet.png"
+        }
+
+      "/me_file/connectors" <> _ ->
+        %{
+          title: "Connect Your AI (MeCP) — Qadabra",
+          description:
+            "Link Qai & your MeFile to another AI on a private, need-to-know basis (do-not-remember by default).",
+          image: "/images/og/connectors.png"
+        }
+
+      "/me_file_builder" <> _ ->
+        %{
+          title: "MeFile Builder — Qadabra",
+          description: "Tap to update your MeFile tags in Qadabra.",
+          image: "/images/og/mefile.png"
+        }
+
+      "/me_file" <> _ ->
+        %{
+          title: "MeFile Builder — Qadabra",
+          description: "Tap to update your MeFile tags in Qadabra.",
+          image: "/images/og/mefile.png"
+        }
+
+      "/referrals" <> _ ->
+        %{
+          title: "Referrals — Qadabra",
+          description: "Share your referral link and earn when friends collect Sponster ads.",
+          image: "/images/og/brand-qadabra-crowd.png"
+        }
+
+      "/settings" <> _ ->
+        %{
+          title: "Notifications — Qadabra",
+          description: "Turn on alerts so you catch fresh Sponster ads right away.",
+          image: @default_og_image
+        }
+
+      "/home" <> _ ->
+        %{
+          title: "Qadabra",
+          description: "Open Qadabra and add it to your Home Screen for the best experience.",
+          image: @default_og_image
+        }
+
+      "/qai" <> _ ->
+        %{
+          title: "Chat with Qai — Qadabra",
+          description: "Open Qai directly inside the Qadabra app.",
+          image: "/images/og/brand-qai.png"
+        }
+
+      _ ->
+        default_signin_meta()
+    end
+  end
 
   defp link_preview_bot?(conn) do
     ua =

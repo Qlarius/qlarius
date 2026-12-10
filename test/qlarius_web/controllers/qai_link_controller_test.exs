@@ -183,7 +183,9 @@ defmodule QlariusWeb.QaiLinkControllerTest do
       user
     end
 
-    test "link preview crawlers get generic OG card and do NOT consume the token", %{conn: conn} do
+    test "link preview crawlers get destination OG card and do NOT consume the token", %{
+      conn: conn
+    } do
       user = create_signin_user!()
       token = Accounts.generate_qai_signin_token(user, "/ads")
 
@@ -193,8 +195,8 @@ defmodule QlariusWeb.QaiLinkControllerTest do
         |> get(~p"/go/signin/#{token}")
 
       body = html_response(bot_conn, 200)
-      assert body =~ ~s(property="og:title" content="Sign in to Qadabra")
-      assert body =~ "/images/og/connect.png"
+      assert body =~ ~s(property="og:title" content="Live Sponster Ads — Qadabra")
+      assert body =~ "/images/og/ads.png"
       assert body =~ ~s(property="og:image:width" content="1200")
       assert body =~ ~s(name="twitter:card" content="summary_large_image")
       refute body =~ user.alias
@@ -204,6 +206,40 @@ defmodule QlariusWeb.QaiLinkControllerTest do
       # Token is still valid after bot preview
       assert {:ok, %{user_id: user_id, return_to: "/ads"}} = Accounts.peek_qai_signin_token(token)
       assert user_id == user.id
+    end
+
+    test "link preview crawlers show wallet OG card and do NOT consume the token", %{conn: conn} do
+      user = create_signin_user!()
+      token = Accounts.generate_qai_signin_token(user, "/wallet")
+
+      bot_conn =
+        conn
+        |> put_req_header("user-agent", @imessage_ua)
+        |> get(~p"/go/signin/#{token}")
+
+      body = html_response(bot_conn, 200)
+      assert body =~ ~s(property="og:title" content="My Wallet — Qadabra")
+      assert body =~ "/images/og/wallet.png"
+      assert get_resp_header(bot_conn, "cache-control") == ["no-store, private"]
+      assert get_resp_header(bot_conn, "referrer-policy") == ["no-referrer"]
+
+      assert {:ok, %{user_id: user_id, return_to: "/wallet"}} =
+               Accounts.peek_qai_signin_token(token)
+
+      assert user_id == user.id
+    end
+
+    test "invalid tokens keep the generic connect OG card for link previews", %{conn: conn} do
+      bot_conn =
+        conn
+        |> put_req_header("user-agent", @imessage_ua)
+        |> get(~p"/go/signin/not-a-real-token")
+
+      body = html_response(bot_conn, 200)
+      assert body =~ ~s(property="og:title" content="Sign in to Qadabra")
+      assert body =~ "/images/og/connect.png"
+      assert get_resp_header(bot_conn, "cache-control") == ["no-store, private"]
+      assert get_resp_header(bot_conn, "referrer-policy") == ["no-referrer"]
     end
 
     test "GET renders POST confirmation page with OG card without consuming; POST signs in with remember_me, redirects to destination, and burns token",
@@ -219,7 +255,8 @@ defmodule QlariusWeb.QaiLinkControllerTest do
 
       html = html_response(get_conn, 200)
       assert html =~ "Sign in to Qadabra"
-      assert html =~ "/images/og/connect.png"
+      assert html =~ ~s(property="og:title" content="Live Sponster Ads — Qadabra")
+      assert html =~ "/images/og/ads.png"
       assert html =~ ~s(name="twitter:card" content="summary_large_image")
       assert html =~ "Continue to Sponster Ads"
       assert html =~ ~s(method="post")
@@ -270,6 +307,7 @@ defmodule QlariusWeb.QaiLinkControllerTest do
 
       html = html_response(get_conn, 200)
       assert html =~ "Sign-in link expired"
+      assert html =~ "/images/og/connect.png"
       assert html =~ ~s(href="/connect")
 
       post_conn =
