@@ -403,7 +403,7 @@ paths:
               dry_run: true
       responses:
         "201": {description: "is_ptp true defaults is_payable false and is_throttled true"}
-        "422": {$ref: "#/components/responses/Error"}
+        "422": {description: "Validation error or age_gate_violation when an age-gated ad category lacks a compliant include Age (parent 93) group on every target band"}
   /api/admin/campaigns/{id}:
     parameters:
       - {in: path, name: id, required: true, schema: {type: integer}}
@@ -436,7 +436,7 @@ paths:
                 confirm: {type: boolean}
       responses:
         "200": {description: "{result: launched}"}
-        "422": {description: confirm_required or a preflight code}
+        "422": {description: "confirm_required, age_gate_violation, or another preflight code"}
   /api/admin/ptp_campaigns/builds:
     post:
       summary: One PTP campaign. Never launches
@@ -447,6 +447,10 @@ paths:
         banner file. Multipart uploads
         send the JSON body in a string field named payload, next to banner_image.
         Index-keyed fields such as trait_groups[0][title] are read as lists.
+        When media_piece.ad_category_row_id is age_gated, every target band
+        (outer rings included) must retain an include Age (parent 93) trait
+        group with all ages >= age_min, or the build fails with 422
+        age_gate_violation.
       requestBody:
         required: true
         content:

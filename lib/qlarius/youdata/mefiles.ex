@@ -42,10 +42,11 @@ defmodule Qlarius.YouData.MeFiles do
     end
   end
 
-  def calculate_age(date_of_birth) when is_nil(date_of_birth), do: nil
+  def calculate_age(date_of_birth, today \\ Date.utc_today())
 
-  def calculate_age(%Date{} = date_of_birth) do
-    today = Date.utc_today()
+  def calculate_age(date_of_birth, _today) when is_nil(date_of_birth), do: nil
+
+  def calculate_age(%Date{} = date_of_birth, %Date{} = today) do
     years = today.year - date_of_birth.year
 
     if today.month < date_of_birth.month ||
@@ -74,51 +75,86 @@ defmodule Qlarius.YouData.MeFiles do
     result
   end
 
-  def update_age_tags_for_birthdate(date) do
+  def update_age_tags_for_birthdate(date, opts \\ []) do
+    reference_date = Keyword.get(opts, :reference_date, date)
+    include_feb_29? = date.month == 3 and date.day == 1 and not Date.leap_year?(date)
+
     query =
-      from mf in MeFile,
-        where: fragment("EXTRACT(MONTH FROM ?) = ?", mf.date_of_birth, ^date.month),
-        where: fragment("EXTRACT(DAY FROM ?) = ?", mf.date_of_birth, ^date.day),
-        preload: [:user]
+      if include_feb_29? do
+        from mf in MeFile,
+          where:
+            (fragment("EXTRACT(MONTH FROM ?) = ?", mf.date_of_birth, ^date.month) and
+               fragment("EXTRACT(DAY FROM ?) = ?", mf.date_of_birth, ^date.day)) or
+              (fragment("EXTRACT(MONTH FROM ?) = 2", mf.date_of_birth) and
+                 fragment("EXTRACT(DAY FROM ?) = 29", mf.date_of_birth)),
+          preload: [:user]
+      else
+        from mf in MeFile,
+          where: fragment("EXTRACT(MONTH FROM ?) = ?", mf.date_of_birth, ^date.month),
+          where: fragment("EXTRACT(DAY FROM ?) = ?", mf.date_of_birth, ^date.day),
+          preload: [:user]
+      end
 
     me_files = Repo.all(query)
 
-    Enum.each(me_files, fn me_file ->
-      age = calculate_age(me_file.date_of_birth)
+    updated_count =
+      Enum.reduce(me_files, 0, fn me_file, acc ->
+        age = calculate_age(me_file.date_of_birth, reference_date)
 
-      if age do
-        age_trait = get_age_trait_for_age(age)
+        case age && get_age_trait_for_age(age) do
+          nil ->
+            acc
 
-        if age_trait do
-          from(mt in MeFileTag,
-            join: t in Trait,
-            on: mt.trait_id == t.id,
-            where: mt.me_file_id == ^me_file.id and t.parent_trait_id == 93
-          )
-          |> Repo.delete_all()
+          age_trait ->
+            existing_trait_ids =
+              from(mt in MeFileTag,
+                join: t in Trait,
+                on: mt.trait_id == t.id,
+                where: mt.me_file_id == ^me_file.id and t.parent_trait_id == 93,
+                select: mt.trait_id
+              )
+              |> Repo.all()
 
-          %MeFileTag{}
-          |> MeFileTag.changeset(%{
-            me_file_id: me_file.id,
-            trait_id: age_trait.id,
-            tag_value: age_trait.trait_name,
-            added_by: me_file.user_id,
-            modified_by: me_file.user_id
-          })
-          |> Repo.insert()
-          |> case do
-            {:ok, _} ->
-              QualityConfirmations.clear_for_parent(me_file.id, 93)
-              broadcast_tag_stats(me_file.id)
+            if existing_trait_ids == [age_trait.id] do
+              acc
+            else
+              from(mt in MeFileTag,
+                join: t in Trait,
+                on: mt.trait_id == t.id,
+                where: mt.me_file_id == ^me_file.id and t.parent_trait_id == 93
+              )
+              |> Repo.delete_all()
 
-            _ ->
-              :ok
-          end
+              %MeFileTag{}
+              |> MeFileTag.changeset(%{
+                me_file_id: me_file.id,
+                trait_id: age_trait.id,
+                tag_value: age_trait.trait_name,
+                added_by: me_file.user_id,
+                modified_by: me_file.user_id
+              })
+              |> Repo.insert()
+              |> case do
+                {:ok, _} ->
+                  QualityConfirmations.clear_for_parent(me_file.id, 93)
+                  broadcast_tag_stats(me_file.id)
+
+                  deleted_ids = Enum.reject(existing_trait_ids, &(&1 == age_trait.id))
+
+                  %{me_file_id: me_file.id, deleted_trait_ids: deleted_ids}
+                  |> Qlarius.Jobs.SyncMeFileToTargetPopulationsWorker.new()
+                  |> Oban.insert()
+
+                  acc + 1
+
+                _ ->
+                  acc
+              end
+            end
         end
-      end
-    end)
+      end)
 
-    {:ok, length(me_files)}
+    {:ok, updated_count}
   end
 
   def me_file_tags_with_parent_traits_and_categories(me_file_id) do

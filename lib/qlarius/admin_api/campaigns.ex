@@ -12,7 +12,7 @@ defmodule Qlarius.AdminApi.Campaigns do
   alias Qlarius.Sponster.{AdEvent, Offer}
   alias Qlarius.Sponster.Ads.MediaPiece
   alias Qlarius.Sponster.Campaigns
-  alias Qlarius.Sponster.Campaigns.{Bid, Campaign, MediaRun, MediaSequence, Target, Targets}
+  alias Qlarius.Sponster.Campaigns.{AgeGate, Bid, Campaign, MediaRun, MediaSequence, Target, Targets}
   alias Qlarius.Wallets.{LedgerEntry, LedgerHeader}
 
   def list(params) do
@@ -33,7 +33,8 @@ defmodule Qlarius.AdminApi.Campaigns do
   end
 
   def create(params, opts) do
-    with {:ok, target, _sequence, piece} <- linked(params),
+    with {:ok, target, sequence, piece} <- linked(params),
+         :ok <- AgeGate.check_target_and_sequence(target, sequence),
          bids <- bids_for(target, piece) do
       existing = if params["api_ref"], do: Repo.get_by(Campaign, api_ref: params["api_ref"])
 
@@ -81,6 +82,8 @@ defmodule Qlarius.AdminApi.Campaigns do
 
   def update(campaign, params, opts) do
     launched = not is_nil(campaign.launched_at)
+    proposed_target_id = int(params["target_id"]) || campaign.target_id
+    proposed_sequence_id = int(params["media_sequence_id"]) || campaign.media_sequence_id
 
     cond do
       launched && (Map.has_key?(params, "target_id") or Map.has_key?(params, "media_sequence_id")) ->
@@ -89,28 +92,33 @@ defmodule Qlarius.AdminApi.Campaigns do
       Map.has_key?(params, "api_ref") && params["api_ref"] != campaign.api_ref ->
         {:error, :api_ref_immutable}
 
-      opts[:dry_run] ->
-        changeset = Campaign.changeset(campaign, params)
-
-        if changeset.valid? do
-          {:ok,
-           %{
-             result: "would_update",
-             would_refresh_offers: launched && flag_change?(params),
-             record: detail(campaign)
-           }}
-        else
-          {:error, changeset}
-        end
-
       true ->
-        case campaign |> Campaign.changeset(params) |> Repo.update() do
-          {:ok, campaign} ->
-            if launched && flag_change?(params), do: Campaigns.refresh_campaign_offers(campaign)
-            {:ok, %{result: "updated", record: detail(campaign)}}
+        with :ok <- AgeGate.check_target_and_sequence(proposed_target_id, proposed_sequence_id) do
+          if opts[:dry_run] do
+            changeset = Campaign.changeset(campaign, params)
 
-          {:error, changeset} ->
-            {:error, changeset}
+            if changeset.valid? do
+              {:ok,
+               %{
+                 result: "would_update",
+                 would_refresh_offers: launched && flag_change?(params),
+                 record: detail(campaign)
+               }}
+            else
+              {:error, changeset}
+            end
+          else
+            case campaign |> Campaign.changeset(params) |> Repo.update() do
+              {:ok, campaign} ->
+                if launched && flag_change?(params),
+                  do: Campaigns.refresh_campaign_offers(campaign)
+
+                {:ok, %{result: "updated", record: detail(campaign)}}
+
+              {:error, changeset} ->
+                {:error, changeset}
+            end
+          end
         end
     end
   end
@@ -288,7 +296,7 @@ defmodule Qlarius.AdminApi.Campaigns do
       piece && piece.active != true -> {:error, :media_piece_inactive}
       piece && piece.ad_category && piece.ad_category.active != true -> {:error, :row_inactive}
       Enum.any?(band_ids, &(&1 not in bid_ids)) -> {:error, :missing_bids}
-      true -> :ok
+      true -> AgeGate.check_campaign(campaign)
     end
   end
 

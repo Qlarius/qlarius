@@ -101,6 +101,23 @@ defmodule QlariusWeb.MediaPieceController do
           debug: @debug
         )
 
+      {:error, {:age_gate_violation, details}} ->
+        message = Qlarius.Sponster.Campaigns.AgeGate.format_error(details)
+
+        changeset =
+          media_piece
+          |> Marketing.change_media_piece(without_uploads(media_piece_params))
+          |> Ecto.Changeset.add_error(:ad_category_id, message)
+          |> Map.put(:action, :update)
+
+        conn
+        |> put_flash(:error, message)
+        |> render(:edit,
+          media_piece: media_piece,
+          changeset: changeset,
+          debug: @debug
+        )
+
       {:error, {:upload_failed, field, message}} ->
         Logger.error("Failed to update media piece #{id}. Upload error: #{message}")
 

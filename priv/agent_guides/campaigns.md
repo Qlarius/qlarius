@@ -406,9 +406,30 @@ Qadabra PTP spend.
   refreshes its offers. A dry run says it would.
 - `POST /api/admin/campaigns/:id/launch` requires `{confirm: true}`.
   Without it: `422 confirm_required`. Preflight refuses a target with no
-  bands, a sequence with no run, an inactive ad, an inactive ad category, or
-  a band without a bid. Launch populates the target if it is not populated
-  yet, and does not wait for population to finish.
+  bands, a sequence with no run, an inactive ad, an inactive ad category, a
+  band without a bid, or an age-gate violation (`422 age_gate_violation`).
+  Launch populates the target if it is not populated yet, and does not wait for
+  population to finish.
+
+### Age-gated ad categories (18+ and 21+)
+
+When a media piece's ad category has `age_gated: true` (`age_min` 18 or 21),
+**every band** of the campaign's target — including outer rings — must enforce
+that minimum age:
+
+- Every band must carry at least one **include** trait group whose traits are
+  all numeric Age (parent trait id `93`) answers at or above `age_min`.
+- No include group on any band may hold an Age trait below `age_min` (a group
+  straddling the minimum, such as ages 18–24 on a 21+ category, is rejected).
+- Do **not** drop the age group in `target.drop_order`: outer bands still
+  produce offers and must remain compliant.
+- Anti-Trait Groups alone do **not** satisfy age gating because exclusions
+  cannot remove MeFiles that have no age tag.
+- Enforced on campaign create/update (including `dry_run: true`),
+  `POST /api/admin/ptp_campaigns/builds`, `POST /api/admin/campaigns/:id/launch`,
+  and edits to targets, trait groups, or media pieces already attached to a
+  campaign. Failures return `422 age_gate_violation` with `category`,
+  `ad_category_row_id`, `age_min`, `reason`, and `offending_bands`.
 - `POST /api/admin/campaigns/:id/deactivate` deletes the campaign's offers.
   A dry run reports how many. `POST /api/admin/campaigns/:id/reactivate`
   clears `deactivated_at`.

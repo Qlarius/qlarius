@@ -2,7 +2,7 @@ defmodule Qlarius.Sponster.Campaigns do
   import Ecto.Query
   alias Ecto.Multi
   alias Qlarius.Repo
-  alias Qlarius.Sponster.Campaigns.{Campaign, Bid, Target, MediaSequence, Targets}
+  alias Qlarius.Sponster.Campaigns.{AgeGate, Campaign, Bid, Target, MediaSequence, Targets}
   alias Qlarius.Sponster.{Offer, Offers}
   alias Qlarius.Wallets
 
@@ -142,6 +142,25 @@ defmodule Qlarius.Sponster.Campaigns do
         Repo.rollback("Target does not belong to this marketer")
       end
 
+      media_sequence =
+        Repo.get!(MediaSequence, attrs["media_sequence_id"])
+        |> Repo.preload(media_runs: [media_piece: [:media_piece_type, :ad_category]])
+
+      media_run = List.first(media_sequence.media_runs)
+
+      unless media_run do
+        Repo.rollback("Media sequence has no media runs")
+      end
+
+      unless media_run.media_piece.media_piece_type do
+        Repo.rollback("Media piece has no media_piece_type")
+      end
+
+      case AgeGate.check_target_and_sequence(target, media_sequence) do
+        :ok -> :ok
+        {:error, reason} -> Repo.rollback(reason)
+      end
+
       campaign =
         %Campaign{}
         |> Campaign.changeset(campaign_attrs)
@@ -154,20 +173,6 @@ defmodule Qlarius.Sponster.Campaigns do
       Wallets.create_campaign_ledger_header(campaign, marketer_id)
 
       bands = Enum.sort_by(target.target_bands, & &1.id)
-
-      media_sequence =
-        Repo.get!(MediaSequence, attrs["media_sequence_id"])
-        |> Repo.preload(media_runs: [media_piece: :media_piece_type])
-
-      media_run = List.first(media_sequence.media_runs)
-
-      unless media_run do
-        Repo.rollback("Media sequence has no media runs")
-      end
-
-      unless media_run.media_piece.media_piece_type do
-        Repo.rollback("Media piece has no media_piece_type")
-      end
 
       media_run.media_piece.media_piece_type
       |> compute_bids(bands)
@@ -195,38 +200,40 @@ defmodule Qlarius.Sponster.Campaigns do
   what was just saved. Directory (`is_ptp`) lives on the campaign.
   """
   def update_campaign_details(%Campaign{} = campaign, attrs) do
-    attrs =
-      attrs
-      |> Map.take(~w(title end_date is_payable is_throttled is_ptp))
-      |> Map.update("end_date", nil, &blank_to_nil/1)
+    with :ok <- AgeGate.check_campaign(campaign) do
+      attrs =
+        attrs
+        |> Map.take(~w(title end_date is_payable is_throttled is_ptp))
+        |> Map.update("end_date", nil, &blank_to_nil/1)
 
-    changeset = Campaign.changeset(campaign, attrs)
+      changeset = Campaign.changeset(campaign, attrs)
 
-    case Repo.update(changeset) do
-      {:ok, updated} ->
-        if updated.is_payable != campaign.is_payable or
-             updated.is_throttled != campaign.is_throttled do
-          now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+      case Repo.update(changeset) do
+        {:ok, updated} ->
+          if updated.is_payable != campaign.is_payable or
+               updated.is_throttled != campaign.is_throttled do
+            now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
 
-          from(o in Offer, where: o.campaign_id == ^updated.id)
-          |> Repo.update_all(
-            set: [
-              is_payable: updated.is_payable || false,
-              is_throttled: updated.is_throttled || false,
-              updated_at: now
-            ]
-          )
-        end
+            from(o in Offer, where: o.campaign_id == ^updated.id)
+            |> Repo.update_all(
+              set: [
+                is_payable: updated.is_payable || false,
+                is_throttled: updated.is_throttled || false,
+                updated_at: now
+              ]
+            )
+          end
 
-        if updated.is_throttled != campaign.is_throttled or
-             (updated.is_throttled and updated.end_date != campaign.end_date) do
-          Offers.mark_campaign_me_files_due_now(updated.id)
-        end
+          if updated.is_throttled != campaign.is_throttled or
+               (updated.is_throttled and updated.end_date != campaign.end_date) do
+            Offers.mark_campaign_me_files_due_now(updated.id)
+          end
 
-        {:ok, updated}
+          {:ok, updated}
 
-      {:error, changeset} ->
-        {:error, changeset}
+        {:error, changeset} ->
+          {:error, changeset}
+      end
     end
   end
 
@@ -277,15 +284,17 @@ defmodule Qlarius.Sponster.Campaigns do
   Reactivates a campaign by setting deactivated_at to nil.
   """
   def reactivate_campaign(campaign) do
-    case campaign
-         |> Ecto.Changeset.change(%{deactivated_at: nil})
-         |> Repo.update() do
-      {:ok, updated} ->
-        if updated.is_throttled, do: Offers.mark_campaign_me_files_due_now(updated.id)
-        {:ok, updated}
+    with :ok <- AgeGate.check_campaign(campaign) do
+      case campaign
+           |> Ecto.Changeset.change(%{deactivated_at: nil})
+           |> Repo.update() do
+        {:ok, updated} ->
+          if updated.is_throttled, do: Offers.mark_campaign_me_files_due_now(updated.id)
+          {:ok, updated}
 
-      error ->
-        error
+        error ->
+          error
+      end
     end
   end
 
@@ -299,33 +308,35 @@ defmodule Qlarius.Sponster.Campaigns do
   def launch_campaign(campaign) do
     alias Qlarius.Sponster.Offer
 
-    campaign = Repo.preload(campaign, :target)
+    with :ok <- AgeGate.check_campaign(campaign) do
+      campaign = Repo.preload(campaign, :target)
 
-    if campaign.target.population_status == "not_populated" do
-      Targets.trigger_population(campaign.target)
-    end
+      if campaign.target.population_status == "not_populated" do
+        Targets.trigger_population(campaign.target)
+      end
 
-    with {:ok, updated_campaign} <-
-           Repo.transaction(fn ->
-             from(o in Offer, where: o.campaign_id == ^campaign.id)
-             |> Repo.delete_all()
+      with {:ok, updated_campaign} <-
+             Repo.transaction(fn ->
+               from(o in Offer, where: o.campaign_id == ^campaign.id)
+               |> Repo.delete_all()
 
-             case campaign
-                  |> Ecto.Changeset.change(%{
-                    launched_at: NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
-                  })
-                  |> Repo.update() do
-               {:ok, updated_campaign} -> updated_campaign
-               {:error, changeset} -> Repo.rollback(changeset)
-             end
-           end),
-         {:ok, _job} <-
-           %{"campaign_id" => updated_campaign.id}
-           |> Qlarius.Jobs.CreateInitialPendingOffersWorker.new()
-           |> Oban.insert() do
-      {:ok, updated_campaign}
-    else
-      {:error, reason} -> {:error, reason}
+               case campaign
+                    |> Ecto.Changeset.change(%{
+                      launched_at: NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+                    })
+                    |> Repo.update() do
+                 {:ok, updated_campaign} -> updated_campaign
+                 {:error, changeset} -> Repo.rollback(changeset)
+               end
+             end),
+           {:ok, _job} <-
+             %{"campaign_id" => updated_campaign.id}
+             |> Qlarius.Jobs.CreateInitialPendingOffersWorker.new()
+             |> Oban.insert() do
+        {:ok, updated_campaign}
+      else
+        {:error, reason} -> {:error, reason}
+      end
     end
   end
 
@@ -338,31 +349,33 @@ defmodule Qlarius.Sponster.Campaigns do
   def refresh_campaign_offers(campaign) do
     alias Qlarius.Sponster.Offer
 
-    campaign = Repo.preload(campaign, :target)
+    with :ok <- AgeGate.check_campaign(campaign) do
+      campaign = Repo.preload(campaign, :target)
 
-    if campaign.target.population_status == "not_populated" do
-      Targets.trigger_population(campaign.target)
-    end
+      if campaign.target.population_status == "not_populated" do
+        Targets.trigger_population(campaign.target)
+      end
 
-    with {:ok, {_count, deleted_rows}} <-
-           Repo.transaction(fn ->
-             from(o in Offer,
-               where: o.campaign_id == ^campaign.id,
-               select: {o.me_file_id, o.is_current, o.is_throttled}
-             )
-             |> Repo.delete_all()
-           end),
-         {:ok, _job} <-
-           %{"campaign_id" => campaign.id}
-           |> Qlarius.Jobs.CreateInitialPendingOffersWorker.new()
-           |> Oban.insert() do
-      deleted_rows
-      |> freed_throttled_me_file_ids()
-      |> Offers.mark_me_files_due_now()
+      with {:ok, {_count, deleted_rows}} <-
+             Repo.transaction(fn ->
+               from(o in Offer,
+                 where: o.campaign_id == ^campaign.id,
+                 select: {o.me_file_id, o.is_current, o.is_throttled}
+               )
+               |> Repo.delete_all()
+             end),
+           {:ok, _job} <-
+             %{"campaign_id" => campaign.id}
+             |> Qlarius.Jobs.CreateInitialPendingOffersWorker.new()
+             |> Oban.insert() do
+        deleted_rows
+        |> freed_throttled_me_file_ids()
+        |> Offers.mark_me_files_due_now()
 
-      {:ok, campaign}
-    else
-      {:error, reason} -> {:error, reason}
+        {:ok, campaign}
+      else
+        {:error, reason} -> {:error, reason}
+      end
     end
   end
 

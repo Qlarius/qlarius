@@ -229,6 +229,21 @@ defmodule QlariusWeb.Live.Marketers.MediaPieceLive do
          |> assign(:changeset, changeset)
          |> assign(:form, to_form(changeset))}
 
+      {:error, {:age_gate_violation, details}} ->
+        message = Qlarius.Sponster.Campaigns.AgeGate.format_error(details)
+
+        changeset =
+          socket.assigns.media_piece
+          |> Marketing.change_media_piece(without_uploads(attrs))
+          |> Ecto.Changeset.add_error(:ad_category_id, message)
+          |> Map.put(:action, :validate)
+
+        {:noreply,
+         socket
+         |> put_flash(:error, message)
+         |> assign(:changeset, changeset)
+         |> assign(:form, to_form(changeset))}
+
       {:error, {:upload_failed, field, message}} ->
         changeset =
           socket.assigns.media_piece

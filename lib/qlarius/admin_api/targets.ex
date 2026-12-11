@@ -13,6 +13,7 @@ defmodule Qlarius.AdminApi.Targets do
   alias Qlarius.Repo
 
   alias Qlarius.Sponster.Campaigns.{
+    AgeGate,
     AntiGroupSuggestions,
     Campaign,
     Target,
@@ -51,7 +52,9 @@ defmodule Qlarius.AdminApi.Targets do
           {:ok, %{result: "would_create", bands: bands, target: nil}}
 
         opts[:dry_run] && same_owner?(existing, owner) ->
-          {:ok, %{result: "would_update", bands: bands, target: present(existing)}}
+          with :ok <- check_planned_age_gate(existing, planned) do
+            {:ok, %{result: "would_update", bands: bands, target: present(existing)}}
+          end
 
         existing && !same_owner?(existing, owner) ->
           {:error, {:api_ref_conflict, params["api_ref"]}}
@@ -184,12 +187,24 @@ defmodule Qlarius.AdminApi.Targets do
 
   defp rebuild(target, planned, params) do
     with :ok <- editable(target),
+         :ok <- check_planned_age_gate(target, planned),
          {:ok, target} <-
            Targets.update_target(target, Map.take(params, ["title", "description"])),
          :ok <- clear_bands(target),
          :ok <- write_bands(target, planned) do
       {:ok, %{result: "updated", target: present(target), bands: Enum.map(planned, &band_plan/1)}}
     end
+  end
+
+  defp check_planned_age_gate(target, planned) do
+    planned_bands =
+      planned
+      |> Enum.with_index()
+      |> Enum.map(fn {groups, idx} ->
+        %{id: nil, is_bullseye: if(idx == 0, do: "1", else: "0"), trait_groups: groups}
+      end)
+
+    AgeGate.check_campaigns_using_target(target.id, planned_bands)
   end
 
   defp write_bands(target, [bullseye | rest]) do

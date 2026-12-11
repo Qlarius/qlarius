@@ -6,6 +6,7 @@ defmodule Qlarius.Sponster.Campaigns.Targets do
   alias Qlarius.Creators.Creator
 
   alias Qlarius.Sponster.Campaigns.{
+    AgeGate,
     BandMatch,
     Target,
     TargetBand,
@@ -225,17 +226,31 @@ defmodule Qlarius.Sponster.Campaigns.Targets do
     if include_groups(remaining) == [] and anti_groups(remaining) != [] do
       {:error, :include_group_required}
     else
-      from(tbtg in TargetBandTraitGroup,
-        where: tbtg.target_band_id == ^band_id and tbtg.trait_group_id == ^trait_group_id
-      )
-      |> Repo.delete_all()
+      proposed_bands =
+        band.target_id
+        |> get_bands_for_target()
+        |> Enum.map(fn b ->
+          if b.id == band.id do
+            %{b | trait_groups: Enum.reject(b.trait_groups, &(&1.id == trait_group_id))}
+          else
+            b
+          end
+        end)
 
-      {:ok, :removed}
+      with :ok <- AgeGate.check_campaigns_using_target(band.target_id, proposed_bands) do
+        from(tbtg in TargetBandTraitGroup,
+          where: tbtg.target_band_id == ^band_id and tbtg.trait_group_id == ^trait_group_id
+        )
+        |> Repo.delete_all()
+
+        {:ok, :removed}
+      end
     end
   end
 
   def create_outer_band(target_id, excluded_trait_group_id) do
-    outermost_band = get_outermost_band(target_id)
+    existing_bands = get_bands_for_target(target_id)
+    outermost_band = outermost_band(existing_bands)
 
     if !outermost_band do
       {:error, :no_bands_exist}
@@ -251,30 +266,35 @@ defmodule Qlarius.Sponster.Campaigns.Targets do
           {:error, :include_group_required}
 
         true ->
-          {:ok, new_band} =
-            %TargetBand{}
-            |> TargetBand.changeset(%{
-              target_id: target_id,
-              is_bullseye: "0",
-              user_created_by: outermost_band.user_created_by
-            })
-            |> Repo.insert()
+          proposed_bands =
+            existing_bands ++ [%{id: nil, is_bullseye: "0", trait_groups: kept_groups}]
 
-          now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+          with :ok <- AgeGate.check_campaigns_using_target(target_id, proposed_bands) do
+            {:ok, new_band} =
+              %TargetBand{}
+              |> TargetBand.changeset(%{
+                target_id: target_id,
+                is_bullseye: "0",
+                user_created_by: outermost_band.user_created_by
+              })
+              |> Repo.insert()
 
-          associations =
-            Enum.map(trait_group_ids, fn tg_id ->
-              %{
-                target_band_id: new_band.id,
-                trait_group_id: tg_id,
-                created_at: now,
-                updated_at: now
-              }
-            end)
+            now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
 
-          Repo.insert_all(TargetBandTraitGroup, associations)
+            associations =
+              Enum.map(trait_group_ids, fn tg_id ->
+                %{
+                  target_band_id: new_band.id,
+                  trait_group_id: tg_id,
+                  created_at: now,
+                  updated_at: now
+                }
+              end)
 
-          {:ok, new_band}
+            Repo.insert_all(TargetBandTraitGroup, associations)
+
+            {:ok, new_band}
+          end
       end
     end
   end

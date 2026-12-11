@@ -181,6 +181,10 @@ defmodule QlariusWeb.Live.TargetEditorComponent do
            :error,
            "Remove the Anti-Trait Groups first. A bullseye needs a group that includes people."
          )}
+
+      {:error, {:age_gate_violation, details}} ->
+        {:noreply,
+         flash(socket, :error, Qlarius.Sponster.Campaigns.AgeGate.format_error(details))}
     end
   end
 
@@ -207,6 +211,10 @@ defmodule QlariusWeb.Live.TargetEditorComponent do
            :error,
            "A ring needs a group that includes people. Drop an Anti-Trait Group instead."
          )}
+
+      {:error, {:age_gate_violation, details}} ->
+        {:noreply,
+         flash(socket, :error, Qlarius.Sponster.Campaigns.AgeGate.format_error(details))}
 
       {:error, _} ->
         {:noreply, flash(socket, :error, "Failed to create ring")}

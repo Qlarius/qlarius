@@ -128,6 +128,9 @@ defmodule QlariusWeb.Components.Targeting do
       :traits_required ->
         "Select at least one answer."
 
+      {:age_gate_violation, details} ->
+        Qlarius.Sponster.Campaigns.AgeGate.format_error(details)
+
       {:traits_not_children, _} ->
         "Those answers belong to a different topic."
 

@@ -14,6 +14,7 @@ defmodule Qlarius.Sponster.Campaigns.AudienceBuilder do
   alias Qlarius.Repo
 
   alias Qlarius.Sponster.Campaigns.{
+    AgeGate,
     TargetBand,
     TargetBandTraitGroup,
     Targets,
@@ -76,8 +77,10 @@ defmodule Qlarius.Sponster.Campaigns.AudienceBuilder do
     kept = group.traits |> Enum.reject(&(&1.parent_trait_id == parent_id)) |> Enum.map(& &1.id)
 
     with :ok <- editable(group),
-         {:ok, new_ids} <- validate_traits(parent_id, trait_ids) do
-      write_traits(group, kept ++ new_ids, opts)
+         {:ok, new_ids} <- validate_traits(parent_id, trait_ids),
+         proposed_ids = kept ++ new_ids,
+         :ok <- AgeGate.check_campaigns_using_trait_group(group.id, proposed_ids) do
+      write_traits(group, proposed_ids, opts)
     end
   end
 
@@ -92,9 +95,17 @@ defmodule Qlarius.Sponster.Campaigns.AudienceBuilder do
     kept = group.traits |> Enum.reject(&(&1.parent_trait_id == parent_id)) |> Enum.map(& &1.id)
 
     cond do
-      kept == [] -> {:error, :last_topic}
-      length(kept) == length(group.traits) -> {:error, :topic_not_in_group}
-      true -> with :ok <- editable(group), do: write_traits(group, kept, [])
+      kept == [] ->
+        {:error, :last_topic}
+
+      length(kept) == length(group.traits) ->
+        {:error, :topic_not_in_group}
+
+      true ->
+        with :ok <- editable(group),
+             :ok <- AgeGate.check_campaigns_using_trait_group(group.id, kept) do
+          write_traits(group, kept, [])
+        end
     end
   end
 

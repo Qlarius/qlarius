@@ -342,6 +342,10 @@ defmodule QlariusWeb.Live.Marketers.CampaignsManagerLive do
         {:error, %Ecto.Changeset{}} ->
           {:noreply, put_flash(socket, :error, "Failed to create campaign")}
 
+        {:error, {:age_gate_violation, details}} ->
+          {:noreply,
+           put_flash(socket, :error, Qlarius.Sponster.Campaigns.AgeGate.format_error(details))}
+
         {:error, reason} when is_binary(reason) ->
           {:noreply, put_flash(socket, :error, reason)}
       end
@@ -395,6 +399,10 @@ defmodule QlariusWeb.Live.Marketers.CampaignsManagerLive do
 
         {:error, %Ecto.Changeset{} = changeset} ->
           {:noreply, assign(socket, :edit_form, to_form(changeset))}
+
+        {:error, {:age_gate_violation, details}} ->
+          {:noreply,
+           put_flash(socket, :error, Qlarius.Sponster.Campaigns.AgeGate.format_error(details))}
       end
     else
       {:noreply, put_flash(socket, :error, "No marketer selected")}
@@ -433,6 +441,10 @@ defmodule QlariusWeb.Live.Marketers.CampaignsManagerLive do
            |> put_flash(:info, "Campaign reactivated successfully")
            |> assign_campaigns_data()}
 
+        {:error, {:age_gate_violation, details}} ->
+          {:noreply,
+           put_flash(socket, :error, Qlarius.Sponster.Campaigns.AgeGate.format_error(details))}
+
         {:error, _} ->
           {:noreply, put_flash(socket, :error, "Failed to reactivate campaign")}
       end
@@ -459,6 +471,10 @@ defmodule QlariusWeb.Live.Marketers.CampaignsManagerLive do
            socket
            |> put_flash(:info, flash_message)
            |> assign_campaigns_data()}
+
+        {:error, {:age_gate_violation, details}} ->
+          {:noreply,
+           put_flash(socket, :error, Qlarius.Sponster.Campaigns.AgeGate.format_error(details))}
 
         {:error, _} ->
           {:noreply, put_flash(socket, :error, "Failed to launch campaign")}
@@ -487,6 +503,10 @@ defmodule QlariusWeb.Live.Marketers.CampaignsManagerLive do
              socket
              |> put_flash(:info, flash_message)
              |> assign_campaigns_data()}
+
+          {:error, {:age_gate_violation, details}} ->
+            {:noreply,
+             put_flash(socket, :error, Qlarius.Sponster.Campaigns.AgeGate.format_error(details))}
 
           {:error, _} ->
             {:noreply, put_flash(socket, :error, "Failed to refresh offers")}

@@ -14,7 +14,7 @@ defmodule Qlarius.AdminApi.MediaPieces do
   alias Qlarius.Accounts.Marketer
   alias Qlarius.Sponster.AdEvent
   alias Qlarius.Sponster.Ads.{AdCategories, MediaPiece}
-  alias Qlarius.Sponster.Campaigns.MediaRun
+  alias Qlarius.Sponster.Campaigns.{AgeGate, MediaRun}
   alias Qlarius.Sponster.Marketing
 
   @fields ~w(title body_copy display_url jump_url active duration marketer_id media_piece_type_id ad_category_id)
@@ -51,12 +51,20 @@ defmodule Qlarius.AdminApi.MediaPieces do
         extra_differences: &image_difference(&1, image),
         preview: &preview(&1, image),
         preview_update: fn record, attrs, differences ->
-          case MediaPiece.changeset(record, preview_attrs(attrs, image)) do
-            %{valid?: true} ->
-              {:ok, %{result: "would_update", record: record, differences: differences}}
+          new_cat_id = attrs["ad_category_id"]
 
-            changeset ->
-              {:error, changeset}
+          with :ok <-
+                 if(is_integer(new_cat_id) and new_cat_id != record.ad_category_id,
+                   do: AgeGate.check_campaigns_using_media_piece(record.id, new_cat_id),
+                   else: :ok
+                 ) do
+            case MediaPiece.changeset(record, preview_attrs(attrs, image)) do
+              %{valid?: true} ->
+                {:ok, %{result: "would_update", record: record, differences: differences}}
+
+              changeset ->
+                {:error, changeset}
+            end
           end
         end,
         insert: &insert(&1, image, opts),
@@ -210,14 +218,21 @@ defmodule Qlarius.AdminApi.MediaPieces do
 
   defp preview_update(piece, params, image) do
     attrs = params |> Map.take(@fields) |> preview_attrs(image)
+    new_cat_id = attrs["ad_category_id"]
 
-    case MediaPiece.changeset(piece, attrs) do
-      %{valid?: true} ->
-        {:ok,
-         %{result: "would_update", record: piece, differences: differences(piece, params, image)}}
+    with :ok <-
+           if(is_integer(new_cat_id) and new_cat_id != piece.ad_category_id,
+             do: AgeGate.check_campaigns_using_media_piece(piece.id, new_cat_id),
+             else: :ok
+           ) do
+      case MediaPiece.changeset(piece, attrs) do
+        %{valid?: true} ->
+          {:ok,
+           %{result: "would_update", record: piece, differences: differences(piece, params, image)}}
 
-      changeset ->
-        {:error, changeset}
+        changeset ->
+          {:error, changeset}
+      end
     end
   end
 

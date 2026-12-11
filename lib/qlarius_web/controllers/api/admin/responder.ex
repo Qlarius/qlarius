@@ -148,6 +148,29 @@ defmodule QlariusWeb.Api.Admin.Responder do
     })
   end
 
+  def error(conn, {:age_gate_violation, details}) do
+    conn
+    |> put_status(422)
+    |> json(%{
+      error: "age_gate_violation",
+      message: Qlarius.Sponster.Campaigns.AgeGate.format_error(details),
+      category: details.category_label,
+      ad_category_row_id: details.row_id,
+      age_min: details.age_min,
+      reason: Atom.to_string(details.reason),
+      offending_bands:
+        Enum.map(details.offending_bands, fn band ->
+          %{
+            band_id: band.band_id,
+            band_label: band.band_label,
+            issue: Atom.to_string(band.issue),
+            underage_ages: band.underage_ages
+          }
+        end),
+      guide: @guide <> "?topic=campaigns"
+    })
+  end
+
   def error(conn, {:not_found, row_id}) do
     conn
     |> put_status(404)

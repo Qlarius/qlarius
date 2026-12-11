@@ -11,7 +11,7 @@ defmodule Qlarius.AdminApi.TraitGroups do
   alias Qlarius.AdminApi.Cosmetic
   alias Qlarius.AdminApi.Idempotent
   alias Qlarius.Repo
-  alias Qlarius.Sponster.Campaigns.{AudienceBuilder, TargetBandTraitGroup, TraitGroup}
+  alias Qlarius.Sponster.Campaigns.{AgeGate, AudienceBuilder, TargetBandTraitGroup, TraitGroup}
   alias Qlarius.YouData.Traits
   alias Qlarius.YouData.Traits.Trait
 
@@ -48,12 +48,14 @@ defmodule Qlarius.AdminApi.TraitGroups do
         extra_differences: &trait_difference(&1, trait_ids),
         preview: &preview(&1, owner, trait_ids),
         preview_update: fn group, _attrs, differences ->
-          {:ok,
-           %{
-             result: "would_update",
-             record: Repo.preload(group, :traits),
-             differences: differences
-           }}
+          with :ok <- AgeGate.check_campaigns_using_trait_group(group.id, trait_ids) do
+            {:ok,
+             %{
+               result: "would_update",
+               record: Repo.preload(group, :traits),
+               differences: differences
+             }}
+          end
         end,
         insert: fn attrs -> insert(attrs, owner, trait_ids) end,
         update: fn group, attrs -> apply_update(group, attrs, trait_ids, opts) end
@@ -106,7 +108,8 @@ defmodule Qlarius.AdminApi.TraitGroups do
         current = group |> Repo.preload(:traits) |> Map.fetch!(:traits) |> Enum.map(& &1.id)
         trait_ids = (current ++ int_list(add)) -- int_list(remove)
 
-        with {:ok, trait_ids} <- AudienceBuilder.validate_traits(nil, trait_ids) do
+        with {:ok, trait_ids} <- AudienceBuilder.validate_traits(nil, trait_ids),
+             :ok <- AgeGate.check_campaigns_using_trait_group(group.id, trait_ids) do
           parent_id = AudienceBuilder.derived_parent_id(trait_ids)
 
           if opts[:dry_run] do
@@ -290,13 +293,16 @@ defmodule Qlarius.AdminApi.TraitGroups do
       role_change?(group, attrs) ->
         {:error, :role_immutable}
 
-      opts[:dry_run] ->
-        {:ok, group}
-
       true ->
-        with {:ok, group} <- Traits.update_trait_group(group, Map.take(attrs, @fields)) do
-          AudienceBuilder.replace_traits!(group, trait_ids)
-          {:ok, Repo.preload(group, :traits, force: true)}
+        with :ok <- AgeGate.check_campaigns_using_trait_group(group.id, trait_ids) do
+          if opts[:dry_run] do
+            {:ok, group}
+          else
+            with {:ok, group} <- Traits.update_trait_group(group, Map.take(attrs, @fields)) do
+              AudienceBuilder.replace_traits!(group, trait_ids)
+              {:ok, Repo.preload(group, :traits, force: true)}
+            end
+          end
         end
     end
   end

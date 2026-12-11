@@ -8,6 +8,7 @@ defmodule Qlarius.Sponster.Marketing do
   alias Qlarius.Repo
 
   alias Qlarius.Sponster.Ads.{MediaFiles, MediaPiece}
+  alias Qlarius.Sponster.Campaigns.AgeGate
 
   @doc """
   Returns the list of media_pieces.
@@ -76,27 +77,52 @@ defmodule Qlarius.Sponster.Marketing do
   def update_media_piece(%MediaPiece{} = media_piece, attrs) do
     Logger.info("Updating media piece #{media_piece.id} with attrs: #{inspect(attrs)}")
 
-    case store_uploads(attrs) do
-      {:ok, attrs} ->
-        media_piece
-        |> MediaPiece.changeset(attrs)
-        |> Repo.update()
-        |> case do
-          {:ok, media_piece} = result ->
-            Logger.info(
-              "Successfully updated media piece. Banner image: #{inspect(media_piece.banner_image)}"
-            )
+    with :ok <- check_media_piece_age_gate(media_piece, attrs),
+         {:ok, attrs} <- store_uploads(attrs) do
+      media_piece
+      |> MediaPiece.changeset(attrs)
+      |> Repo.update()
+      |> case do
+        {:ok, media_piece} = result ->
+          Logger.info(
+            "Successfully updated media piece. Banner image: #{inspect(media_piece.banner_image)}"
+          )
 
-            result
+          result
 
-          {:error, changeset} = error ->
-            Logger.error("Failed to update media piece. Errors: #{inspect(changeset.errors)}")
-            error
-        end
-
+        {:error, changeset} = error ->
+          Logger.error("Failed to update media piece. Errors: #{inspect(changeset.errors)}")
+          error
+      end
+    else
       {:error, reason} = error ->
         Logger.error("Failed to update media piece. Errors: #{inspect(reason)}")
         error
+    end
+  end
+
+  defp check_media_piece_age_gate(%MediaPiece{} = media_piece, attrs) do
+    raw_cat_id = Map.get(attrs, "ad_category_id") || Map.get(attrs, :ad_category_id)
+
+    new_cat_id =
+      case raw_cat_id do
+        id when is_integer(id) ->
+          id
+
+        id when is_binary(id) ->
+          case Integer.parse(id) do
+            {n, ""} -> n
+            _ -> media_piece.ad_category_id
+          end
+
+        _ ->
+          media_piece.ad_category_id
+      end
+
+    if is_integer(new_cat_id) and new_cat_id != media_piece.ad_category_id do
+      AgeGate.check_campaigns_using_media_piece(media_piece.id, new_cat_id)
+    else
+      :ok
     end
   end
 
