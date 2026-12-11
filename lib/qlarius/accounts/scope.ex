@@ -55,22 +55,42 @@ defmodule Qlarius.Accounts.Scope do
     summary = Wallets.consumer_wallet_summary(proxy_user.me_file)
     proxy_user = sync_ledger_balance(proxy_user, summary.activity_balance)
 
-    %__MODULE__{
-      true_user: user,
-      user: proxy_user,
-      home_zip: MeFile.home_zip(proxy_user.me_file),
-      ads_count: MeFile.ad_offer_count(proxy_user.me_file),
-      three_tap_ad_count: MeFile.three_tap_ad_offer_count(proxy_user.me_file),
-      video_ad_count: MeFile.video_ad_offer_count(proxy_user.me_file),
-      trait_count: MeFile.trait_tag_count(proxy_user.me_file),
-      tag_count: MeFile.tag_count(proxy_user.me_file),
-      wallet_balance: summary.available_to_spend,
-      available_to_tip: summary.available_to_tip,
-      offered_amount: Offers.total_active_offer_amount(proxy_user.me_file),
-      pending_referral_clicks_count:
-        Qlarius.Referrals.get_pending_clicks_for_me_file(proxy_user.me_file),
-      active_tiqit_count: Arcade.count_active_tiqits(proxy_user)
-    }
+    case proxy_user.me_file do
+      nil ->
+        %__MODULE__{
+          true_user: user,
+          user: proxy_user,
+          home_zip: "NO ZIP",
+          ads_count: 0,
+          three_tap_ad_count: 0,
+          video_ad_count: 0,
+          trait_count: 0,
+          tag_count: 0,
+          wallet_balance: summary.available_to_spend,
+          available_to_tip: summary.available_to_tip,
+          offered_amount: Decimal.new("0.00"),
+          pending_referral_clicks_count: 0,
+          active_tiqit_count: Arcade.count_active_tiqits(proxy_user)
+        }
+
+      me_file ->
+        %__MODULE__{
+          true_user: user,
+          user: proxy_user,
+          home_zip: MeFile.home_zip(me_file),
+          ads_count: MeFile.ad_offer_count(me_file),
+          three_tap_ad_count: MeFile.three_tap_ad_offer_count(me_file),
+          video_ad_count: MeFile.video_ad_offer_count(me_file),
+          trait_count: MeFile.trait_tag_count(me_file),
+          tag_count: MeFile.tag_count(me_file),
+          wallet_balance: summary.available_to_spend,
+          available_to_tip: summary.available_to_tip,
+          offered_amount: Offers.total_active_offer_amount(me_file),
+          pending_referral_clicks_count:
+            Qlarius.Referrals.get_pending_clicks_for_me_file(me_file),
+          active_tiqit_count: Arcade.count_active_tiqits(proxy_user)
+        }
+    end
   end
 
   def put_wallet(%__MODULE__{} = scope, spendable, tippable) do

@@ -40,6 +40,8 @@ defmodule Qlarius.Sponster.Offers do
   #   |> Repo.count()
   # end
 
+  def total_active_offer_amount(nil), do: Decimal.new("0.00")
+
   def total_active_offer_amount(me_file) do
     now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
 

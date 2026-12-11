@@ -454,7 +454,7 @@ defmodule QlariusWeb.Router do
       :api,
       :fetch_session,
       :fetch_current_scope_for_user,
-      :require_authenticated_user
+      :require_authenticated_api_user
     ]
 
     get "/push/vapid-public-key", PushController, :vapid_public_key

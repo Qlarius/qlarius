@@ -249,7 +249,7 @@ defmodule QlariusWeb.UserAuth do
   def redirect_if_user_is_authenticated(conn, _opts) do
     mode = conn.params["mode"]
 
-    if conn.assigns[:current_scope] && mode != "proxy" do
+    if has_initialized_mefile?(conn.assigns[:current_scope]) && mode != "proxy" do
       conn
       |> redirect(to: already_signed_in_redirect_path(conn.params))
       |> halt()
@@ -272,10 +272,28 @@ defmodule QlariusWeb.UserAuth do
     if conn.assigns[:current_scope] do
       conn
     else
+      if get_format(conn) == "json" do
+        conn
+        |> put_status(:unauthorized)
+        |> json(%{error: "unauthorized", message: "Authentication required"})
+        |> halt()
+      else
+        conn
+        |> put_flash(:error, "You must log in to access this page.")
+        |> maybe_store_return_to()
+        |> redirect(to: ~p"/connect")
+        |> halt()
+      end
+    end
+  end
+
+  def require_authenticated_api_user(conn, _opts) do
+    if conn.assigns[:current_scope] do
       conn
-      |> put_flash(:error, "You must log in to access this page.")
-      |> maybe_store_return_to()
-      |> redirect(to: ~p"/connect")
+    else
+      conn
+      |> put_status(:unauthorized)
+      |> json(%{error: "unauthorized", message: "Authentication required"})
       |> halt()
     end
   end
@@ -496,7 +514,7 @@ defmodule QlariusWeb.UserAuth do
     socket = mount_current_scope(socket, session)
     mode = Map.get(params, "mode")
 
-    if socket.assigns.current_scope && socket.assigns.current_scope.true_user && mode != "proxy" do
+    if has_initialized_mefile?(socket.assigns.current_scope) && mode != "proxy" do
       {:halt, Phoenix.LiveView.redirect(socket, to: already_signed_in_redirect_path(params))}
     else
       {:cont, socket}
@@ -504,17 +522,27 @@ defmodule QlariusWeb.UserAuth do
   end
 
   def on_mount(:require_initialized_mefile, _params, _session, socket) do
-    user = socket.assigns.current_scope.user
-    me_file = user.me_file
-    needs_redirect = is_nil(me_file) || !Qlarius.YouData.MeFiles.is_initialized?(me_file)
+    scope = socket.assigns.current_scope
 
-    if needs_redirect do
-      {:halt,
-       socket
-       |> Phoenix.LiveView.put_flash(:info, "Please complete your registration")
-       |> Phoenix.LiveView.push_navigate(to: ~p"/register")}
-    else
-      {:cont, socket}
+    cond do
+      has_initialized_mefile?(scope) ->
+        {:cont, socket}
+
+      scope.true_user && scope.true_user.role == "admin" &&
+          scope.user && scope.user.id != scope.true_user.id ->
+        {:halt,
+         socket
+         |> Phoenix.LiveView.put_flash(
+           :error,
+           "The active proxy user does not have an initialized MeFile."
+         )
+         |> Phoenix.LiveView.redirect(to: ~p"/admin/proxy_users")}
+
+      true ->
+        {:halt,
+         socket
+         |> Phoenix.LiveView.put_flash(:info, "Please complete your registration")
+         |> Phoenix.LiveView.redirect(to: ~p"/connect")}
     end
   end
 
@@ -530,6 +558,13 @@ defmodule QlariusWeb.UserAuth do
        |> Phoenix.LiveView.push_navigate(to: ~p"/")}
     end
   end
+
+  defp has_initialized_mefile?(%Scope{true_user: %{}, user: %{me_file: me_file}})
+       when not is_nil(me_file) do
+    Qlarius.YouData.MeFiles.is_initialized?(me_file)
+  end
+
+  defp has_initialized_mefile?(_), do: false
 
   # Read the session on every mount. `assign_new` would keep the previous
   # user when this process mounts again after Disconnect.

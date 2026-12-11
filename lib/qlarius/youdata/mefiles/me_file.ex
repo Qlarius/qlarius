@@ -166,6 +166,8 @@ defmodule Qlarius.YouData.MeFiles.MeFile do
   #   end
   # end
 
+  def home_zip(nil), do: "NO ZIP"
+
   def home_zip(me_file) do
     query =
       from(t in Trait,
@@ -182,6 +184,8 @@ defmodule Qlarius.YouData.MeFiles.MeFile do
     end
   end
 
+  def tag_count(nil), do: 0
+
   def tag_count(me_file) do
     # add 1 for birthdate
     query =
@@ -192,6 +196,8 @@ defmodule Qlarius.YouData.MeFiles.MeFile do
 
     Repo.one(query) + 1
   end
+
+  def trait_tag_count(nil), do: 0
 
   def trait_tag_count(me_file) do
     # Same parents the MeFile page lists. A tag whose category row is gone
@@ -210,6 +216,8 @@ defmodule Qlarius.YouData.MeFiles.MeFile do
     parents + if(me_file.date_of_birth, do: 1, else: 0)
   end
 
+  def ad_offer_count(nil), do: 0
+
   def ad_offer_count(me_file) do
     now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
 
@@ -221,6 +229,8 @@ defmodule Qlarius.YouData.MeFiles.MeFile do
     |> CampaignFilters.live_now(now)
     |> Repo.aggregate(:count)
   end
+
+  def three_tap_ad_offer_count(nil), do: 0
 
   def three_tap_ad_offer_count(me_file) do
     now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
@@ -235,6 +245,8 @@ defmodule Qlarius.YouData.MeFiles.MeFile do
     |> CampaignFilters.live_now(now)
     |> Repo.aggregate(:count)
   end
+
+  def video_ad_offer_count(nil), do: 0
 
   def video_ad_offer_count(me_file) do
     now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)

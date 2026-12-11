@@ -331,6 +331,8 @@ defmodule Qlarius.Referrals do
     |> Enum.sum()
   end
 
+  def get_pending_clicks_for_me_file(nil), do: 0
+
   def get_pending_clicks_for_me_file(me_file_id) when is_integer(me_file_id) do
     get_total_pending_clicks_for_referrer("mefile", me_file_id)
   end
