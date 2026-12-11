@@ -3189,6 +3189,10 @@
     content: "";
   }
 
+  .youdata-card--skeleton::before {
+    background-color: color-mix(in oklab, var(--color-youdata-500) 28%, var(--color-base-300));
+  }
+
   .mefile-list {
     @apply m-0 list-none p-0;
   }
@@ -3738,6 +3742,21 @@
 
   [data-theme="light"] .trait-tag--empty {
     --tag-edge: 28%;
+  }
+
+  /* Loading placeholder keeps the punched hang-tag silhouette in a quieter tone
+     while DaisyUI .skeleton bones pulse inside. */
+  .trait-tag--skeleton {
+    --tag-top: color-mix(in oklab, var(--color-youdata-500) 28%, var(--color-base-300));
+    --tag-edge: 20%;
+  }
+
+  [data-theme="dark"] .trait-tag--skeleton {
+    --tag-edge: 14%;
+  }
+
+  [data-theme="light"] .trait-tag--skeleton {
+    --tag-edge: 20%;
   }
 
   .trait-tag--wide {

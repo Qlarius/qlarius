@@ -1,6 +1,8 @@
 defmodule QlariusWeb.MeFileHTMLTest do
   use ExUnit.Case, async: true
 
+  import Phoenix.LiveViewTest, only: [render_component: 2]
+
   alias QlariusWeb.MeFileHTML
 
   describe "filter_tag_map_by_search/2" do
@@ -243,6 +245,40 @@ defmodule QlariusWeb.MeFileHTMLTest do
       quality = %{20 => %{status: :yellow, reasons: []}}
 
       assert MeFileHTML.visible_tag_statuses(list, quality) == []
+    end
+  end
+
+  describe "tags_display/1 loading skeletons" do
+    test "renders hang-tag skeleton without a card wrapper when tag_display_mode is \"tag\"" do
+      html =
+        render_component(&MeFileHTML.tags_display/1,
+          tag_display_map: [],
+          tag_display_mode: "tag",
+          loading: true
+        )
+
+      assert html =~ ~s(id="mefile-tags-skeleton")
+      assert html =~ ~s(data-skeleton-mode="tag")
+      assert html =~ "trait-tag trait-tag--skeleton"
+      assert html =~ "trait-tags--bare"
+      refute html =~ "youdata-card"
+      refute html =~ "mefile-list"
+    end
+
+    test "renders list-row card skeleton when tag_display_mode is \"list\"" do
+      html =
+        render_component(&MeFileHTML.tags_display/1,
+          tag_display_map: [],
+          tag_display_mode: "list",
+          loading: true
+        )
+
+      assert html =~ ~s(id="mefile-tags-skeleton")
+      assert html =~ ~s(data-skeleton-mode="list")
+      assert html =~ "youdata-card youdata-card--skeleton"
+      assert html =~ "mefile-list"
+      assert html =~ "mefile-row__main"
+      refute html =~ "trait-tag--skeleton"
     end
   end
 end

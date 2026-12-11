@@ -1135,22 +1135,7 @@ defmodule QlariusWeb.MeFileHTML do
       phx-key={@tag_search_epoch}
       class="flex flex-col gap-7"
     >
-      <div :if={@loading} class="flex flex-col gap-7" aria-busy="true" aria-label="Loading tags">
-        <section :for={_ <- 1..2} class="mefile-category">
-          <div class="mefile-category__head">
-            <div class="skeleton h-5 w-28"></div>
-            <div class="skeleton h-4 w-16"></div>
-          </div>
-          <.surface_panel padding={false} class="youdata-card">
-            <div :for={_ <- 1..3} class="mefile-row">
-              <div class="flex-1 space-y-2">
-                <div class="skeleton h-3 w-24"></div>
-                <div class="skeleton h-4 w-40"></div>
-              </div>
-            </div>
-          </.surface_panel>
-        </section>
-      </div>
+      <.tags_display_skeleton :if={@loading} tag_display_mode={@tag_display_mode} />
       <p :if={not @loading and filtering_query?(@tag_search)} class="mefile-filter-note">
         Filtered on "{@tag_search}".
       </p>
@@ -1189,6 +1174,91 @@ defmodule QlariusWeb.MeFileHTML do
             bare={@tag_display_mode != "list"}
           />
         </.traits_frame>
+      </section>
+    </div>
+    """
+  end
+
+  @list_skeleton_sections [
+    {"w-28", "w-12",
+     [{"w-24", "w-36"}, {"w-36", "w-52"}, {"w-28", "w-44"}, {"w-32", "w-28"}]},
+    {"w-36", "w-12", [{"w-40", "w-48"}, {"w-24", "w-32"}, {"w-32", "w-40"}]},
+    {"w-24", "w-10", [{"w-28", "w-44"}, {"w-36", "w-32"}]}
+  ]
+
+  @tag_skeleton_sections [
+    {"w-28", "w-12",
+     [{"w-16", "w-12"}, {"w-24", "w-20"}, {"w-28", "w-36"}, {"w-20", "w-28"}, {"w-32", "w-24"}]},
+    {"w-36", "w-12", [{"w-28", "w-32"}, {"w-20", "w-16"}, {"w-36", "w-40"}, {"w-24", "w-28"}]},
+    {"w-24", "w-10", [{"w-24", "w-20"}, {"w-32", "w-36"}, {"w-20", "w-24"}]}
+  ]
+
+  attr :tag_display_mode, :string, required: true
+
+  def tags_display_skeleton(%{tag_display_mode: "list"} = assigns) do
+    assigns = assign(assigns, :sections, @list_skeleton_sections)
+
+    ~H"""
+    <div
+      id="mefile-tags-skeleton"
+      data-skeleton-mode="list"
+      class="flex flex-col gap-7"
+      aria-busy="true"
+      aria-label="Loading tags"
+    >
+      <section :for={{head_w, count_w, rows} <- @sections} class="mefile-category" aria-hidden="true">
+        <div class="mefile-category__head">
+          <div class={["skeleton h-5", head_w]}></div>
+          <div class={["skeleton h-3.5", count_w]}></div>
+        </div>
+        <.surface_panel padding={false} class="youdata-card youdata-card--skeleton">
+          <ul class="mefile-list">
+            <li :for={{label_w, value_w} <- rows} class="mefile-row">
+              <div class="mefile-row__main">
+                <span class="skeleton mt-1.5 block size-2 rounded-full"></span>
+                <div class="mefile-row__copy">
+                  <div class={["skeleton h-4 max-w-full", label_w]}></div>
+                  <div class={["skeleton mt-1.5 h-3.5 max-w-full", value_w]}></div>
+                </div>
+              </div>
+              <span class="skeleton h-4 w-3 shrink-0 self-center rounded-sm opacity-45"></span>
+            </li>
+          </ul>
+        </.surface_panel>
+      </section>
+    </div>
+    """
+  end
+
+  def tags_display_skeleton(assigns) do
+    assigns = assign(assigns, :sections, @tag_skeleton_sections)
+
+    ~H"""
+    <div
+      id="mefile-tags-skeleton"
+      data-skeleton-mode="tag"
+      class="flex flex-col gap-7"
+      aria-busy="true"
+      aria-label="Loading tags"
+    >
+      <section :for={{head_w, count_w, tags} <- @sections} class="mefile-category" aria-hidden="true">
+        <div class="mefile-category__head">
+          <div class={["skeleton h-5", head_w]}></div>
+          <div class={["skeleton h-3.5", count_w]}></div>
+        </div>
+        <div class="flex flex-row flex-wrap gap-3 trait-tags--bare">
+          <div :for={{title_w, value_w} <- tags} class="trait-tag-stack">
+            <div class="trait-tag-wrap">
+              <div class="trait-tag trait-tag--skeleton">
+                <span class="flex items-center gap-1.5">
+                  <span class={["skeleton block h-4 max-w-full", title_w]}></span>
+                  <span class="skeleton block h-3 w-2 shrink-0 rounded-sm opacity-45"></span>
+                </span>
+                <span class={["skeleton mt-1.5 block h-3.5 max-w-full", value_w]}></span>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
     </div>
     """
