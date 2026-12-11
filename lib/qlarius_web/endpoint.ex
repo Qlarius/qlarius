@@ -85,8 +85,8 @@ defmodule QlariusWeb.Endpoint do
     cookie_key: "request_logger"
 
   plug Plug.RequestId
-  # Real client address behind Cloudflare/Gigalixir so per-IP rate limits
-  # are per visitor, not per proxy. No-op unless :trust_proxy_ip_headers.
+  # Derive real client IP from X-Forwarded-For behind Gigalixir's 10.0.0.0/8
+  # load balancer and attach :remote_ip to Logger metadata before Plug.Telemetry.
   plug QlariusWeb.Plugs.ClientIp
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
 

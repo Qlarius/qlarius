@@ -15,8 +15,10 @@ defmodule QlariusWeb.RegistrationLive do
     mode = Map.get(params, "mode", "regular")
 
     # Public registration is AuthSheet Connect; keep this LiveView for
-    # admin proxy-offer (`?mode=proxy`) only.
-    if mode != "proxy" do
+    # signed-in admin proxy creation (`?mode=proxy`) only.
+    if mode == "proxy" and admin_scope?(socket.assigns[:current_scope]) do
+      mount_proxy_registration(params, session, socket)
+    else
       query =
         params
         |> Map.take(["return_to", "popup", "ref", "invite"])
@@ -25,10 +27,11 @@ defmodule QlariusWeb.RegistrationLive do
 
       path = if query == "", do: "/connect", else: "/connect?" <> query
       {:ok, push_navigate(socket, to: path)}
-    else
-      mount_proxy_registration(params, session, socket)
     end
   end
+
+  defp admin_scope?(%{true_user: %{role: "admin"}}), do: true
+  defp admin_scope?(_), do: false
 
   defp mount_proxy_registration(params, session, socket) do
     require Logger

@@ -125,7 +125,7 @@ defmodule QlariusWeb.UserAuth do
   end
 
   defp track_sign_in(conn, user) do
-    ip = get_peer_data(conn).address |> :inet.ntoa() |> to_string()
+    ip = QlariusWeb.Plugs.ClientIp.format_ip(conn.remote_ip)
     user_agent = get_req_header(conn, "user-agent") |> List.first()
 
     Accounts.update_user_sign_in_tracking(user, %{

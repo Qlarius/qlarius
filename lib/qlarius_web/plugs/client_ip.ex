@@ -1,53 +1,84 @@
 defmodule QlariusWeb.Plugs.ClientIp do
   @moduledoc """
-  Replaces `conn.remote_ip` with the originating client address when the
-  app runs behind a trusted proxy (Cloudflare in front of Gigalixir).
+  Derives `conn.remote_ip` from `X-Forwarded-For` when the connecting peer is
+  in the trusted Gigalixir load-balancer range (`10.0.0.0/8`), and attaches
+  `remote_ip` to `Logger.metadata/1` so request log lines include the real
+  client address.
 
-  Without this every request arrives from the proxy's address, so the
-  per-IP auth rate limits (`Qlarius.Auth.RateLimit`) become one shared
-  bucket for all visitors: forty widget exchanges across the whole user
-  base exhaust `/auth/extension_exchange` for an hour.
-
-  Enabled by `config :qlarius, :trust_proxy_ip_headers, true` (prod only).
-  `cf-connecting-ip` wins; the first `x-forwarded-for` entry is the
-  fallback. Unparseable values leave `remote_ip` untouched.
+  Walks `X-Forwarded-For` from right to left, skipping trusted `10.0.0.0/8`
+  proxy hops and stopping at the first non-proxy address. Because the trusted
+  load balancer appends the real client address on the right, spoofed leftmost
+  entries are ignored. Direct connections from outside `10.0.0.0/8` ignore
+  `X-Forwarded-For` altogether.
   """
 
   import Plug.Conn
 
+  require Logger
+
   def init(opts), do: opts
 
   def call(conn, _opts) do
-    if Application.get_env(:qlarius, :trust_proxy_ip_headers, false) do
-      case client_ip(conn) do
-        nil -> conn
-        ip -> %{conn | remote_ip: ip}
+    peer_ip = normalize_ip(conn.remote_ip)
+
+    remote_ip =
+      if trusted_proxy?(peer_ip) do
+        extract_from_xff(conn) || peer_ip
+      else
+        peer_ip
       end
-    else
-      conn
-    end
-  end
 
-  defp client_ip(conn) do
-    header_ip(conn, "cf-connecting-ip") || header_ip(conn, "x-forwarded-for")
-  end
-
-  defp header_ip(conn, name) do
+    conn = %{conn | remote_ip: remote_ip}
+    Logger.metadata(remote_ip: format_ip(remote_ip))
     conn
-    |> get_req_header(name)
-    |> List.first()
-    |> case do
-      nil -> nil
-      value -> value |> String.split(",") |> List.first() |> String.trim() |> parse()
+  end
+
+  @doc "Formats an `:inet.ip_address/0` tuple (unwrapping IPv4-mapped IPv6) as a string."
+  def format_ip(ip) when is_tuple(ip) do
+    ip |> normalize_ip() |> :inet.ntoa() |> to_string()
+  end
+
+  def format_ip(_), do: nil
+
+  defp extract_from_xff(conn) do
+    conn
+    |> get_req_header("x-forwarded-for")
+    |> Enum.flat_map(&String.split(&1, ","))
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.reverse()
+    |> find_client_ip()
+  end
+
+  defp find_client_ip([]), do: nil
+
+  defp find_client_ip([raw | rest]) do
+    case parse_ip(raw) do
+      {:ok, ip} ->
+        if trusted_proxy?(ip) do
+          find_client_ip(rest)
+        else
+          ip
+        end
+
+      :error ->
+        nil
     end
   end
 
-  defp parse(""), do: nil
-
-  defp parse(value) do
+  defp parse_ip(value) do
     case :inet.parse_strict_address(String.to_charlist(value)) do
-      {:ok, ip} -> ip
-      {:error, _} -> nil
+      {:ok, ip} -> {:ok, normalize_ip(ip)}
+      {:error, _} -> :error
     end
   end
+
+  defp normalize_ip({0, 0, 0, 0, 0, 0xFFFF, hi, lo}) do
+    {Bitwise.bsr(hi, 8), Bitwise.band(hi, 0xFF), Bitwise.bsr(lo, 8), Bitwise.band(lo, 0xFF)}
+  end
+
+  defp normalize_ip(ip), do: ip
+
+  defp trusted_proxy?({10, _, _, _}), do: true
+  defp trusted_proxy?(_), do: false
 end

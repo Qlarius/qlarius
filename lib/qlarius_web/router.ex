@@ -747,7 +747,6 @@ defmodule QlariusWeb.Router do
     # Legacy public entry points → unified Connect page.
     get "/login", ConnectRedirectController, :to_connect
 
-    post "/login/create_session", UserSessionCreateController, :create
     delete "/logout", UserSessionController, :delete
   end
 
@@ -859,7 +858,7 @@ defmodule QlariusWeb.Router do
 
     live_session :creators,
       on_mount: [
-        {QlariusWeb.UserAuth, :mount_current_scope},
+        {QlariusWeb.UserAuth, :ensure_admin},
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/content_pieces/:id", ContentPieceLive.Show, :show
@@ -931,7 +930,7 @@ defmodule QlariusWeb.Router do
 
     live_session :admin_promo_sequences,
       on_mount: [
-        {QlariusWeb.UserAuth, :mount_current_scope},
+        {QlariusWeb.UserAuth, :ensure_admin},
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/promo_sequences", PromoSequenceLive, :index
@@ -941,7 +940,7 @@ defmodule QlariusWeb.Router do
 
     live_session :admin_proxy_users,
       on_mount: [
-        {QlariusWeb.UserAuth, :mount_current_scope},
+        {QlariusWeb.UserAuth, :ensure_admin},
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/proxy_users", ProxyUsersLive, :index
@@ -950,7 +949,7 @@ defmodule QlariusWeb.Router do
 
     live_session :admin_recipients,
       on_mount: [
-        {QlariusWeb.UserAuth, :mount_current_scope},
+        {QlariusWeb.UserAuth, :ensure_admin},
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/recipients/:id/referrals", RecipientReferralsLive, :index
@@ -958,7 +957,7 @@ defmodule QlariusWeb.Router do
 
     live_session :admin_marketers,
       on_mount: [
-        {QlariusWeb.UserAuth, :mount_current_scope},
+        {QlariusWeb.UserAuth, :ensure_admin},
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/campaigns", UnlaunchedCampaignsLive, :index
@@ -970,7 +969,7 @@ defmodule QlariusWeb.Router do
 
     live_session :admin_trait_categories,
       on_mount: [
-        {QlariusWeb.UserAuth, :mount_current_scope},
+        {QlariusWeb.UserAuth, :ensure_admin},
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/trait_categories", TraitCategoryManagerLive, :index
@@ -980,7 +979,7 @@ defmodule QlariusWeb.Router do
 
     live_session :admin_ad_categories,
       on_mount: [
-        {QlariusWeb.UserAuth, :mount_current_scope},
+        {QlariusWeb.UserAuth, :ensure_admin},
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/ad_categories", AdCategoryManagerLive, :index
@@ -990,7 +989,7 @@ defmodule QlariusWeb.Router do
 
     live_session :admin_survey_categories,
       on_mount: [
-        {QlariusWeb.UserAuth, :mount_current_scope},
+        {QlariusWeb.UserAuth, :ensure_admin},
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/survey_categories", SurveyCategoryManagerLive, :index
@@ -1000,7 +999,7 @@ defmodule QlariusWeb.Router do
 
     live_session :admin_traits,
       on_mount: [
-        {QlariusWeb.UserAuth, :mount_current_scope},
+        {QlariusWeb.UserAuth, :ensure_admin},
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/traits", TraitManagerLive, :index
@@ -1008,7 +1007,7 @@ defmodule QlariusWeb.Router do
 
     live_session :admin_surveys,
       on_mount: [
-        {QlariusWeb.UserAuth, :mount_current_scope},
+        {QlariusWeb.UserAuth, :ensure_admin},
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/surveys", SurveyManagerLive, :index
@@ -1016,7 +1015,7 @@ defmodule QlariusWeb.Router do
 
     live_session :admin_alias_words,
       on_mount: [
-        {QlariusWeb.UserAuth, :mount_current_scope},
+        {QlariusWeb.UserAuth, :ensure_admin},
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/alias_words", AliasWordsLive, :index
@@ -1024,7 +1023,7 @@ defmodule QlariusWeb.Router do
 
     live_session :admin_global_variables,
       on_mount: [
-        {QlariusWeb.UserAuth, :mount_current_scope},
+        {QlariusWeb.UserAuth, :ensure_admin},
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/global_variables", GlobalVariablesLive, :index
@@ -1032,7 +1031,7 @@ defmodule QlariusWeb.Router do
 
     live_session :admin_mefile_inspector,
       on_mount: [
-        {QlariusWeb.UserAuth, :mount_current_scope},
+        {QlariusWeb.UserAuth, :ensure_admin},
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/mefile_inspector", MeFileInspectorLive, :index
@@ -1041,7 +1040,7 @@ defmodule QlariusWeb.Router do
 
     live_session :admin_sponster_ledger,
       on_mount: [
-        {QlariusWeb.UserAuth, :mount_current_scope},
+        {QlariusWeb.UserAuth, :ensure_admin},
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/sponster_ledger", SponsterLedgerLive, :index
@@ -1049,7 +1048,7 @@ defmodule QlariusWeb.Router do
 
     live_session :admin_widget_serves,
       on_mount: [
-        {QlariusWeb.UserAuth, :mount_current_scope},
+        {QlariusWeb.UserAuth, :ensure_admin},
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/widget_serves", WidgetServesLive, :index
@@ -1057,7 +1056,7 @@ defmodule QlariusWeb.Router do
 
     live_session :admin_mecp_access_log,
       on_mount: [
-        {QlariusWeb.UserAuth, :mount_current_scope},
+        {QlariusWeb.UserAuth, :ensure_admin},
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/mecp_access_log", MeCPAccessLogLive, :index
