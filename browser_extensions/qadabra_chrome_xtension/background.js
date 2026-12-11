@@ -298,7 +298,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   // page cannot ask for it. The response is a one-shot widget socket token,
   // never the vault identity token.
   if (message?.type === "qadabra:auth:relay-widget") {
-    relayWidgetToken(message.sync_id).then(sendResponse);
+    relayWidgetToken(message.sync_id, message.origin).then(sendResponse);
     return true;
   }
 
@@ -343,11 +343,32 @@ function isAuthRedirect(response) {
   );
 }
 
-async function relayWidgetToken(syncId) {
+function originMatchesEnv(origin, env) {
+  if (!origin || typeof origin !== "string") return true;
+  try {
+    const { hostname } = new URL(origin);
+    if (env.id === "local") return hostname === "localhost";
+    return (
+      hostname === "qadabra.app" ||
+      hostname.endsWith(".qadabra.app") ||
+      hostname === "qlinkin.bio" ||
+      hostname === "www.qlinkin.bio" ||
+      hostname.endsWith(".gigalixirapp.com")
+    );
+  } catch (_err) {
+    return false;
+  }
+}
+
+async function relayWidgetToken(syncId, targetOrigin) {
   try {
     if (await underLogoutGuard()) return { ok: true, authed: false };
 
     const env = await getQadabraEnv();
+    if (!originMatchesEnv(targetOrigin, env)) {
+      return { ok: true, authed: false, env_mismatch: true };
+    }
+
     const vault = await getVault();
     if (!vault.token) return { ok: true, authed: false };
 
@@ -364,6 +385,16 @@ async function relayWidgetToken(syncId) {
       },
       body: JSON.stringify(body)
     });
+
+    if (res.status === 422) {
+      const payload = await res.json().catch(() => ({}));
+      const err = payload?.error;
+      if (err === "token_expired" || err === "token_invalidated" || err === "invalid_token") {
+        await chrome.storage.local.remove(qadabraTokenKey(env.id));
+        await refreshEnvBadge();
+      }
+      return { ok: false, error: err || "unprocessable" };
+    }
 
     if (!res.ok) return { ok: false };
 

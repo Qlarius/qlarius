@@ -412,9 +412,30 @@ function wireGlobalLogoutIntercept() {
   )
 }
 
+function announceWidgetReady() {
+  if (!isWidgetDocument() || window.parent === window) return
+  if (hasAuthedWidgetToken()) return
+  try {
+    window.parent.postMessage(
+      { type: "qadabra:widget:ready", sync_id: pageSyncId() },
+      "*"
+    )
+  } catch (_e) {
+    // ignore
+  }
+}
+
 function wireExtensionPageListener() {
   if (extensionPageListenerWired) return
   extensionPageListenerWired = true
+
+  if (isWidgetDocument() && window.parent !== window) {
+    window.addEventListener("phx:qadabra:widget-anonymous-mount", () => {
+      // Let widget_socket.js clear any refused stored token first, then
+      // signal the top-frame relay that this widget is ready and anonymous.
+      setTimeout(() => announceWidgetReady(), 0)
+    })
+  }
 
   // Content script posts here when the vault token is stored/cleared
   // (including from the extension popup iframe on another host / cookie
@@ -436,6 +457,14 @@ function wireExtensionPageListener() {
       typeof event.data.widget_token === "string" &&
       event.data.widget_token.length > 20
     ) {
+      try {
+        event.source.postMessage(
+          { type: "qadabra:widget:relay-ack" },
+          event.origin && event.origin !== "null" ? event.origin : "*"
+        )
+      } catch (_e) {
+        // ignore
+      }
       if (hasAuthedWidgetToken()) return
       const now = Date.now()
       if (now - parentHandoffAt < 3000) return
@@ -497,6 +526,7 @@ export async function startExtensionAuthBridge() {
   bridgeStarted = true
   wireGlobalLogoutIntercept()
   wireExtensionPageListener()
+  announceWidgetReady()
   await syncExtensionWithSessionDebounced()
 }
 
