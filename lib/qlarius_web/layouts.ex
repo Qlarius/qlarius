@@ -925,22 +925,6 @@ defmodule QlariusWeb.Layouts do
     """
   end
 
-  attr :text, :string, required: true
-  attr :href, :string, required: true
-  attr :method, :string, default: nil
-
-  defp creators_navbar_link(assigns) do
-    ~H"""
-    <.link
-      href={@href}
-      class="text-[0.8125rem] leading-6 text-zinc-700 font-semibold hover:text-zinc-900"
-      method={@method}
-    >
-      {@text}
-    </.link>
-    """
-  end
-
   # def admin(assigns) do
   #   ~H"""
   #   <%= if Map.has_key?(assigns, :inner_content) do %>  # For controllers
