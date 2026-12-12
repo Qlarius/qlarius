@@ -1,10 +1,12 @@
 defmodule Qlarius.YouData.MeFiles do
   import Ecto.Query
-  alias Qlarius.YouData.MeFiles.{MeFile, MeFileTag}
-  alias Qlarius.YouData.Traits.Trait
+  alias Qlarius.Accounts.{User, UserProxy}
   alias Qlarius.Repo
-  alias Qlarius.YouData.Surveys.SurveyQuestion
+  alias Qlarius.Timezones
+  alias Qlarius.YouData.MeFiles.{MeFile, MeFileTag}
   alias Qlarius.YouData.QualityConfirmations
+  alias Qlarius.YouData.Surveys.SurveyQuestion
+  alias Qlarius.YouData.Traits.Trait
 
   def me_file_for_user(user_id) do
     Repo.one(from mf in MeFile, where: mf.user_id == ^user_id)
@@ -75,6 +77,37 @@ defmodule Qlarius.YouData.MeFiles do
     result
   end
 
+  # User ids whose age-tag clock is one of `zones`. A proxy persona uses the
+  # true user's zone, including nil. The persona's own zone is not a fallback.
+  def user_ids_for_age_tag_zones([]), do: []
+
+  def user_ids_for_age_tag_zones(zones) when is_list(zones) do
+    zone_set = MapSet.new(zones)
+
+    # Ascending so Map.new keeps the last row: an active link beats an
+    # inactive one, and the newest link wins a tie.
+    proxy_clocks =
+      from(up in UserProxy,
+        join: tu in assoc(up, :true_user),
+        order_by: [asc: up.active, asc: up.id],
+        select: {up.proxy_user_id, tu.timezone}
+      )
+      |> Repo.all()
+      |> Map.new()
+
+    from(u in User, select: {u.id, u.timezone})
+    |> Repo.all()
+    |> Enum.flat_map(fn {user_id, own_timezone} ->
+      effective =
+        case Map.fetch(proxy_clocks, user_id) do
+          {:ok, true_user_timezone} -> true_user_timezone
+          :error -> own_timezone
+        end
+
+      if Timezones.for_age_tags(effective) in zone_set, do: [user_id], else: []
+    end)
+  end
+
   def update_age_tags_for_birthdate(date, opts \\ []) do
     reference_date = Keyword.get(opts, :reference_date, date)
     include_feb_29? = date.month == 3 and date.day == 1 and not Date.leap_year?(date)
@@ -93,6 +126,12 @@ defmodule Qlarius.YouData.MeFiles do
           where: fragment("EXTRACT(MONTH FROM ?) = ?", mf.date_of_birth, ^date.month),
           where: fragment("EXTRACT(DAY FROM ?) = ?", mf.date_of_birth, ^date.day),
           preload: [:user]
+      end
+
+    query =
+      case Keyword.get(opts, :user_ids) do
+        nil -> query
+        user_ids -> from mf in query, where: mf.user_id in ^user_ids
       end
 
     me_files = Repo.all(query)

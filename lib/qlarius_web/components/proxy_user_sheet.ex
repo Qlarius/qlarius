@@ -401,7 +401,9 @@ defmodule QlariusWeb.Components.ProxyUserSheet do
     month = socket.assigns.birthdate_month
     day = socket.assigns.birthdate_day
 
-    case QlariusWeb.BirthdateRules.evaluate(year, month, day) do
+    case QlariusWeb.BirthdateRules.evaluate(year, month, day,
+           timezone: socket.assigns.admin.timezone
+         ) do
       {:ok, age, age_trait_id} ->
         socket
         |> assign(:birthdate_valid, true)
