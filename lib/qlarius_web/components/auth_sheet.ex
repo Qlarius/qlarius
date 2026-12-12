@@ -111,6 +111,7 @@ defmodule QlariusWeb.Components.AuthSheet do
      |> assign(:in_iframe, false)
      |> assign(:signup_initialized, false)
      |> assign(:true_user_id, nil)
+     |> assign(:age_tag_timezone, nil)
      |> assign(:carrier_info, nil)
      |> assign(:pending_carrier_info, nil)
      |> assign(:carrier_rejection_message, nil)
@@ -324,7 +325,8 @@ defmodule QlariusWeb.Components.AuthSheet do
      socket
      |> assign(:mobile_number, AuthSteps.format_phone_number(to_string(raw)))
      |> assign(:mobile_number_error, nil)
-     |> assign(:true_user_id, nil)}
+     |> assign(:true_user_id, nil)
+     |> assign(:age_tag_timezone, nil)}
   end
 
   def handle_event("send_code", _params, socket) do
@@ -746,6 +748,7 @@ defmodule QlariusWeb.Components.AuthSheet do
         {:noreply,
          socket
          |> assign(:true_user_id, true_user.id)
+         |> assign(:age_tag_timezone, true_user.timezone)
          |> init_signup_assigns()
          |> assign(:state, :signup_intro)
          |> assign(:verification_code_error, nil)
@@ -762,6 +765,7 @@ defmodule QlariusWeb.Components.AuthSheet do
         {:noreply,
          socket
          |> assign(:true_user_id, nil)
+         |> assign(:age_tag_timezone, nil)
          |> assign(:verification_code, "")
          |> assign(:verification_code_error, DevProxySignup.missing_true_user_message())}
 
@@ -776,12 +780,16 @@ defmodule QlariusWeb.Components.AuthSheet do
         {:noreply,
          socket
          |> assign(:true_user_id, nil)
+         |> assign(:age_tag_timezone, nil)
          |> assign(:state, :carrier_rejected)
          |> assign(:verification_code, "")
          |> assign(:carrier_rejection_message, Twilio.invalid_number_message())}
 
       :ignore ->
-        branch_on_existing_or_signup(assign(socket, :true_user_id, nil), formatted_phone)
+        branch_on_existing_or_signup(
+          assign(socket, true_user_id: nil, age_tag_timezone: nil),
+          formatted_phone
+        )
     end
   end
 
@@ -1048,7 +1056,9 @@ defmodule QlariusWeb.Components.AuthSheet do
     month = socket.assigns.birthdate_month
     day = socket.assigns.birthdate_day
 
-    case QlariusWeb.BirthdateRules.evaluate(year, month, day) do
+    case QlariusWeb.BirthdateRules.evaluate(year, month, day,
+           timezone: socket.assigns[:age_tag_timezone]
+         ) do
       {:ok, age, age_trait_id} ->
         socket
         |> assign(:birthdate_valid, true)

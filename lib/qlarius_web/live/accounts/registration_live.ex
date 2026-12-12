@@ -684,12 +684,20 @@ defmodule QlariusWeb.RegistrationLive do
     end
   end
 
+  defp age_tag_timezone(socket) do
+    case socket.assigns[:current_scope] do
+      %{true_user: %{timezone: timezone}} -> timezone
+      %{user: %{timezone: timezone}} -> timezone
+      _ -> nil
+    end
+  end
+
   defp validate_birthdate(socket) do
     year = socket.assigns.birthdate_year
     month = socket.assigns.birthdate_month
     day = socket.assigns.birthdate_day
 
-    case QlariusWeb.BirthdateRules.evaluate(year, month, day) do
+    case QlariusWeb.BirthdateRules.evaluate(year, month, day, timezone: age_tag_timezone(socket)) do
       {:ok, age, age_trait_id} ->
         socket
         |> assign(:birthdate_valid, true)
