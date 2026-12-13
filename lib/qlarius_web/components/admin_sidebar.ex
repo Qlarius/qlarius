@@ -5,7 +5,7 @@ defmodule QlariusWeb.Components.AdminSidebar do
   attr :current_path, :string, default: nil
 
   def sidebar(assigns) do
-    sections = sections(assigns.current_user)
+    sections = sections(assigns.current_user, assigns.current_path)
 
     assigns =
       assign(assigns,
@@ -205,7 +205,16 @@ defmodule QlariusWeb.Components.AdminSidebar do
     """
   end
 
-  defp sections(user) do
+  defp sections(user, current_path) do
+    # The sidebar is shared with creator and marketer pages. In the admin
+    # scope an authorized admin may be viewing as a non-admin proxy.
+    walkthrough =
+      if Map.get(user, :role) == "admin" or String.starts_with?(current_path || "", "/admin/") do
+        [nav_link("Registration walkthrough", ~p"/admin/registration_walkthrough")]
+      else
+        []
+      end
+
     [
       %{
         heading: "Consumer (You)",
@@ -287,6 +296,7 @@ defmodule QlariusWeb.Components.AdminSidebar do
               nav_link("Qai Oracle", ~p"/admin/qai_oracle"),
               nav_link("Qai Economics", ~p"/admin/qai_economics"),
               nav_link("Qai Guides & FAQ", ~p"/admin/qai_guides")
+              | walkthrough
             ]
           }
         ]

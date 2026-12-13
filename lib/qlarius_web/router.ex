@@ -932,6 +932,14 @@ defmodule QlariusWeb.Router do
     get "/mefile_tags_index", MeFileTagsIndexController, :index
     resources "/recipients", RecipientController
 
+    live_session :admin_registration_walkthrough,
+      on_mount: [
+        {QlariusWeb.UserAuth, :ensure_admin},
+        {QlariusWeb.Layouts, :set_current_path}
+      ] do
+      live "/registration_walkthrough", RegistrationWalkthroughLive, :index
+    end
+
     live_session :admin_promo_sequences,
       on_mount: [
         {QlariusWeb.UserAuth, :ensure_admin},
