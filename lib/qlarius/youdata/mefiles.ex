@@ -77,123 +77,141 @@ defmodule Qlarius.YouData.MeFiles do
     result
   end
 
-  # User ids whose age-tag clock is one of `zones`. A proxy persona uses the
-  # true user's zone, including nil. The persona's own zone is not a fallback.
-  def user_ids_for_age_tag_zones([]), do: []
+  @age_tag_batch_size 500
 
-  def user_ids_for_age_tag_zones(zones) when is_list(zones) do
-    zone_set = MapSet.new(zones)
+  def update_age_tags_for_birthdate(date, opts \\ []) do
+    update_age_tags_for_birthdates(Date.range(date, date), opts)
+  end
 
-    # Ascending so Map.new keeps the last row: an active link beats an
-    # inactive one, and the newest link wins a tie.
-    proxy_clocks =
-      from(up in UserProxy,
-        join: tu in assoc(up, :true_user),
-        order_by: [asc: up.active, asc: up.id],
-        select: {up.proxy_user_id, tu.timezone}
-      )
+  def update_age_tags_for_birthdates(%Date.Range{} = dates, opts \\ []) do
+    today = Keyword.get(opts, :reference_date, dates.last)
+
+    age_traits =
+      from(t in Trait, where: t.parent_trait_id == 93, select: {t.trait_name, t.id})
       |> Repo.all()
       |> Map.new()
 
-    from(u in User, select: {u.id, u.timezone})
-    |> Repo.all()
-    |> Enum.flat_map(fn {user_id, own_timezone} ->
-      effective =
-        case Map.fetch(proxy_clocks, user_id) do
-          {:ok, true_user_timezone} -> true_user_timezone
-          :error -> own_timezone
-        end
+    count =
+      dates
+      |> Enum.flat_map(&birthday_keys/1)
+      |> Enum.uniq()
+      |> Enum.reduce(0, fn {month, day}, count ->
+        query =
+          from(mf in MeFile,
+            as: :me_file,
+            where: fragment("EXTRACT(MONTH FROM ?)::integer", mf.date_of_birth) == ^month,
+            where: fragment("EXTRACT(DAY FROM ?)::integer", mf.date_of_birth) == ^day,
+            order_by: mf.id,
+            limit: @age_tag_batch_size,
+            select: map(mf, [:id, :user_id, :date_of_birth])
+          )
+          |> filter_age_tag_zones(opts[:zones])
 
-      if Timezones.for_age_tags(effective) in zone_set, do: [user_id], else: []
+        query = if ids = opts[:user_ids], do: where(query, [mf], mf.user_id in ^ids), else: query
+        update_age_batches(query, today, age_traits, count)
+      end)
+
+    {:ok, count}
+  end
+
+  defp birthday_keys(%Date{month: 3, day: 1} = date) do
+    if Date.leap_year?(date), do: [{3, 1}], else: [{3, 1}, {2, 29}]
+  end
+
+  defp birthday_keys(date), do: [{date.month, date.day}]
+
+  defp filter_age_tag_zones(query, nil), do: query
+
+  defp filter_age_tag_zones(query, zones) do
+    # Resolve only the birthday candidate's owner. A proxy with an unset owner
+    # zone uses Pacific, so fall back on the user ID, not on the timezone.
+    owner =
+      from up in UserProxy,
+        where: up.proxy_user_id == parent_as(:me_file).user_id,
+        order_by: [desc_nulls_last: up.active, desc: up.id],
+        limit: 1,
+        select: %{id: up.true_user_id}
+
+    query =
+      from mf in query,
+        left_lateral_join: proxy in subquery(owner),
+        on: true,
+        join: user in User,
+        on: user.id == coalesce(proxy.id, mf.user_id)
+
+    if Timezones.pacific() in zones do
+      other_zones = Timezones.age_tag_zones() -- zones
+      where(query, [mf, proxy, user], is_nil(user.timezone) or user.timezone not in ^other_zones)
+    else
+      where(query, [mf, proxy, user], user.timezone in ^zones)
+    end
+  end
+
+  defp update_age_batches(query, today, age_traits, count, after_id \\ nil) do
+    page = if after_id, do: where(query, [mf], mf.id > ^after_id), else: query
+    batch = Repo.all(page)
+    updated = count + update_age_batch(batch, today, age_traits)
+
+    if length(batch) == @age_tag_batch_size do
+      update_age_batches(query, today, age_traits, updated, List.last(batch).id)
+    else
+      updated
+    end
+  end
+
+  defp update_age_batch([], _today, _age_traits), do: 0
+
+  defp update_age_batch(batch, today, age_traits) do
+    ids = Enum.map(batch, & &1.id)
+
+    existing =
+      from(mt in MeFileTag,
+        join: t in Trait,
+        on: mt.trait_id == t.id,
+        where: mt.me_file_id in ^ids and t.parent_trait_id == 93,
+        select: {mt.me_file_id, mt.trait_id}
+      )
+      |> Repo.all()
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+
+    Enum.count(batch, fn mf ->
+      age = mf.date_of_birth |> calculate_age(today) |> Integer.to_string()
+      trait_id = age_traits[age]
+      current_ids = Map.get(existing, mf.id, [])
+
+      if trait_id && current_ids != [trait_id] do
+        replace_age_tag(mf, age, trait_id, current_ids)
+        true
+      else
+        false
+      end
     end)
   end
 
-  def update_age_tags_for_birthdate(date, opts \\ []) do
-    reference_date = Keyword.get(opts, :reference_date, date)
-    include_feb_29? = date.month == 3 and date.day == 1 and not Date.leap_year?(date)
+  defp replace_age_tag(mf, age, trait_id, current_ids) do
+    Repo.transaction(fn ->
+      from(mt in MeFileTag, where: mt.me_file_id == ^mf.id and mt.trait_id in ^current_ids)
+      |> Repo.delete_all()
 
-    query =
-      if include_feb_29? do
-        from mf in MeFile,
-          where:
-            (fragment("EXTRACT(MONTH FROM ?) = ?", mf.date_of_birth, ^date.month) and
-               fragment("EXTRACT(DAY FROM ?) = ?", mf.date_of_birth, ^date.day)) or
-              (fragment("EXTRACT(MONTH FROM ?) = 2", mf.date_of_birth) and
-                 fragment("EXTRACT(DAY FROM ?) = 29", mf.date_of_birth)),
-          preload: [:user]
-      else
-        from mf in MeFile,
-          where: fragment("EXTRACT(MONTH FROM ?) = ?", mf.date_of_birth, ^date.month),
-          where: fragment("EXTRACT(DAY FROM ?) = ?", mf.date_of_birth, ^date.day),
-          preload: [:user]
-      end
+      %MeFileTag{}
+      |> MeFileTag.changeset(%{
+        me_file_id: mf.id,
+        trait_id: trait_id,
+        tag_value: age,
+        added_by: mf.user_id,
+        modified_by: mf.user_id
+      })
+      |> Repo.insert!()
 
-    query =
-      case Keyword.get(opts, :user_ids) do
-        nil -> query
-        user_ids -> from mf in query, where: mf.user_id in ^user_ids
-      end
+      QualityConfirmations.clear_for_parent(mf.id, 93)
+      deleted_ids = Enum.reject(current_ids, &(&1 == trait_id))
 
-    me_files = Repo.all(query)
+      %{me_file_id: mf.id, deleted_trait_ids: deleted_ids}
+      |> Qlarius.Jobs.SyncMeFileToTargetPopulationsWorker.new()
+      |> Oban.insert!()
+    end)
 
-    updated_count =
-      Enum.reduce(me_files, 0, fn me_file, acc ->
-        age = calculate_age(me_file.date_of_birth, reference_date)
-
-        case age && get_age_trait_for_age(age) do
-          nil ->
-            acc
-
-          age_trait ->
-            existing_trait_ids =
-              from(mt in MeFileTag,
-                join: t in Trait,
-                on: mt.trait_id == t.id,
-                where: mt.me_file_id == ^me_file.id and t.parent_trait_id == 93,
-                select: mt.trait_id
-              )
-              |> Repo.all()
-
-            if existing_trait_ids == [age_trait.id] do
-              acc
-            else
-              from(mt in MeFileTag,
-                join: t in Trait,
-                on: mt.trait_id == t.id,
-                where: mt.me_file_id == ^me_file.id and t.parent_trait_id == 93
-              )
-              |> Repo.delete_all()
-
-              %MeFileTag{}
-              |> MeFileTag.changeset(%{
-                me_file_id: me_file.id,
-                trait_id: age_trait.id,
-                tag_value: age_trait.trait_name,
-                added_by: me_file.user_id,
-                modified_by: me_file.user_id
-              })
-              |> Repo.insert()
-              |> case do
-                {:ok, _} ->
-                  QualityConfirmations.clear_for_parent(me_file.id, 93)
-                  broadcast_tag_stats(me_file.id)
-
-                  deleted_ids = Enum.reject(existing_trait_ids, &(&1 == age_trait.id))
-
-                  %{me_file_id: me_file.id, deleted_trait_ids: deleted_ids}
-                  |> Qlarius.Jobs.SyncMeFileToTargetPopulationsWorker.new()
-                  |> Oban.insert()
-
-                  acc + 1
-
-                _ ->
-                  acc
-              end
-            end
-        end
-      end)
-
-    {:ok, updated_count}
+    broadcast_tag_stats(mf.id)
   end
 
   def me_file_tags_with_parent_traits_and_categories(me_file_id) do

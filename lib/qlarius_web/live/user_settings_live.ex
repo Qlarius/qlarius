@@ -633,18 +633,16 @@ defmodule QlariusWeb.UserSettingsLive do
 
     # Only fill a zone the user has never stored. An explicit choice, including
     # Eastern, must stick; nil is the unset value (see users.timezone).
-    if is_nil(user.timezone) do
-      mapped_tz = Timezones.detect_from_browser(detected_tz)
-      Accounts.update_user(user, %{timezone: mapped_tz})
-
+    with nil <- user.timezone,
+         timezone when is_binary(timezone) <- Timezones.detect_from_browser(detected_tz),
+         {:ok, updated_user} <- Accounts.update_user(user, %{timezone: timezone}) do
       {:noreply,
        socket
-       |> assign(:current_scope, %{
-         socket.assigns.current_scope
-         | user: %{user | timezone: mapped_tz}
-       })}
+       |> assign(:current_scope, %{socket.assigns.current_scope | user: updated_user})
+       |> assign(:current_timezone, timezone)
+       |> assign(:current_time, Qlarius.DateTime.current_time_in_timezone(timezone))}
     else
-      {:noreply, socket}
+      _ -> {:noreply, socket}
     end
   end
 

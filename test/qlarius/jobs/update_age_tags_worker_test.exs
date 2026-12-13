@@ -7,8 +7,9 @@ defmodule Qlarius.Jobs.UpdateAgeTagsWorkerTest do
   alias Qlarius.Accounts
   alias Qlarius.Jobs.{SyncMeFileToTargetPopulationsWorker, UpdateAgeTagsWorker}
   alias Qlarius.Repo
+  alias Qlarius.Timezones
   alias Qlarius.YouData.MeFiles
-  alias Qlarius.YouData.MeFiles.MeFileTag
+  alias Qlarius.YouData.MeFiles.{MeFile, MeFileTag}
   alias Qlarius.YouData.Traits.Trait
 
   setup do
@@ -219,6 +220,76 @@ defmodule Qlarius.Jobs.UpdateAgeTagsWorkerTest do
     # 00:05 HST.
     assert :ok = run_scheduled("2026-01-15T10:05:00Z")
     assert age_tag_value(hawaii.id) == "21"
+  end
+
+  test "Hawaii browser and stored IANA name both wait for Honolulu midnight", %{ages: ages} do
+    detected = Timezones.detect_from_browser("Pacific/Honolulu")
+    assert detected == "America/Honolulu"
+    assert Qlarius.DateTime.to_timezone(~U[2026-01-15 05:05:00Z], detected).hour == 19
+
+    browser = create_mefile_with_age_tag(~D[2005-01-15], ages[20], timezone: detected)
+
+    stored =
+      create_mefile_with_age_tag(~D[2005-01-15], ages[20], raw_timezone: "Pacific/Honolulu")
+
+    for hour <- ["05", "08"] do
+      assert :ok = run_scheduled("2026-01-15T#{hour}:05:00Z")
+      assert age_tag_value(browser.id) == "20"
+      assert age_tag_value(stored.id) == "20"
+    end
+
+    assert :ok = run_scheduled("2026-01-15T10:05:00Z")
+    assert age_tag_value(browser.id) == "21"
+    assert age_tag_value(stored.id) == "21"
+  end
+
+  test "a full page of correct tags does not hide a later stale birthday", %{ages: ages} do
+    now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+    prefix = "batch-#{System.unique_integer([:positive])}"
+
+    users =
+      for n <- 1..500 do
+        %{
+          alias: "#{prefix}-#{n}",
+          timezone: "America/New_York",
+          inserted_at: now,
+          updated_at: now
+        }
+      end
+
+    {500, users} = Repo.insert_all(Accounts.User, users, returning: [:id])
+
+    files =
+      for user <- users do
+        %{user_id: user.id, date_of_birth: ~D[2005-01-15], created_at: now, updated_at: now}
+      end
+
+    {500, files} = Repo.insert_all(MeFile, files, returning: [:id, :user_id])
+
+    tags =
+      for file <- files do
+        %{
+          me_file_id: file.id,
+          trait_id: ages[21].id,
+          tag_value: "21",
+          added_by: file.user_id,
+          modified_by: file.user_id,
+          added_date: now,
+          modified_date: now
+        }
+      end
+
+    Repo.insert_all(MeFileTag, tags)
+    stale = create_mefile_with_age_tag(~D[2005-01-15], ages[20], timezone: "America/New_York")
+
+    assert :ok = run_scheduled("2026-01-15T05:05:00Z")
+    assert age_tag_value(stale.id) == "21"
+    assert_enqueued(worker: SyncMeFileToTargetPopulationsWorker, args: %{me_file_id: stale.id})
+
+    refute_enqueued(
+      worker: SyncMeFileToTargetPopulationsWorker,
+      args: %{me_file_id: hd(files).id}
+    )
   end
 
   test "catch-up repairs a missed eastern birthday and does not apply a future one", %{

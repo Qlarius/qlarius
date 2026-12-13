@@ -22,7 +22,7 @@ defmodule Qlarius.DateTime do
   end
 
   def to_timezone(%DateTime{} = datetime, timezone) do
-    Timex.Timezone.convert(datetime, timezone)
+    Timex.Timezone.convert(datetime, Timezones.clock_zone(timezone))
   end
 
   def to_timezone(%NaiveDateTime{} = naive_datetime, timezone) do

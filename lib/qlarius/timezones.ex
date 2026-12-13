@@ -54,39 +54,17 @@ defmodule Qlarius.Timezones do
     timezone in Map.values(@us_timezones)
   end
 
-  # Age tags treat a missing or unknown zone as Pacific so a tag cannot flip
-  # before mainland midnight. Notifications and date display keep default/0.
-  def for_age_tags(timezone) when timezone in [nil, ""], do: @pacific_timezone
+  # Accept both the picker's historical spelling and the browser's IANA name.
+  def age_tag_zones, do: ["Pacific/Honolulu" | iana_names()]
 
-  def for_age_tags(timezone) when is_binary(timezone) do
-    if valid?(timezone), do: timezone, else: @pacific_timezone
+  def for_age_tags(timezone) do
+    if timezone in age_tag_zones(), do: timezone, else: @pacific_timezone
   end
 
-  # The picker stores America/Honolulu. Current tzdata releases expose that
-  # zone as Pacific/Honolulu, so DateTime.shift_zone!/2 needs the canonical name.
   def clock_zone("America/Honolulu"), do: "Pacific/Honolulu"
   def clock_zone(timezone), do: timezone
 
-  def detect_from_browser(browser_timezone) do
-    cond do
-      browser_timezone in Map.values(@us_timezones) ->
-        browser_timezone
-
-      String.starts_with?(browser_timezone, "America/") ->
-        case browser_timezone do
-          "America/New_York" <> _ -> "America/New_York"
-          "America/Chicago" <> _ -> "America/Chicago"
-          "America/Denver" <> _ -> "America/Denver"
-          "America/Phoenix" <> _ -> "America/Phoenix"
-          "America/Los_Angeles" <> _ -> "America/Los_Angeles"
-          "America/Anchorage" <> _ -> "America/Anchorage"
-          "America/Honolulu" <> _ -> "America/Honolulu"
-          "America/Puerto_Rico" <> _ -> "America/Puerto_Rico"
-          _ -> @default_timezone
-        end
-
-      true ->
-        @default_timezone
-    end
-  end
+  # Leave unsupported zones unset rather than recording Eastern as a choice.
+  def detect_from_browser("Pacific/Honolulu"), do: "America/Honolulu"
+  def detect_from_browser(timezone), do: if(valid?(timezone), do: timezone)
 end

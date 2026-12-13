@@ -11,7 +11,7 @@ defmodule Qlarius.Jobs.UpdateAgeTagsWorker do
   Oban cron runs in UTC, so this job is scheduled every hour at minute 5. A
   run updates only the zones whose local hour is 0, which follows DST, and
   sweeps that local date plus the previous 6 days.
-  `MeFiles.update_age_tags_for_birthdate/2` skips a tag that already matches,
+  `MeFiles.update_age_tags_for_birthdates/2` skips a tag that already matches,
   so a missed hour or day is repaired on a later midnight and a tag never
   moves to the older age before that local birthday.
 
@@ -51,15 +51,7 @@ defmodule Qlarius.Jobs.UpdateAgeTagsWorker do
     start_date = Date.from_iso8601!(start_date_string)
     end_date = Date.from_iso8601!(end_date_string)
 
-    Enum.each(Date.range(start_date, end_date), fn date ->
-      MeFiles.update_age_tags_for_birthdate(date, reference_date: end_date)
-    end)
-
-    :ok
-  end
-
-  def perform(%Oban.Job{args: %{"scheduled" => true}} = job) do
-    sweep_local_midnights(utc_now_from_args(job.args))
+    MeFiles.update_age_tags_for_birthdates(Date.range(start_date, end_date))
     :ok
   end
 
@@ -69,30 +61,17 @@ defmodule Qlarius.Jobs.UpdateAgeTagsWorker do
   end
 
   defp sweep_local_midnights(utc_now) do
-    utc_now
-    |> zones_at_local_hour(0)
-    |> Enum.group_by(fn zone ->
-      utc_now |> DateTime.shift_zone!(Timezones.clock_zone(zone)) |> DateTime.to_date()
-    end)
+    midnights =
+      for zone <- Timezones.age_tag_zones(),
+          local = DateTime.shift_zone!(utc_now, Timezones.clock_zone(zone)),
+          local.hour == 0,
+          do: {DateTime.to_date(local), zone}
+
+    midnights
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
     |> Enum.each(fn {today, zones} ->
-      user_ids = MeFiles.user_ids_for_age_tag_zones(zones)
-
-      if user_ids != [] do
-        start_date = Date.add(today, -@catchup_days)
-
-        Enum.each(Date.range(start_date, today), fn date ->
-          MeFiles.update_age_tags_for_birthdate(date,
-            reference_date: today,
-            user_ids: user_ids
-          )
-        end)
-      end
-    end)
-  end
-
-  defp zones_at_local_hour(utc_now, hour) do
-    Enum.filter(Timezones.iana_names(), fn zone ->
-      DateTime.shift_zone!(utc_now, Timezones.clock_zone(zone)).hour == hour
+      dates = Date.range(Date.add(today, -@catchup_days), today)
+      MeFiles.update_age_tags_for_birthdates(dates, zones: zones)
     end)
   end
 
