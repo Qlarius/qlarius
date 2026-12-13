@@ -23,8 +23,10 @@ defmodule QlariusWeb.Widgets.AdsExtLive do
   use QlariusWeb, :live_view
 
   alias Qlarius.Accounts.Users
+  alias Qlarius.Onboarding.SetupInvite
   alias Qlarius.Sponster.PromoSequences
   alias Qlarius.Sponster.WidgetServeLogs
+  alias QlariusWeb.Components.SetupInviteBanner
   alias QlariusWeb.SponsterRecipientSurface
 
   import QlariusWeb.Components.AdsComponents
@@ -76,11 +78,23 @@ defmodule QlariusWeb.Widgets.AdsExtLive do
         socket
       end
 
+    socket = assign_setup_invite(socket)
+
     # The static render also runs mount; logging only the connected mount
     # keeps one row per real load.
     if connected?(socket) && recipient, do: record_serve(socket, recipient, params)
 
     {:ok, socket}
+  end
+
+  defp assign_setup_invite(socket) do
+    case socket.assigns[:current_scope] do
+      %{user: %{me_file: me_file} = user} ->
+        assign(socket, :show_setup_invite, SetupInvite.show?(me_file, user))
+
+      _ ->
+        assign(socket, :show_setup_invite, false)
+    end
   end
 
   defp record_serve(socket, recipient, params) do
@@ -104,6 +118,28 @@ defmodule QlariusWeb.Widgets.AdsExtLive do
   end
 
   @impl true
+  def handle_event("setup_invite_later", _params, socket) do
+    case socket.assigns[:current_scope] do
+      %{user: %{me_file: me_file} = user} ->
+        SetupInvite.defer(me_file, user)
+        {:noreply, assign(socket, :show_setup_invite, false)}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("dismiss_setup_invite", _params, socket) do
+    case socket.assigns[:current_scope] do
+      %{user: %{me_file: %{id: id}}} ->
+        SetupInvite.dismiss(id)
+        {:noreply, assign(socket, :show_setup_invite, false)}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_event("confirm_widget_logout", _params, socket) do
     # In-iframe disconnect must not navigate the embed document (that paints
     # a blank full-height AdsExt page over the third-party host). Clear the
@@ -228,6 +264,11 @@ defmodule QlariusWeb.Widgets.AdsExtLive do
         <p class="px-4 py-2 text-sm text-base-content">
           No ads are ready. You are back on this page.
         </p>
+      <% end %>
+      <%= if @show_sponster_drawer && @show_setup_invite do %>
+        <div class="px-3 pb-2 pt-3">
+          <SetupInviteBanner.banner id="drawer-setup-invite" compact={true} />
+        </div>
       <% end %>
       <%= if @recipient do %>
         <% widget_on_click =

@@ -12,7 +12,9 @@ defmodule QlariusWeb.HomeLive do
   alias Qlarius.ContentSharing
   alias Qlarius.Accounts.SignupEvents
   alias Qlarius.Nudges
+  alias Qlarius.Onboarding.ContentWelcome
   alias Qlarius.Onboarding.SetupPause
+  alias Qlarius.Qlink.Urls
   alias Qlarius.Repo
   alias Qlarius.Tiqit.Arcade.Arcade
   alias Qlarius.Wallets
@@ -32,6 +34,7 @@ defmodule QlariusWeb.HomeLive do
       |> assign(:nudges, [])
       |> assign(:setup_offer, nil)
       |> assign(:setup_followup, false)
+      |> assign(:content_welcome, nil)
       |> assign(:home_extras_loading, true)
       |> assign(:active_tiqits_count, nil)
       |> assign(:fleeting_tiqits_count, nil)
@@ -51,6 +54,10 @@ defmodule QlariusWeb.HomeLive do
       end
 
     {:ok, socket}
+  end
+
+  def handle_params(params, _uri, socket) do
+    {:noreply, assign(socket, :content_welcome, content_welcome_banner(params))}
   end
 
   def handle_async(:home_extras, {:ok, extras}, socket) do
@@ -151,6 +158,20 @@ defmodule QlariusWeb.HomeLive do
   defp setup_action(%{key: "connect_qai_messaging"}), do: "Finish setup with Qai"
   defp setup_action(_offer), do: "Continue"
 
+  defp content_welcome_banner(%{"from" => "content_welcome"} = params) do
+    next = ContentWelcome.sanitize_action(params["next"])
+    return_to = Urls.sanitize_return_to(params["return_to"])
+
+    %{
+      next: next,
+      return_to: return_to,
+      emphasize_content?: next == "content",
+      emphasize_setup?: next == "setup"
+    }
+  end
+
+  defp content_welcome_banner(_), do: nil
+
   # An installed app opens at /home with a fresh session, so it can't know which
   # gift brought the user here; a recently claimed one leads them back to it.
   @received_gift_window_hours 48
@@ -214,6 +235,58 @@ defmodule QlariusWeb.HomeLive do
              hero in one row, products in three columns. --%>
         <div class="@container">
           <div class="home-page">
+            <section
+              :if={@content_welcome}
+              class="home-setup"
+              aria-labelledby="content-welcome-title"
+            >
+              <.surface_panel>
+                <%= if @content_welcome.emphasize_content? do %>
+                  <h2 id="content-welcome-title" class="text-base font-bold text-base-content">
+                    You're signed in — jump back to your content
+                  </h2>
+                  <p class="mt-1 text-sm text-base-content/70">
+                    This tab is your Qadabra home. Your original page stayed open in the other tab.
+                  </p>
+                  <div class="mt-4 flex flex-col gap-2 sm:flex-row">
+                    <.link
+                      :if={@content_welcome.return_to}
+                      href={@content_welcome.return_to}
+                      class="btn btn-primary rounded-full"
+                    >
+                      Back to content
+                    </.link>
+                    <.link navigate={~p"/me_file_builder"} class="btn btn-outline rounded-full">
+                      Or finish setup later
+                    </.link>
+                  </div>
+                <% else %>
+                  <h2 id="content-welcome-title" class="text-base font-bold text-base-content">
+                    Let's set up your Qadabra account
+                  </h2>
+                  <p class="mt-1 text-sm text-base-content/70">
+                    A few minutes here unlocks better ads. Meet Qai in Messages when you're ready —
+                    he stays well-behaved and only checks in when it's worth it.
+                  </p>
+                  <div class="mt-4 flex flex-col gap-2 sm:flex-row">
+                    <.link navigate={~p"/me_file_builder"} class="btn btn-primary rounded-full">
+                      Continue setup
+                    </.link>
+                    <.link navigate={~p"/text/qai?welcome=1"} class="btn btn-outline rounded-full">
+                      Meet Qai
+                    </.link>
+                    <.link
+                      :if={@content_welcome.return_to}
+                      href={@content_welcome.return_to}
+                      class="btn btn-ghost rounded-full"
+                    >
+                      Back to content
+                    </.link>
+                  </div>
+                <% end %>
+              </.surface_panel>
+            </section>
+
             <section class="home-hero" aria-label="Wallet">
               <div class="min-w-0">
                 <p class="home-hero__label">Spendable balance</p>

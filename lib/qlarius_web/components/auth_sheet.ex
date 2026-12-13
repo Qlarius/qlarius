@@ -85,6 +85,8 @@ defmodule QlariusWeb.Components.AuthSheet do
   alias Qlarius.Auth.PhoneCarrierRejection
   alias Qlarius.Auth.PhoneCarrierRejections
   alias Qlarius.Auth.RateLimit
+  alias Qlarius.Onboarding.ContentWelcome
+  alias Qlarius.Onboarding.SetupInvite
   alias Qlarius.Referrals.Context, as: ReferralContext
   alias Qlarius.Services.Twilio
   alias Qlarius.YouData.Traits
@@ -121,7 +123,13 @@ defmodule QlariusWeb.Components.AuthSheet do
      |> assign(:exit_timer_ref, nil)
      |> assign(:popup, false)
      |> assign(:created_user_alias, nil)
+     |> assign(:created_me_file_id, nil)
      |> assign(:welcome_show_qai_card, false)
+     |> assign(:welcome_snapshot, nil)
+     |> assign(:welcome_return_to, nil)
+     |> assign(:welcome_handoff_blocked, false)
+     |> assign(:welcome_handoff_fallback_url, nil)
+     |> assign(:content_return_to, nil)
      |> assign(:essentials_survey_id, nil)
      |> assign(:signup_intent, nil)}
   end
@@ -176,6 +184,10 @@ defmodule QlariusWeb.Components.AuthSheet do
       |> assign(
         :signup_intent,
         Map.get(assigns, :signup_intent, socket.assigns[:signup_intent])
+      )
+      |> assign(
+        :content_return_to,
+        Map.get(assigns, :content_return_to, socket.assigns[:content_return_to])
       )
       |> assign(
         :backdrop_class,
@@ -610,16 +622,44 @@ defmodule QlariusWeb.Components.AuthSheet do
   end
 
   def handle_event("complete_welcome", params, socket) do
-    navigate_to =
-      case Map.get(params, "navigate_to") do
-        "/" <> _ = path -> path
-        _ -> nil
-      end
+    cond do
+      content_welcome?(socket) and Map.has_key?(params, "action") ->
+        complete_content_welcome(socket, params["action"])
+
+      true ->
+        navigate_to =
+          case Map.get(params, "navigate_to") do
+            "/" <> _ = path -> path
+            _ -> nil
+          end
+
+        {:noreply,
+         socket
+         |> assign(:state, :finalizing)
+         |> push_event("qadabra:complete-auth-reconnect", %{navigate_to: navigate_to})}
+    end
+  end
+
+  def handle_event("welcome_handoff_blocked", %{"action" => action}, socket) do
+    action = ContentWelcome.sanitize_action(action)
+    url = ContentWelcome.handoff_url(action, socket.assigns[:welcome_return_to])
 
     {:noreply,
      socket
+     |> assign(:welcome_handoff_blocked, true)
+     |> assign(:welcome_handoff_fallback_url, url)
+     |> assign(:state, :signup_welcome)}
+  end
+
+  def handle_event("welcome_handoff_blocked", _params, socket) do
+    {:noreply, socket}
+  end
+
+  def handle_event("welcome_handoff_done", _params, socket) do
+    {:noreply,
+     socket
      |> assign(:state, :finalizing)
-     |> push_event("qadabra:complete-auth-reconnect", %{navigate_to: navigate_to})}
+     |> push_event("qadabra:complete-auth-reconnect", %{navigate_to: nil})}
   end
 
   def handle_event("submit_signup", _params, socket) do
@@ -877,24 +917,65 @@ defmodule QlariusWeb.Components.AuthSheet do
     if task_first_direct?(socket) do
       finalize_new_user_to_destination(socket, user, me_file, essentials_id)
     else
-      show_signup_welcome(socket, user, essentials_id)
+      show_signup_welcome(socket, user, essentials_id, me_file)
     end
   end
 
-  defp show_signup_welcome(socket, user, essentials_id) do
+  defp show_signup_welcome(socket, user, essentials_id, me_file) do
     token = new_user_finalize_token(socket, user)
+    me_file = me_file || user.me_file
+
+    return_to =
+      ContentWelcome.content_return_path(
+        socket.assigns[:signup_intent],
+        socket.assigns[:content_return_to]
+      )
 
     {:noreply,
      socket
      |> assign(:state, :signup_welcome)
      |> assign(:created_user_alias, user.alias)
+     |> assign(:created_me_file_id, me_file && me_file.id)
      |> assign(:welcome_show_qai_card, false)
+     |> assign(:welcome_snapshot, ContentWelcome.snapshot(me_file))
+     |> assign(:welcome_return_to, return_to)
+     |> assign(:welcome_handoff_blocked, false)
+     |> assign(:welcome_handoff_fallback_url, nil)
      |> assign(:essentials_survey_id, essentials_id)
      |> assign(:verification_code_error, nil)
      |> assign(:finalize_error, nil)
      |> assign(:signup_error, nil)
      |> push_event("qadabra:finalize-auth", %{token: token, defer_reconnect: true})}
   end
+
+  defp complete_content_welcome(socket, action) do
+    action = ContentWelcome.sanitize_action(action)
+    return_to = socket.assigns[:welcome_return_to]
+    app_url = ContentWelcome.handoff_url(action, return_to)
+
+    if action == "content" do
+      SetupInvite.mark_skipped_setup(socket.assigns[:created_me_file_id])
+    end
+
+    {:noreply,
+     socket
+     |> assign(:welcome_handoff_blocked, false)
+     |> assign(:welcome_handoff_fallback_url, app_url)
+     |> push_event("qadabra:content-welcome-handoff", %{
+       url: app_url,
+       action: action
+     })}
+  end
+
+  defp content_welcome?(%Phoenix.LiveView.Socket{} = socket) do
+    content_welcome?(socket.assigns)
+  end
+
+  defp content_welcome?(%{surface: surface, popup: popup}) do
+    not (surface == :on_connect_page and popup != true)
+  end
+
+  defp content_welcome?(_), do: true
 
   defp finalize_new_user_to_destination(socket, user, me_file, essentials_id) do
     token = new_user_finalize_token(socket, user)
@@ -1949,13 +2030,20 @@ defmodule QlariusWeb.Components.AuthSheet do
       connect_brand={@connect_brand}
       essentials_href={@essentials_href}
       show_qai_card={@welcome_show_qai_card}
+      welcome_snapshot={@welcome_snapshot}
+      handoff_blocked={@welcome_handoff_blocked}
+      handoff_fallback_url={@welcome_handoff_fallback_url}
       target={@myself}
     />
     """
   end
 
-  defp close_action(%{state: :signup_welcome, myself: myself}) do
-    JS.push("complete_welcome", target: myself)
+  defp close_action(%{state: :signup_welcome, myself: myself} = assigns) do
+    if content_welcome?(assigns) do
+      JS.push("complete_welcome", value: %{action: "content"}, target: myself)
+    else
+      JS.push("complete_welcome", target: myself)
+    end
   end
 
   defp close_action(%{on_cancel: on_cancel}), do: on_cancel

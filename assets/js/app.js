@@ -4311,6 +4311,32 @@ Hooks.AuthFinalize = {
       if (!this.finalizedOk) return
       this.finishReconnect(navigate_to)
     })
+
+    // Content-signup welcome: open the configured Qadabra app in a new tab,
+    // then finish reconnect on this page so the origin content stays put.
+    // Do not rely on tab focus. Blocked opens report back for a fallback link.
+    this.handleEvent("qadabra:content-welcome-handoff", async ({ url, action } = {}) => {
+      if (this.finalizePromise) {
+        await this.finalizePromise
+      }
+
+      let opened = null
+      if (typeof url === "string" && url.length > 0) {
+        try {
+          opened = window.open(url, "_blank", "noopener,noreferrer")
+        } catch (_e) {
+          opened = null
+        }
+      }
+
+      const blocked = !opened || opened.closed
+      if (blocked) {
+        this.pushEventTo(this.el, "welcome_handoff_blocked", { action: action || "content" })
+        return
+      }
+
+      this.pushEventTo(this.el, "welcome_handoff_done", {})
+    })
   },
 
   finishReconnect(navigateTo) {

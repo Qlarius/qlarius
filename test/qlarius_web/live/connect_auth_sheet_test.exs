@@ -121,7 +121,7 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     click.("signup_next", %{})
     assert has_element?(view, "#signup-sensitivity-notice", Acknowledgements.notice().title)
     refute has_element?(view, "#auth-sex-select")
-    view |> element("#signup-sensitivity-notice-start", "Start tagging") |> render_click()
+    view |> element("#signup-sensitivity-notice-start", "I understand") |> render_click()
     assert has_element?(view, "#auth-sex-select")
     refute has_element?(view, "[data-sensitivity-score]")
     click.("select_sex", %{"sex_id" => "200001"})
@@ -230,8 +230,82 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     {:ok, view, _} = live(conn, ~p"/connect?popup=1")
     html = finish_signup(view, "5550109192", "calm-path", "9192")
 
-    assert html =~ "all set"
+    assert html =~ "Welcome"
+    assert html =~ "got funds!"
+    assert html =~ "got ads!"
+    assert html =~ "Back to content"
+    assert html =~ "setting up Qadabra"
     refute html =~ "Meet Qai"
+    refute html =~ "Open Qai in new tab"
+  end
+
+  test "content welcome content action opens the app handoff without navigating away", %{
+    conn: conn
+  } do
+    insert_signup_traits()
+
+    {:ok, view, _} = live(conn, ~p"/connect?popup=1&return_to=/tiqit/arqade/29")
+    finish_signup(view, "5550109201", "content-path", "9201")
+
+    html =
+      view
+      |> with_target(@sheet)
+      |> render_click("complete_welcome", %{"action" => "content"})
+
+    assert_push_event(view, "qadabra:content-welcome-handoff", %{
+      action: "content",
+      url: url
+    })
+
+    assert url =~ "/home?"
+    assert url =~ "from=content_welcome"
+    assert url =~ "next=content"
+    assert url =~ "return_to=" <> URI.encode_www_form("/tiqit/arqade/29")
+    refute html =~ "Meet Qai"
+    refute_push_event(view, "qadabra:complete-auth-reconnect", %{})
+
+    view |> with_target(@sheet) |> render_click("welcome_handoff_done", %{})
+    assert_push_event(view, "qadabra:complete-auth-reconnect", %{navigate_to: nil})
+  end
+
+  test "content welcome setup action opens the setup handoff URL", %{conn: conn} do
+    insert_signup_traits()
+
+    {:ok, view, _} = live(conn, ~p"/connect?popup=1&return_to=/tiqit/arqade/29")
+    finish_signup(view, "5550109202", "setup-path", "9202")
+
+    view
+    |> with_target(@sheet)
+    |> render_click("complete_welcome", %{"action" => "setup"})
+
+    assert_push_event(view, "qadabra:content-welcome-handoff", %{
+      action: "setup",
+      url: url
+    })
+
+    assert url =~ "next=setup"
+    assert url =~ "return_to=" <> URI.encode_www_form("/tiqit/arqade/29")
+  end
+
+  test "blocked content handoff keeps the welcome sheet with a fallback link", %{conn: conn} do
+    insert_signup_traits()
+
+    {:ok, view, _} = live(conn, ~p"/connect?popup=1&return_to=/tiqit/arqade/29")
+    finish_signup(view, "5550109203", "blocked-path", "9203")
+
+    view
+    |> with_target(@sheet)
+    |> render_click("complete_welcome", %{"action" => "content"})
+
+    html =
+      view
+      |> with_target(@sheet)
+      |> render_click("welcome_handoff_blocked", %{"action" => "content"})
+
+    assert html =~ "The new tab was blocked"
+    assert html =~ "Open Qadabra"
+    assert html =~ "Stay on this page"
+    assert html =~ "from=content_welcome"
   end
 
   test "task-first routing sends a returning direct account back to the task", %{conn: conn} do

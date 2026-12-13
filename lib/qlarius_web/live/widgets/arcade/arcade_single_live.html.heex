@@ -172,6 +172,7 @@
           client_ip={assigns[:user_ip] || "0.0.0.0"}
           connect_brand={:tiqit}
           resume={assigns[:surface_resume]}
+          content_return_to={assigns[:current_path]}
           on_cancel={Phoenix.LiveView.JS.push("close_auth_sheet")}
         />
       <% end %>
