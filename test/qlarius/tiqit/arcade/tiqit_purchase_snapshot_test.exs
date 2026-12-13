@@ -90,6 +90,37 @@ defmodule Qlarius.Tiqit.Arcade.TiqitPurchaseSnapshotTest do
     assert held.content_piece_id == piece.id
   end
 
+  test "a second purchase of the same class does not charge again", %{
+    scope: scope,
+    class: class
+  } do
+    assert :ok = Arcade.purchase_tiqit(scope, class)
+
+    tiqit = Repo.get_by!(Tiqit, me_file_id: scope.user.me_file.id, tiqit_class_id: class.id)
+    assert Qlarius.Accounts.SignupEvents.recorded?(:task_completed, "tiqit-#{tiqit.id}")
+
+    first =
+      Repo.aggregate(from(t in Tiqit, where: t.me_file_id == ^scope.user.me_file.id), :count)
+
+    header = Repo.get_by!(Qlarius.Wallets.LedgerHeader, me_file_id: scope.user.me_file.id)
+
+    debits =
+      Repo.aggregate(
+        from(e in Qlarius.Wallets.LedgerEntry, where: e.ledger_header_id == ^header.id),
+        :count
+      )
+
+    assert :ok = Arcade.purchase_tiqit(scope, class)
+
+    assert Repo.aggregate(from(t in Tiqit, where: t.me_file_id == ^scope.user.me_file.id), :count) ==
+             first
+
+    assert Repo.aggregate(
+             from(e in Qlarius.Wallets.LedgerEntry, where: e.ledger_header_id == ^header.id),
+             :count
+           ) == debits
+  end
+
   test "free_tiqit? uses the snapshotted price" do
     refute Arcade.free_tiqit?(%Tiqit{price: Decimal.new("0.10")})
     assert Arcade.free_tiqit?(%Tiqit{price: Decimal.new("0.00")})

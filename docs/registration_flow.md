@@ -18,7 +18,7 @@ The session is created by `POST /auth/finalize_session`. Direct Connect (`:task_
 
 The flag is off in the default config, so the Meet Qai / Essentials / Ads / Home chooser stays. Embeds and popups keep Continue. A popup then loads `/auth/popup_done`. A failed finalize returns to the code step. The account already exists, so the next successful code signs in.
 
-`:task_first_followup` is a separate switch. When it is on, the next Home visit can offer one unfinished step or Finish setup with Qai, plus Later. Later pauses setup reminders through the person's local day. It does not opt them out of Qai. Ad-alert hours are unchanged.
+`:task_first_followup` is a separate switch. When it is on, the next Home visit can offer one unfinished step or Finish setup with Qai, plus Later. Later pauses setup reminders through the person's local day, including a maintenance check-in that was already queued. It does not opt them out of Qai, block a reply they send, or stop an ad alert they opted into. Ad-alert hours are unchanged. `:task_first_cohort` stays `:off`, so the holdout label does not turn routing on.
 
 ## Local switches
 
@@ -26,5 +26,6 @@ The flag is off in the default config, so the Meet Qai / Essentials / Ads / Home
 |---|---|---|
 | `:task_first_routing` | false | true |
 | `:task_first_followup` | false | true |
+| `:task_first_cohort` | off | off |
 
 Nothing here turns those on in production.

@@ -367,6 +367,7 @@
         }
         referral_context={@auth_referral_context}
         client_ip={assigns[:user_ip] || "0.0.0.0"}
+        resume={assigns[:surface_resume]}
         connect_brand={@auth_sheet_connect_brand}
         on_cancel={Phoenix.LiveView.JS.push("close_auth_sheet")}
       />

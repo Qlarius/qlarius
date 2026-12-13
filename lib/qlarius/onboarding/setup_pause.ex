@@ -52,6 +52,16 @@ defmodule Qlarius.Onboarding.SetupPause do
 
   def connection_paused?(_, _), do: false
 
+  def blocks_delivery?(%Connection{} = connection, kind, now \\ DateTime.utc_now()) do
+    case kind do
+      :requested_reply -> false
+      :ad_alert -> false
+      :onboarding_reminder -> connection_paused?(connection, now)
+      :maintenance_reminder -> connection_paused?(connection, now)
+      _ -> false
+    end
+  end
+
   def local_day_end(user, now \\ DateTime.utc_now()) do
     tz = user && user.timezone
 

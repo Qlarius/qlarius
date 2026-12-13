@@ -31,6 +31,7 @@ defmodule Qlarius.Sponster.Ads.Video do
 
       {:ok, {:created, ad_event}} ->
         enqueue_completion_worker(ad_event)
+        Qlarius.Accounts.SignupEvents.task_completed("drawer", "ad-#{ad_event.id}")
         {:ok, ad_event}
 
       {:error, %Ecto.Changeset{} = changeset} ->

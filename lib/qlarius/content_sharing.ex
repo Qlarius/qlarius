@@ -14,6 +14,7 @@ defmodule Qlarius.ContentSharing do
 
   alias Qlarius.Repo
   alias Qlarius.Accounts.Scope
+  alias Qlarius.Accounts.SignupEvents
   alias Qlarius.Wallets
   alias Qlarius.Referrals
   alias Qlarius.System
@@ -417,6 +418,14 @@ defmodule Qlarius.ContentSharing do
           Repo.rollback(reason)
       end
     end)
+    |> case do
+      {:ok, will_call} = ok ->
+        SignupEvents.task_completed("gift", "gift-#{will_call.id}")
+        ok
+
+      other ->
+        other
+    end
   end
 
   @doc """

@@ -13,6 +13,7 @@ defmodule Qlarius.Tiqit.Arcade.Arcade do
   alias Qlarius.Tiqit.ContentAudiences
   alias Qlarius.Tiqit.ContentEngagement
   alias Qlarius.Tiqit.PlaybackPositions
+  alias Qlarius.Accounts.SignupEvents
   alias Qlarius.Wallets
   alias Qlarius.Wallets.LedgerEntry
   alias Qlarius.Wallets.LedgerHeader
@@ -428,14 +429,42 @@ defmodule Qlarius.Tiqit.Arcade.Arcade do
 
   def purchase_tiqit(%Scope{} = scope, %TiqitClass{} = tiqit_class, opts \\ []) do
     case Repo.transaction(fn ->
-           case purchase_tiqit_txn(scope, tiqit_class, opts) do
-             {:ok, result} -> result
-             {:error, reason} -> Repo.rollback(reason)
+           me_file = scope.user.me_file
+           Repo.query!("SELECT pg_advisory_xact_lock($1::bigint)", [me_file.id])
+
+           case active_class_tiqit(me_file.id, tiqit_class.id) do
+             %Tiqit{} ->
+               :replay
+
+             nil ->
+               case purchase_tiqit_txn(scope, tiqit_class, opts) do
+                 {:ok, result} -> {:created, result}
+                 {:error, reason} -> Repo.rollback(reason)
+               end
            end
          end) do
-      {:ok, _result} -> :ok
-      {:error, reason} -> {:error, reason}
+      {:ok, :replay} ->
+        :ok
+
+      {:ok, {:created, %{tiqit: tiqit}}} ->
+        SignupEvents.task_completed("tiqit", "tiqit-#{tiqit.id}")
+        :ok
+
+      {:error, reason} ->
+        {:error, reason}
     end
+  end
+
+  defp active_class_tiqit(me_file_id, class_id) do
+    now = DateTime.utc_now()
+
+    Repo.one(
+      from t in Tiqit,
+        where: t.me_file_id == ^me_file_id and t.tiqit_class_id == ^class_id,
+        where: is_nil(t.disconnected_at) and is_nil(t.undone_at),
+        where: is_nil(t.expires_at) or t.expires_at > ^now,
+        limit: 1
+    )
   end
 
   @doc """

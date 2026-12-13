@@ -86,6 +86,8 @@ defmodule Qlarius.Auth.AuditLog do
           | :setup_offered
           | :setup_deferred
           | :channel_opted_out
+          | :task_completed
+          | :milestone_completed
 
   @doc """
   Emit a single structured audit line.

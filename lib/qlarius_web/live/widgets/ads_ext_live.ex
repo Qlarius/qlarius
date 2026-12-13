@@ -41,7 +41,7 @@ defmodule QlariusWeb.Widgets.AdsExtLive do
   on_mount {QlariusWeb.UserAuth, :mount_current_scope}
 
   @impl true
-  def mount(params, _session, socket) do
+  def mount(params, session, socket) do
     split_code = Map.get(params, "split_code")
     recipient = split_code |> Users.get_recipient_by_split_code() |> PromoSequences.preload()
     promo = PromoSequences.presentation(recipient)
@@ -62,6 +62,7 @@ defmodule QlariusWeb.Widgets.AdsExtLive do
       |> assign(:promo, promo)
       |> assign(:auth_referral_context, referral_context_for_recipient(recipient))
       |> SponsterRecipientSurface.init_assigns(recipient)
+      |> SponsterRecipientSurface.apply_session_resume(session)
       # Attached last so it runs before LogoutModalHooks and can expand the
       # host iframe when Disconnect opens the confirmation overlay.
       |> attach_hook(:ads_ext_logout_modal, :handle_event, &handle_logout_modal_event/3)
@@ -218,6 +219,16 @@ defmodule QlariusWeb.Widgets.AdsExtLive do
       >
       </div>
 
+      <%= if @surface_fallback == :essentials do %>
+        <p class="px-4 py-2 text-sm text-base-content">
+          No ads are ready. Essentials is the next step, and this page stays here.
+        </p>
+      <% end %>
+      <%= if @surface_fallback == :publisher do %>
+        <p class="px-4 py-2 text-sm text-base-content">
+          No ads are ready. You are back on this page.
+        </p>
+      <% end %>
       <%= if @recipient do %>
         <% widget_on_click =
           if auth_sheet_enabled?(assigns),
@@ -377,6 +388,7 @@ defmodule QlariusWeb.Widgets.AdsExtLive do
             referral_context={@auth_referral_context}
             client_ip={assigns[:user_ip] || "0.0.0.0"}
             connect_brand={:sponster}
+            resume={assigns[:surface_resume]}
             on_cancel={Phoenix.LiveView.JS.push("close_auth_sheet")}
           />
         <% end %>

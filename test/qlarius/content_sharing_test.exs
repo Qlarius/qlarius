@@ -196,6 +196,7 @@ defmodule Qlarius.ContentSharingTest do
 
       assert {:ok, redeemed} = ContentSharing.redeem_gift(wc, recipient_scope)
       assert redeemed.will_call_status == "picked_up"
+      assert Qlarius.Accounts.SignupEvents.recorded?(:task_completed, "gift-#{redeemed.id}")
       assert redeemed.recipient_tiqit_id
 
       tiqit = Repo.get!(Tiqit, redeemed.recipient_tiqit_id)

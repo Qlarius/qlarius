@@ -210,6 +210,7 @@ config :qlarius, :dev_proxy_signup,
 # promotion.
 config :qlarius, :task_first_routing, true
 config :qlarius, :task_first_followup, true
+config :qlarius, :task_first_cohort, :off
 
 config :qlarius, :auth_sheet,
   on_qlink_page: true,

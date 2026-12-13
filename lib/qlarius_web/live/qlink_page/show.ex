@@ -25,7 +25,7 @@ defmodule QlariusWeb.QlinkPage.Show do
   @arqade_fullpane_close_ms 300
 
   @impl true
-  def mount(%{"alias" => page_alias}, _session, socket) do
+  def mount(%{"alias" => page_alias}, session, socket) do
     page =
       case Qlink.get_page_by_alias(page_alias) do
         nil -> nil
@@ -71,6 +71,7 @@ defmodule QlariusWeb.QlinkPage.Show do
             |> assign_surface_context(page)
             |> assign_auth_referral_context(page)
             |> SponsterRecipientSurface.init_assigns(page.recipient)
+            |> SponsterRecipientSurface.apply_session_resume(session)
             |> assign_in_app_escape_canonical()
             |> maybe_fire_iab_escape_shown_telemetry()
 

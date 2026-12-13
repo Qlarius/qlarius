@@ -132,7 +132,8 @@ defmodule Qlarius.Jobs.SendQaiCheckInWorker do
           not SetupPause.connection_paused?(conn, now) ->
         build_onboarding_checkin(active_user.alias, eval, footer)
 
-      days_quiet >= @maintenance_quiet_days ->
+      days_quiet >= @maintenance_quiet_days and
+          not SetupPause.connection_paused?(conn, now) ->
         build_maintenance_checkin(active_user.alias, me_file, eval, days_quiet, footer)
 
       true ->
@@ -221,6 +222,14 @@ defmodule Qlarius.Jobs.SendQaiCheckInWorker do
   end
 
   defp deliver_checkin(conn, true_user, active_user, me_file, kind, onboarding?, clean_body, now) do
+    if SetupPause.connection_paused?(conn, now) do
+      {:ok, :setup_deferred}
+    else
+      send_checkin(conn, true_user, active_user, me_file, kind, onboarding?, clean_body, now)
+    end
+  end
+
+  defp send_checkin(conn, true_user, active_user, me_file, kind, onboarding?, clean_body, now) do
     outbound_messages =
       Messaging.prepare_outbound_messages(clean_body, true_user, active_user)
 
