@@ -11,13 +11,20 @@ defmodule Qlarius.Accounts.SignupIntent do
     "youdata" => "/me_file",
     "sponster" => "/ads",
     "tiqit" => "/tiqit/arqade",
+    "qlink" => "/qlink/support",
     "qai" => "/text/qai"
   }
+
+  @ads_path "/ads"
 
   def session_key, do: @session_key
 
   def routing_enabled? do
     Application.get_env(:qlarius, :task_first_routing, false) == true
+  end
+
+  def followup_enabled? do
+    Application.get_env(:qlarius, :task_first_followup, false) == true
   end
 
   def blank(now \\ DateTime.utc_now()) do
@@ -90,23 +97,54 @@ defmodule Qlarius.Accounts.SignupIntent do
   end
 
   def destination(intent, opts \\ []) do
-    essentials = Keyword.get(opts, :essentials_path, "/me_file_builder")
     account = Keyword.get(opts, :account, :new)
+    ads? = Keyword.get(opts, :ads_available, false) == true
+    essentials? = Keyword.get(opts, :essentials_available, false) == true
+    essentials = Keyword.get(opts, :essentials_path, "/me_file_builder")
 
     cond do
       path = task_path(intent) ->
         path
 
-      path = brand_path(intent) ->
-        path
-
       account == :returning ->
         "/home"
 
-      true ->
+      path = brand_destination(intent, ads?) ->
+        path
+
+      ads? ->
+        @ads_path
+
+      essentials? ->
         essentials
+
+      true ->
+        "/home"
     end
   end
+
+  def action_class(intent, opts \\ []) do
+    dest = destination(intent, opts)
+
+    cond do
+      task_path(intent) == dest ->
+        "task"
+
+      brand_destination(intent, Keyword.get(opts, :ads_available, false) == true) == dest ->
+        "brand"
+
+      true ->
+        "default"
+    end
+  end
+
+  def task?(intent), do: is_binary(task_path(intent))
+
+  def same_attempt?(stored, id) when is_map(stored) and is_binary(id) do
+    (stored["id"] || stored[:id]) == id
+  end
+
+  def same_attempt?(_, _), do: false
 
   def essentials_path(survey_id) when is_integer(survey_id),
     do: "/me_file_builder?survey_id=#{survey_id}"
@@ -132,10 +170,13 @@ defmodule Qlarius.Accounts.SignupIntent do
     end
   end
 
-  defp brand_path(nil), do: nil
+  defp brand_destination(nil, _ads?), do: nil
 
-  defp brand_path(intent) do
-    Map.get(@brand_paths, intent["brand"])
+  defp brand_destination(intent, ads?) do
+    case Map.get(@brand_paths, intent["brand"]) do
+      @ads_path -> if ads?, do: @ads_path, else: nil
+      path -> path
+    end
   end
 
   defp sanitize_task(path) do

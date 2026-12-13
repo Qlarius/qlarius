@@ -12,6 +12,7 @@ defmodule Qlarius.Nudges do
   alias Qlarius.Notifications.Preference
   alias Qlarius.Notifications.PushSubscription
   alias Qlarius.Nudges.Catalog
+  alias Qlarius.Onboarding.SetupPause
   alias Qlarius.Nudges.MeFileNudge
   alias Qlarius.Nudges.Nudge
   alias Qlarius.Qai.Messaging
@@ -25,6 +26,14 @@ defmodule Qlarius.Nudges do
 
   @doc "Nudges to show on Home, most important first."
   def for_home(me_file, trait_count, now \\ DateTime.utc_now(), opts \\ []) do
+    if SetupPause.active?(me_file.id, now) do
+      []
+    else
+      home_nudges(me_file, trait_count, now, opts)
+    end
+  end
+
+  defp home_nudges(me_file, trait_count, now, opts) do
     states = states(me_file.id)
 
     me_file

@@ -283,6 +283,69 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     assert_push_event(view, "qadabra:complete-auth-reconnect", %{navigate_to: "/wallet"})
   end
 
+  test "task-first routing leaves a returning account with no task on the existing sign-in",
+       %{conn: conn} do
+    previous = Application.get_env(:qlarius, :task_first_routing)
+    Application.put_env(:qlarius, :task_first_routing, true)
+
+    on_exit(fn ->
+      if is_nil(previous),
+        do: Application.delete_env(:qlarius, :task_first_routing),
+        else: Application.put_env(:qlarius, :task_first_routing, previous)
+    end)
+
+    {:ok, _} =
+      Accounts.register_new_user(%{
+        alias: "plain-#{System.unique_integer([:positive])}",
+        date_of_birth: ~D[1990-01-01],
+        mobile_number: "+15550109195",
+        sex_trait_id: 200_002,
+        age_trait_id: 200_093
+      })
+
+    {:ok, view, _} = live(conn, ~p"/connect?utm_brand=sponster")
+    enter_phone(view, "5550109195")
+    html = verify(view)
+
+    assert html =~ "Signing you in"
+    refute html =~ "Meet Qai"
+    assert_push_event(view, "qadabra:finalize-auth", payload)
+    refute payload[:defer_reconnect]
+    refute_push_event(view, "qadabra:complete-auth-reconnect", %{})
+  end
+
+  test "a failed finalize stays on the code step", %{conn: conn} do
+    {:ok, view, _} = live(conn, ~p"/connect")
+    enter_phone(view, "5550109196")
+
+    html =
+      view |> with_target(@sheet) |> render_hook("auth:finalize_failed", %{"reason" => "network"})
+
+    assert html =~ "Something went wrong finishing sign-in"
+    refute html =~ "Meet Qai"
+    refute html =~ "Creating your account"
+  end
+
+  test "a new direct account with no task and no ads skips the chooser for Home", %{conn: conn} do
+    previous = Application.get_env(:qlarius, :task_first_routing)
+    Application.put_env(:qlarius, :task_first_routing, true)
+
+    on_exit(fn ->
+      if is_nil(previous),
+        do: Application.delete_env(:qlarius, :task_first_routing),
+        else: Application.put_env(:qlarius, :task_first_routing, previous)
+    end)
+
+    insert_signup_traits()
+
+    {:ok, view, _} = live(conn, ~p"/connect")
+    finish_signup(view, "5550109197", "open-path", "9197")
+
+    refute render(view) =~ "Meet Qai"
+    assert_push_event(view, "qadabra:finalize-auth", %{defer_reconnect: true})
+    assert_push_event(view, "qadabra:complete-auth-reconnect", %{navigate_to: "/home"})
+  end
+
   defp insert_signup_traits do
     age = Qlarius.YouData.MeFiles.calculate_age(~D[1990-03-10]) |> to_string()
 

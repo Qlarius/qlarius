@@ -4257,6 +4257,22 @@ Hooks.ConnectPage = {
         window.close()
       } catch (_e) {}
     })
+
+    this.handleEvent("qadabra:clear-signup-intent", ({ id }) => {
+      if (!id) return
+      const csrf =
+        document.querySelector("meta[name='csrf-token']")?.getAttribute("content") || ""
+      fetch("/auth/signup_intent/cancel", {
+        method: "POST",
+        credentials: "same-origin",
+        keepalive: true,
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "x-csrf-token": csrf
+        },
+        body: new URLSearchParams({ id })
+      }).catch(() => {})
+    })
   }
 }
 

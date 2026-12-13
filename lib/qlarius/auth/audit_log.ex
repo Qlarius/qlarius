@@ -79,6 +79,13 @@ defmodule Qlarius.Auth.AuditLog do
           | :"extension_token.minted"
           | :"extension_token.invalidated"
           | :"extension_token.invalidate_denied"
+          | :auth_started
+          | :auth_completed
+          | :destination_restored
+          | :restore_failed
+          | :setup_offered
+          | :setup_deferred
+          | :channel_opted_out
 
   @doc """
   Emit a single structured audit line.

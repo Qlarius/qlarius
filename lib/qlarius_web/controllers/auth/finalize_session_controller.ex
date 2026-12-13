@@ -70,8 +70,21 @@ defmodule QlariusWeb.Auth.FinalizeSessionController do
                 resume: Map.get(payload, :resume),
                 remember_me: true
               )
-              |> delete_session(Qlarius.Accounts.SignupIntent.session_key())
-              |> delete_session(:user_return_to)
+              |> consume_signup_intent(payload)
+
+            Qlarius.Accounts.SignupEvents.record(:auth_completed, %{
+              attempt_id: Map.get(payload, :intent_id),
+              dedupe_id: Map.get(payload, :jti),
+              surface: Map.get(payload, :surface),
+              account: "signed_in",
+              sign_in: "code",
+              rollout:
+                if(Qlarius.Accounts.SignupIntent.routing_enabled?(),
+                  do: "routing",
+                  else: "holdout"
+                ),
+              outcome: "completed"
+            })
 
             # Widget iframes in cookie-blocking browsers never receive the
             # Set-Cookie above; the socket token carries the session instead.
@@ -95,6 +108,26 @@ defmodule QlariusWeb.Auth.FinalizeSessionController do
       {:error, :invalid} ->
         AuditLog.log(:"finalize_session.denied", %{ip: ip, reason: :token_invalid})
         send_json_error(conn, 422, "invalid_token")
+    end
+  end
+
+  defp consume_signup_intent(conn, payload) do
+    alias Qlarius.Accounts.SignupIntent
+
+    stored = get_session(conn, SignupIntent.session_key())
+    intent_id = Map.get(payload, :intent_id)
+
+    if SignupIntent.same_attempt?(stored, intent_id) do
+      conn =
+        if get_session(conn, :user_return_to) == Map.get(payload, :return_to) do
+          delete_session(conn, :user_return_to)
+        else
+          conn
+        end
+
+      delete_session(conn, SignupIntent.session_key())
+    else
+      conn
     end
   end
 

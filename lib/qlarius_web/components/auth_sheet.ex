@@ -443,6 +443,13 @@ defmodule QlariusWeb.Components.AuthSheet do
       source: :client_hook
     })
 
+    Qlarius.Accounts.SignupEvents.record(:restore_failed, %{
+      attempt_id: socket.assigns[:signup_intent] && socket.assigns.signup_intent["id"],
+      surface: surface_to_string(socket.assigns.surface),
+      outcome: classify_finalize_reason(reason) |> Atom.to_string(),
+      rollout: if(SignupIntent.routing_enabled?(), do: "routing", else: "holdout")
+    })
+
     message =
       case reason do
         "rate_limited" ->
@@ -848,27 +855,24 @@ defmodule QlariusWeb.Components.AuthSheet do
       |> assign(:finalize_error, nil)
       |> assign(:signup_error, nil)
 
-    if task_first_direct?(socket) do
+    if task_first_direct?(socket) and SignupIntent.task?(socket.assigns[:signup_intent]) do
+      navigate_to = SignupIntent.destination(socket.assigns[:signup_intent], account: :returning)
+
       {:noreply,
        socket
        |> push_event("qadabra:finalize-auth", %{token: token, defer_reconnect: true})
-       |> push_event("qadabra:complete-auth-reconnect", %{
-         navigate_to: returning_destination(socket)
-       })}
+       |> push_event("qadabra:complete-auth-reconnect", %{navigate_to: navigate_to})
+       |> tap(fn _ -> record_destination(socket, :returning) end)}
     else
       {:noreply, push_event(socket, "qadabra:finalize-auth", %{token: token})}
     end
   end
 
-  defp returning_destination(socket) do
-    SignupIntent.destination(socket.assigns[:signup_intent], account: :returning)
-  end
-
-  defp finalize_new_user_with_welcome(socket, user) do
+  defp finalize_new_user_with_welcome(socket, user, me_file) do
     essentials_id = Qlarius.System.get_global_variable_int("STRONG_START_SURVEY_ID", nil)
 
     if task_first_direct?(socket) do
-      finalize_new_user_to_destination(socket, user, essentials_id)
+      finalize_new_user_to_destination(socket, user, me_file, essentials_id)
     else
       show_signup_welcome(socket, user, essentials_id)
     end
@@ -889,13 +893,17 @@ defmodule QlariusWeb.Components.AuthSheet do
      |> push_event("qadabra:finalize-auth", %{token: token, defer_reconnect: true})}
   end
 
-  defp finalize_new_user_to_destination(socket, user, essentials_id) do
+  defp finalize_new_user_to_destination(socket, user, me_file, essentials_id) do
     token = new_user_finalize_token(socket, user)
+    ads? = matched_ads?(me_file)
+    essentials? = essentials_open?(me_file)
 
     navigate_to =
       SignupIntent.destination(socket.assigns[:signup_intent],
         account: :new,
-        essentials_path: new_user_default_path(essentials_id)
+        ads_available: ads?,
+        essentials_available: essentials?,
+        essentials_path: SignupIntent.essentials_path(essentials_id)
       )
 
     {:noreply,
@@ -904,21 +912,58 @@ defmodule QlariusWeb.Components.AuthSheet do
      |> assign(:created_user_alias, user.alias)
      |> assign(:signup_error, nil)
      |> push_event("qadabra:finalize-auth", %{token: token, defer_reconnect: true})
-     |> push_event("qadabra:complete-auth-reconnect", %{navigate_to: navigate_to})}
+     |> push_event("qadabra:complete-auth-reconnect", %{navigate_to: navigate_to})
+     |> tap(fn _ -> record_destination(socket, :new, ads?, essentials?) end)}
   end
 
   defp new_user_finalize_token(socket, user) do
+    intent = socket.assigns[:signup_intent]
+
     FinalizeToken.sign(%{
       user_id: user.id,
       resume: socket.assigns.resume,
-      surface: surface_to_string(socket.assigns.surface)
+      surface: surface_to_string(socket.assigns.surface),
+      intent_id: intent && intent["id"],
+      return_to: intent && intent["return_to"]
     })
   end
 
-  defp new_user_default_path(survey_id) when is_integer(survey_id),
-    do: SignupIntent.essentials_path(survey_id)
+  defp matched_ads?(%{id: id}) when is_integer(id) do
+    Qlarius.Qai.Onboarding.live_ad_count(id) > 0
+  rescue
+    _ -> false
+  end
 
-  defp new_user_default_path(_survey_id), do: "/home"
+  defp matched_ads?(_), do: false
+
+  defp essentials_open?(%{id: id}) when is_integer(id) do
+    progress = Qlarius.Qai.Onboarding.essentials_progress(id)
+    is_integer(progress.survey_id) and progress.complete? == false
+  rescue
+    _ -> false
+  end
+
+  defp essentials_open?(_), do: false
+
+  defp record_destination(socket, account, ads? \\ false, essentials? \\ false) do
+    intent = socket.assigns[:signup_intent]
+
+    Qlarius.Accounts.SignupEvents.record(:destination_restored, %{
+      attempt_id: intent && intent["id"],
+      surface: surface_to_string(socket.assigns.surface),
+      action_class:
+        SignupIntent.action_class(intent,
+          account: account,
+          ads_available: ads?,
+          essentials_available: essentials?
+        ),
+      brand: intent && intent["brand"],
+      account: Atom.to_string(account),
+      sign_in: "code",
+      rollout: if(SignupIntent.routing_enabled?(), do: "routing", else: "holdout"),
+      outcome: "restored"
+    })
+  end
 
   defp task_first_direct?(socket) do
     SignupIntent.routing_enabled?() and socket.assigns.surface == :on_connect_page and
@@ -981,7 +1026,7 @@ defmodule QlariusWeb.Components.AuthSheet do
     surface = socket.assigns.surface
 
     case Accounts.register_new_user(attrs, referral_code, referral_opts) do
-      {:ok, %{user: user}} ->
+      {:ok, %{user: user, me_file: me_file}} ->
         AuditLog.log(:"register_new_user.allowed", %{
           user_id: user.id,
           alias: user.alias,
@@ -991,7 +1036,7 @@ defmodule QlariusWeb.Components.AuthSheet do
         })
 
         maybe_activate_dev_proxy(socket, user)
-        finalize_new_user_with_welcome(socket, user)
+        finalize_new_user_with_welcome(socket, user, me_file)
 
       {:error, :me_file_tags, :sensitivity_notice_required, _} ->
         {:noreply, socket |> AuthSteps.init_notices() |> assign(:state, :data)}

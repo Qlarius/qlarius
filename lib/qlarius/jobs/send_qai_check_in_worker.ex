@@ -25,6 +25,7 @@ defmodule Qlarius.Jobs.SendQaiCheckInWorker do
   alias Qlarius.Accounts.User
   alias Qlarius.DateTime, as: QlariusDateTime
   alias Qlarius.Notifications
+  alias Qlarius.Onboarding.SetupPause
   alias Qlarius.Qai.{Message, Messaging, Onboarding, Sessions, TagIntegrity, TagPriorities}
   alias Qlarius.Qai.Messaging.Connection
   alias Qlarius.Repo
@@ -127,7 +128,8 @@ defmodule Qlarius.Jobs.SendQaiCheckInWorker do
     cond do
       days_quiet >= @onboarding_quiet_days and
         eval.status in ["in_progress", "deferred"] and
-          has_unfinished_onboarding?(eval) ->
+        has_unfinished_onboarding?(eval) and
+          not SetupPause.connection_paused?(conn, now) ->
         build_onboarding_checkin(active_user.alias, eval, footer)
 
       days_quiet >= @maintenance_quiet_days ->

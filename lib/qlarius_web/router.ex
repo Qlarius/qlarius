@@ -449,6 +449,7 @@ defmodule QlariusWeb.Router do
     pipe_through [:browser]
 
     get "/popup_done", PopupDoneController, :show
+    post "/signup_intent/cancel", SignupIntentController, :cancel
   end
 
   scope "/api", QlariusWeb do
@@ -765,6 +766,7 @@ defmodule QlariusWeb.Router do
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/home", HomeLive, :index
+      live "/qlink/support", QlinkSupportLive, :index
       live "/settings", UserSettingsLive, :index
       live "/wallet", WalletLive, :index
       live "/tiqits", TiqitLive, :index

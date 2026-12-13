@@ -25,11 +25,61 @@ defmodule Qlarius.Accounts.SignupIntentTest do
           {"youdata", "/me_file"},
           {"sponster", "/ads"},
           {"tiqit", "/tiqit/arqade"},
+          {"qlink", "/qlink/support"},
           {"qai", "/text/qai"}
         ] do
       {:replace, intent} = SignupIntent.merge_request(nil, %{"utm_brand" => brand}, @now)
-      assert SignupIntent.destination(intent, account: :new) == path
+
+      assert SignupIntent.destination(intent, account: :new, ads_available: true) == path
     end
+  end
+
+  test "matched ads come before Essentials, and a Sponster brand without ads falls through" do
+    intent = SignupIntent.blank(@now)
+
+    assert SignupIntent.destination(intent,
+             account: :new,
+             ads_available: true,
+             essentials_available: true,
+             essentials_path: "/me_file_builder?survey_id=9"
+           ) == "/ads"
+
+    assert SignupIntent.destination(intent,
+             account: :new,
+             ads_available: false,
+             essentials_available: true,
+             essentials_path: "/me_file_builder?survey_id=9"
+           ) == "/me_file_builder?survey_id=9"
+
+    assert SignupIntent.destination(intent, account: :new) == "/home"
+
+    {:replace, sponster} = SignupIntent.merge_request(nil, %{"utm_brand" => "sponster"}, @now)
+
+    assert SignupIntent.destination(sponster,
+             account: :new,
+             essentials_available: true,
+             essentials_path: "/me_file_builder?survey_id=9"
+           ) == "/me_file_builder?survey_id=9"
+  end
+
+  test "a returning account resumes a task or Home and keeps its ordinary landing" do
+    {:replace, branded} = SignupIntent.merge_request(nil, %{"utm_brand" => "sponster"}, @now)
+
+    assert SignupIntent.destination(branded, account: :returning, ads_available: true) ==
+             "/home"
+
+    {:replace, task} = SignupIntent.merge_request(nil, %{"return_to" => "/wallet"}, @now)
+    assert SignupIntent.destination(task, account: :returning) == "/wallet"
+  end
+
+  test "two tabs keep their own targets" do
+    {:replace, first} = SignupIntent.merge_request(nil, %{"return_to" => "/ads"}, @now)
+    {:replace, second} = SignupIntent.merge_request(first, %{"return_to" => "/wallet"}, @now)
+
+    assert SignupIntent.destination(first) == "/ads"
+    assert SignupIntent.destination(second) == "/wallet"
+    assert SignupIntent.same_attempt?(second, second["id"])
+    refute SignupIntent.same_attempt?(second, first["id"])
   end
 
   test "unknown brand and referral alone use essentials for a new account and home for a returning one" do
@@ -37,6 +87,7 @@ defmodule Qlarius.Accounts.SignupIntentTest do
 
     assert SignupIntent.destination(intent,
              account: :new,
+             essentials_available: true,
              essentials_path: "/me_file_builder?survey_id=9"
            ) == "/me_file_builder?survey_id=9"
 

@@ -10,7 +10,10 @@ defmodule QlariusWeb.HomeLive do
   alias QlariusWeb.Components.LedgerEntriesList
   alias QlariusWeb.Components.NudgeStrip
   alias Qlarius.ContentSharing
+  alias Qlarius.Accounts.SignupEvents
+  alias Qlarius.Accounts.SignupIntent
   alias Qlarius.Nudges
+  alias Qlarius.Onboarding.SetupPause
   alias Qlarius.Repo
   alias Qlarius.Tiqit.Arcade.Arcade
   alias Qlarius.Wallets
@@ -28,6 +31,8 @@ defmodule QlariusWeb.HomeLive do
       |> assign(:title, "Home")
       |> init_pwa_assigns(session)
       |> assign(:nudges, [])
+      |> assign(:setup_offer, nil)
+      |> assign(:setup_followup, false)
       |> assign(:home_extras_loading, true)
       |> assign(:active_tiqits_count, nil)
       |> assign(:fleeting_tiqits_count, nil)
@@ -58,6 +63,7 @@ defmodule QlariusWeb.HomeLive do
      socket
      |> assign(:home_extras_loading, false)
      |> assign(:nudges, [])
+     |> assign(:setup_offer, nil)
      |> assign(:active_tiqits_count, 0)
      |> assign(:fleeting_tiqits_count, 0)
      |> assign(:recent_entries, [])
@@ -84,6 +90,19 @@ defmodule QlariusWeb.HomeLive do
     end
   end
 
+  def handle_event("setup_later", _params, socket) do
+    me_file = socket.assigns.current_scope.user.me_file
+    SetupPause.defer_for_local_day(me_file, socket.assigns.current_scope.user)
+
+    SignupEvents.record(:setup_deferred, %{
+      attempt_id: "mefile:#{me_file.id}:later",
+      outcome: "deferred",
+      rollout: "followup"
+    })
+
+    {:noreply, assign(socket, setup_offer: nil, nudges: [])}
+  end
+
   def handle_event("nudge_dismiss", %{"key" => key}, socket) do
     case find_nudge(socket, key) do
       nil ->
@@ -99,11 +118,25 @@ defmodule QlariusWeb.HomeLive do
 
   defp load_home_extras(me_file, scope, trait_count) do
     true_user_id = scope && scope.true_user && scope.true_user.id
+    followup? = SignupIntent.followup_enabled?()
     nudges = Nudges.for_home(me_file, trait_count, DateTime.utc_now(), true_user_id: true_user_id)
-    Nudges.record_shown(me_file.id, nudges)
+    offer = if followup?, do: List.first(nudges)
+    shown = if followup?, do: Enum.filter([offer], &(&1 != nil)), else: nudges
+    Nudges.record_shown(me_file.id, shown)
+
+    if offer do
+      SignupEvents.record(:setup_offered, %{
+        attempt_id: "mefile:#{me_file.id}:#{Date.utc_today()}",
+        outcome: "offered",
+        action_class: "default",
+        rollout: "followup"
+      })
+    end
 
     %{
-      nudges: nudges,
+      nudges: if(followup?, do: [], else: nudges),
+      setup_offer: offer,
+      setup_followup: followup?,
       active_tiqits_count: Arcade.count_active_tiqits(scope),
       fleeting_tiqits_count: Arcade.count_fleeting_tiqits(scope),
       home_wallet_summary: Wallets.consumer_wallet_summary(me_file),
@@ -112,6 +145,12 @@ defmodule QlariusWeb.HomeLive do
     }
     |> Map.merge(review_traits(me_file))
   end
+
+  defp setup_title(%{key: "connect_qai_messaging"}), do: "Finish setup with Qai"
+  defp setup_title(%{title: title}), do: title
+
+  defp setup_action(%{key: "connect_qai_messaging"}), do: "Finish setup with Qai"
+  defp setup_action(_offer), do: "Continue"
 
   # An installed app opens at /home with a fresh session, so it can't know which
   # gift brought the user here; a recently claimed one leads them back to it.
@@ -370,6 +409,29 @@ defmodule QlariusWeb.HomeLive do
                 </.home_product>
               </section>
             </div>
+
+            <section
+              :if={@setup_followup && @setup_offer}
+              class="home-setup"
+              aria-labelledby="home-setup-title"
+            >
+              <.surface_panel>
+                <h2 id="home-setup-title" class="text-base font-bold text-base-content">
+                  {setup_title(@setup_offer)}
+                </h2>
+                <p :if={@setup_offer.meta} class="mt-1 text-sm text-base-content/70">
+                  {@setup_offer.meta}
+                </p>
+                <div class="mt-4 flex flex-col gap-2 sm:flex-row">
+                  <.link navigate={@setup_offer.href} class="btn btn-primary rounded-full">
+                    {setup_action(@setup_offer)}
+                  </.link>
+                  <button type="button" phx-click="setup_later" class="btn btn-ghost rounded-full">
+                    Later
+                  </button>
+                </div>
+              </.surface_panel>
+            </section>
 
             <NudgeStrip.nudge_strip id="home-nudges" nudges={@nudges} />
 

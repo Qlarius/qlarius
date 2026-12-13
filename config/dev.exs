@@ -209,6 +209,7 @@ config :qlarius, :dev_proxy_signup,
 # Production flags still default off in config.exs until staging
 # promotion.
 config :qlarius, :task_first_routing, true
+config :qlarius, :task_first_followup, true
 
 config :qlarius, :auth_sheet,
   on_qlink_page: true,

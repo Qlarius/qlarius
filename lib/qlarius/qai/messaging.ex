@@ -303,6 +303,12 @@ defmodule Qlarius.Qai.Messaging do
   end
 
   def opt_out_connection(%Connection{} = connection) do
+    Qlarius.Accounts.SignupEvents.record(:channel_opted_out, %{
+      attempt_id: "connection:#{connection.id}",
+      outcome: "opted_out",
+      sign_in: "messaging"
+    })
+
     update_connection(connection, %{
       status: "opted_out",
       paused_until: nil,
