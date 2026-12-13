@@ -78,11 +78,7 @@ defmodule QlariusWeb.Auth.FinalizeSessionController do
               surface: Map.get(payload, :surface),
               account: "signed_in",
               sign_in: "code",
-              rollout:
-                if(Qlarius.Accounts.SignupIntent.routing_enabled?(),
-                  do: "routing",
-                  else: "holdout"
-                ),
+              rollout: Qlarius.Accounts.SignupRollout.group(Map.get(payload, :intent_id)),
               outcome: "completed"
             })
 

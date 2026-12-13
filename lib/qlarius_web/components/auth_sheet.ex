@@ -447,7 +447,10 @@ defmodule QlariusWeb.Components.AuthSheet do
       attempt_id: socket.assigns[:signup_intent] && socket.assigns.signup_intent["id"],
       surface: surface_to_string(socket.assigns.surface),
       outcome: classify_finalize_reason(reason) |> Atom.to_string(),
-      rollout: if(SignupIntent.routing_enabled?(), do: "routing", else: "holdout")
+      rollout:
+        Qlarius.Accounts.SignupRollout.group(
+          socket.assigns[:signup_intent] && socket.assigns.signup_intent["id"]
+        )
     })
 
     message =
@@ -960,13 +963,20 @@ defmodule QlariusWeb.Components.AuthSheet do
       brand: intent && intent["brand"],
       account: Atom.to_string(account),
       sign_in: "code",
-      rollout: if(SignupIntent.routing_enabled?(), do: "routing", else: "holdout"),
+      rollout: Qlarius.Accounts.SignupRollout.group(intent && intent["id"]),
       outcome: "restored"
     })
   end
 
   defp task_first_direct?(socket) do
-    SignupIntent.routing_enabled?() and socket.assigns.surface == :on_connect_page and
+    seed =
+      case socket.assigns[:signup_intent] do
+        %{"id" => id} when is_binary(id) -> id
+        _ -> nil
+      end
+
+    Qlarius.Accounts.SignupRollout.routing_for?(seed) and
+      socket.assigns.surface == :on_connect_page and
       socket.assigns.popup != true
   end
 

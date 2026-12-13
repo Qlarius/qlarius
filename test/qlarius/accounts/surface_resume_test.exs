@@ -82,5 +82,29 @@ defmodule Qlarius.Accounts.SurfaceResumeTest do
     assert Application.get_env(:qlarius, :task_first_cohort) == :off
     assert SignupRollout.group(1) == "holdout"
     refute Application.get_env(:qlarius, :task_first_routing)
+    assert SignupRollout.production_controls_off?()
+  end
+
+  test "a local holdout keeps today's routing off while a cohort seed can take it" do
+    previous = Application.get_env(:qlarius, :task_first_cohort)
+    previous_routing = Application.get_env(:qlarius, :task_first_routing)
+
+    try do
+      Application.put_env(:qlarius, :task_first_routing, true)
+      Application.put_env(:qlarius, :task_first_cohort, :off)
+      assert SignupRollout.routing_for?(1)
+      assert SignupRollout.group(1) == "holdout"
+      refute SignupRollout.production_controls_off?()
+
+      Application.put_env(:qlarius, :task_first_cohort, :internal)
+      assert SignupRollout.group(1) == "cohort"
+      assert SignupRollout.routing_for?(1)
+      assert SignupRollout.group(3) == "holdout"
+      refute SignupRollout.routing_for?(3)
+      refute SignupRollout.followup_for?(3)
+    after
+      Application.put_env(:qlarius, :task_first_cohort, previous)
+      Application.put_env(:qlarius, :task_first_routing, previous_routing)
+    end
   end
 end

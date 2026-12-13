@@ -55,7 +55,7 @@ defmodule QlariusWeb.ConnectLive do
         brand: signup_intent["brand"],
         action_class: SignupIntent.action_class(signup_intent),
         sign_in: "code",
-        rollout: if(SignupIntent.routing_enabled?(), do: "routing", else: "holdout"),
+        rollout: Qlarius.Accounts.SignupRollout.group(signup_intent["id"]),
         outcome: "started"
       })
     end

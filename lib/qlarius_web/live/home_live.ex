@@ -11,7 +11,6 @@ defmodule QlariusWeb.HomeLive do
   alias QlariusWeb.Components.NudgeStrip
   alias Qlarius.ContentSharing
   alias Qlarius.Accounts.SignupEvents
-  alias Qlarius.Accounts.SignupIntent
   alias Qlarius.Nudges
   alias Qlarius.Onboarding.SetupPause
   alias Qlarius.Repo
@@ -118,7 +117,7 @@ defmodule QlariusWeb.HomeLive do
 
   defp load_home_extras(me_file, scope, trait_count) do
     true_user_id = scope && scope.true_user && scope.true_user.id
-    followup? = SignupIntent.followup_enabled?()
+    followup? = Qlarius.Accounts.SignupRollout.followup_for?("mefile:#{me_file.id}")
     nudges = Nudges.for_home(me_file, trait_count, DateTime.utc_now(), true_user_id: true_user_id)
     offer = if followup?, do: List.first(nudges)
     shown = if followup?, do: Enum.filter([offer], &(&1 != nil)), else: nudges
@@ -129,7 +128,7 @@ defmodule QlariusWeb.HomeLive do
         attempt_id: "mefile:#{me_file.id}:#{Date.utc_today()}",
         outcome: "offered",
         action_class: "default",
-        rollout: "followup"
+        rollout: Qlarius.Accounts.SignupRollout.group("mefile:#{me_file.id}")
       })
     end
 
