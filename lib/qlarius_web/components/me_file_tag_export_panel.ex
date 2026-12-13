@@ -10,7 +10,6 @@ defmodule QlariusWeb.MeFileTagExportPanel do
 
   alias Qlarius.Auth.AuditLog
   alias Qlarius.Auth.RateLimit
-  alias Qlarius.MeCP
   alias Qlarius.Services.Twilio
   alias Qlarius.YouData.MeFileTagExport
 
@@ -141,13 +140,8 @@ defmodule QlariusWeb.MeFileTagExportPanel do
   defp unlock(socket) do
     scope = socket.assigns.current_scope
 
-    case scope.user.me_file do
-      %{id: id} ->
-        json =
-          id
-          |> MeCP.load_me_file()
-          |> MeFileTagExport.to_json(mobile_number: scope.true_user.mobile_number_encrypted)
-
+    case MeFileTagExport.for_owner(scope) do
+      {:ok, json} ->
         AuditLog.log(:"verify_code.allowed", %{
           phone: scope.true_user.mobile_number_encrypted,
           ip: "0.0.0.0",
@@ -163,8 +157,8 @@ defmodule QlariusWeb.MeFileTagExportPanel do
          |> assign(:code, "")
          |> assign(:error, nil)}
 
-      _ ->
-        {:noreply, assign(socket, :error, "No MeFile to export.")}
+      {:error, :no_me_file} ->
+        {:noreply, assign(socket, :error, "Couldn’t load this MeFile. Refresh and try again.")}
     end
   end
 
@@ -207,23 +201,20 @@ defmodule QlariusWeb.MeFileTagExportPanel do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="pb-8 w-full max-w-2xl mx-auto flex flex-col gap-4">
+    <div id={@id} class="pb-8 w-full max-w-2xl mx-auto flex flex-col gap-4">
       <.surface_panel>
         <h2 class="text-xl font-bold tracking-tight text-base-content flex items-center gap-2 mb-2">
           <.icon name="hero-arrow-down-tray" class="w-5 h-5" /> MeFile Tag Export
         </h2>
         <p class="text-sm text-base-content/70 mb-4">
-          A JSON copy of this MeFile's tags, grouped the same way MeCP reads them
-          (category, trait, values). Very personal tags, your mobile number and other
-          account details are left out.
+          A JSON copy of this MeFile's tags, grouped by category, trait and value.
+          Your mobile number, email address and other account details are left out.
         </p>
         <div class="alert alert-info mb-4">
           <.icon name="hero-information-circle" class="w-5 h-5" />
           <span class="text-sm">
-            Be considerate about how you use and share this. Your tags are zero-party
-            data, and they are usually best kept zero-party. Most systems can use a
-            secure MeCP connection, so the data stays under your control. An export
-            is a copy that leaves with you.
+            This copy includes Very personal tags. Keep it somewhere safe.
+            Exporting doesn’t change what your connected apps can see.
           </span>
         </div>
 

@@ -5,8 +5,9 @@ defmodule Qlarius.MeCP.Export do
 
   Like `Capsules`, this is a pure function over preloaded data (use
   `Qlarius.MeCP.load_me_file/1`) and reuses the capsule build, so ordering is
-  deterministic and the same effective-trait resolution applies. Standalone
-  exports have no associated connection and always exclude Very personal tags.
+  deterministic and the same effective-trait resolution applies. `build/2`
+  always excludes Very personal tags. Grant exports and the owner's Settings
+  export use `from_capsule/3` after applying their respective scopes.
   """
 
   alias Qlarius.MeCP.Capsules

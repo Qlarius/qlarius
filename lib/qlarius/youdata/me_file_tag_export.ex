@@ -12,25 +12,43 @@ defmodule Qlarius.YouData.MeFileTagExport do
   cannot ride along inside a tag.
   """
 
-  alias Qlarius.MeCP.Export
+  alias Qlarius.Accounts.{Scope, User}
+  alias Qlarius.MeCP.{Capsules, Export}
+  alias Qlarius.Repo
   alias Qlarius.YouData.MeFiles.MeFile
 
   @contact_trait ~r/phone|mobile|e-?mail/i
   @email_value ~r/^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
   @doc """
-  Pretty JSON for a preloaded MeFile. `mobile_number` is used only to strip
-  matching tag values; it is not written into the document.
+  Settings export after phone verification. Recheck the active persona at
+  unlock time and load only its own MeFile, never a caller-selected file.
   """
-  @spec to_json(MeFile.t(), keyword()) :: String.t()
-  def to_json(%MeFile{} = me_file, opts \\ []) do
-    mobile = Keyword.get(opts, :mobile_number)
+  def for_owner(%Scope{
+        true_user: %User{id: owner_id} = owner,
+        user: %User{id: user_id, me_file: %MeFile{id: file_id}}
+      })
+      when is_integer(owner_id) and is_integer(user_id) and is_integer(file_id) do
+    with %User{id: ^user_id} <- User.active_proxy_user_or_self(owner),
+         %MeFile{} = file <- Repo.get_by(MeFile, id: file_id, user_id: user_id) do
+      json =
+        file
+        |> Repo.preload(me_file_tags: [trait: [:trait_category, parent_trait: :trait_category]])
+        |> Capsules.build(owner_scope())
+        |> Export.from_capsule(file.created_at, DateTime.utc_now())
+        |> scrub(owner.mobile_number_encrypted)
+        |> Jason.encode!(pretty: true)
 
-    me_file
-    |> Export.build(Keyword.take(opts, [:exported_at]))
-    |> scrub(mobile)
-    |> Jason.encode!(pretty: true)
+      {:ok, json}
+    else
+      _ -> {:error, :no_me_file}
+    end
   end
+
+  def for_owner(_), do: {:error, :no_me_file}
+
+  # This scope is local to Settings. MeCP derives its scope from the saved grant.
+  defp owner_scope, do: %Capsules.Scope{include_very_personal: true}
 
   @doc """
   Drops contact traits and any value that repeats `mobile_number` or is an
