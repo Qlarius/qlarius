@@ -25,7 +25,7 @@ defmodule Qlarius.Accounts.User do
     field :pwa_installed, :boolean, default: false
     field :pwa_installed_at, :utc_datetime
     field :pwa_install_dismissed_at, :utc_datetime
-    field :timezone, :string, default: "America/New_York"
+    field :timezone, :string
     field :fleet_after_hours, :integer, default: 24
 
     has_one :me_file, MeFile
@@ -47,15 +47,22 @@ defmodule Qlarius.Accounts.User do
       :fleet_after_hours
     ])
     |> validate_required([:alias])
-    |> validate_inclusion(
-      :timezone,
-      Qlarius.Timezones.list() |> Enum.map(fn {_label, iana} -> iana end)
-    )
+    |> validate_timezone()
     |> validate_number(:fleet_after_hours,
       greater_than_or_equal_to: 0,
       less_than_or_equal_to: 720
     )
     |> unique_constraint(:alias)
+  end
+
+  defp validate_timezone(changeset) do
+    validate_change(changeset, :timezone, fn :timezone, timezone ->
+      if Qlarius.Timezones.valid?(timezone) do
+        []
+      else
+        [timezone: "is invalid"]
+      end
+    end)
   end
 
   def registration_changeset(user, attrs) do

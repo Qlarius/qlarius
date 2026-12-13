@@ -15,6 +15,7 @@ defmodule Qlarius.Timezones do
   }
 
   @default_timezone "America/New_York"
+  @pacific_timezone "America/Los_Angeles"
 
   def list do
     # Return in chronological order (east to west across US)
@@ -43,9 +44,28 @@ defmodule Qlarius.Timezones do
     @default_timezone
   end
 
+  def pacific, do: @pacific_timezone
+
+  def iana_names do
+    Enum.map(list(), fn {_label, iana} -> iana end)
+  end
+
   def valid?(timezone) do
     timezone in Map.values(@us_timezones)
   end
+
+  # Age tags treat a missing or unknown zone as Pacific so a tag cannot flip
+  # before mainland midnight. Notifications and date display keep default/0.
+  def for_age_tags(timezone) when timezone in [nil, ""], do: @pacific_timezone
+
+  def for_age_tags(timezone) when is_binary(timezone) do
+    if valid?(timezone), do: timezone, else: @pacific_timezone
+  end
+
+  # The picker stores America/Honolulu. Current tzdata releases expose that
+  # zone as Pacific/Honolulu, so DateTime.shift_zone!/2 needs the canonical name.
+  def clock_zone("America/Honolulu"), do: "Pacific/Honolulu"
+  def clock_zone(timezone), do: timezone
 
   def detect_from_browser(browser_timezone) do
     cond do

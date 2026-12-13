@@ -631,8 +631,9 @@ defmodule QlariusWeb.UserSettingsLive do
   def handle_event("timezone_detected", %{"timezone" => detected_tz}, socket) do
     user = socket.assigns.current_scope.user
 
-    # Only auto-set if user doesn't have a timezone set yet
-    if is_nil(user.timezone) || user.timezone == Timezones.default() do
+    # Only fill a zone the user has never stored. An explicit choice, including
+    # Eastern, must stick; nil is the unset value (see users.timezone).
+    if is_nil(user.timezone) do
       mapped_tz = Timezones.detect_from_browser(detected_tz)
       Accounts.update_user(user, %{timezone: mapped_tz})
 

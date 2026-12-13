@@ -1,6 +1,7 @@
 defmodule QlariusWeb.BirthdateRules do
   @moduledoc false
 
+  alias Qlarius.Timezones
   alias Qlarius.YouData.MeFiles
 
   @min_age 16
@@ -13,7 +14,7 @@ defmodule QlariusWeb.BirthdateRules do
   Validates MM/DD/YYYY strings. Returns
   `{:ok, age, age_trait_id}` or `{:error, error_message, age | nil}`.
   """
-  def evaluate(year_str, month_str, day_str) do
+  def evaluate(year_str, month_str, day_str, opts \\ []) do
     all_digits_entered =
       String.length(month_str) == 2 and String.length(day_str) == 2 and
         String.length(year_str) == 4
@@ -27,7 +28,7 @@ defmodule QlariusWeb.BirthdateRules do
          {day_int, ""} <- Integer.parse(day_str),
          true <- day_int in 1..31,
          {:ok, date} <- Date.new(year_int, month_int, day_int) do
-      age = MeFiles.calculate_age(date)
+      age = MeFiles.calculate_age(date, reference_date(opts))
 
       cond do
         is_nil(age) ->
@@ -48,6 +49,21 @@ defmodule QlariusWeb.BirthdateRules do
     else
       _ ->
         {:error, if(all_digits_entered, do: "Date entered is invalid", else: nil), nil}
+    end
+  end
+
+  # Same clock as UpdateAgeTagsWorker: the caller's zone, or Pacific when
+  # unset, so signup cannot stamp the older age before that local midnight.
+  # UTC is ahead of every US zone and would open 18+ and 21+ early.
+  defp reference_date(opts) do
+    case Keyword.get(opts, :today) do
+      %Date{} = today ->
+        today
+
+      _ ->
+        now = Keyword.get(opts, :utc_now, DateTime.utc_now())
+        zone = Keyword.get(opts, :timezone) |> Timezones.for_age_tags() |> Timezones.clock_zone()
+        now |> DateTime.shift_zone!(zone) |> DateTime.to_date()
     end
   end
 end
