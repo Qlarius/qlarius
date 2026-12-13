@@ -19,12 +19,11 @@ defmodule QlariusWeb.Components.TraitComponentsSkipTest do
     refute html =~ "btn-ghost"
   end
 
-  test "blank Very personal cards keep the inline Skip button" do
+  test "blank cards keep the inline Skip button without a sensitivity indicator" do
     html =
       render_component(&TraitComponents.trait_tag/1,
         parent_trait_id: 7,
         parent_trait_name: "Preferred Music Genres",
-        sensitivity_score: 2,
         tags_traits: [],
         editable: true,
         skip_trait_id: 99
@@ -33,7 +32,6 @@ defmodule QlariusWeb.Components.TraitComponentsSkipTest do
     assert html =~ ~s(phx-click="skip_parent_trait")
     assert html =~ ~s(class="mefile-skip ml-auto")
     assert html =~ ~r/>\s*Skip\s*<\/button>/
-    assert html =~ ~s(data-sensitivity-score="2")
-    assert html =~ "Very personal"
+    refute html =~ "data-sensitivity-score"
   end
 end

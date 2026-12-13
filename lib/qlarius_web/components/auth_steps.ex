@@ -444,7 +444,6 @@ defmodule QlariusWeb.Components.AuthSteps do
 
       <div class="w-full">
         <p class="auth-label">Birthdate *</p>
-        <SensitivityComponents.sensitivity_editor score={Map.get(@signup_scores, 93, 0)} />
         <.date_input
           id="birthdate-input"
           month={@birthdate_month}
@@ -462,7 +461,6 @@ defmodule QlariusWeb.Components.AuthSteps do
 
       <.form for={%{}} phx-change="select_sex" phx-target={@target}>
         <label for="auth-sex-select" class="auth-label">Sex (genetic) *</label>
-        <SensitivityComponents.sensitivity_editor score={Map.get(@signup_scores, 1, 0)} />
         <select
           id="auth-sex-select"
           name="sex_id"
@@ -477,7 +475,6 @@ defmodule QlariusWeb.Components.AuthSteps do
 
       <.form for={%{}} phx-change="lookup_zip_code" phx-debounce="500" phx-target={@target}>
         <label for="zip-code-input" class="auth-label">Home zip code *</label>
-        <SensitivityComponents.sensitivity_editor score={Map.get(@signup_scores, 4, 0)} />
         <div class={[
           "auth-entry__field",
           @zip_lookup_valid && @zip_lookup_trait && "is-valid",

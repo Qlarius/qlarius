@@ -91,20 +91,36 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
   describe "sensitivity across MeFile and Builder" do
     setup :seed_suggestion
 
-    test "Everyday is labeled on search cards and in the editor without a notice", ctx do
+    test "only the open editor shows sensitivity and a read-only copy of the guide", ctx do
       {:ok, view, _} = live(ctx.conn, ~p"/me_file_builder?q=pottery")
       render_async(view)
 
       card = "#trait-card-#{ctx.crafts.id}"
       view |> element("button[aria-label='Show as List']") |> render_click()
-      assert has_element?(view, "#{card}.mefile-row [data-sensitivity-score='0']", "Everyday")
+      assert has_element?(view, "#{card}.mefile-row")
+      refute has_element?(view, "[data-sensitivity-score]")
       view |> element("button[aria-label='Show as Tags']") |> render_click()
-      assert has_element?(view, "#{card}.trait-tag [data-sensitivity-score='0']", "Everyday")
+      assert has_element?(view, "#{card}.trait-tag")
+      refute has_element?(view, "[data-sensitivity-score]")
       view |> element(card) |> render_click()
       assert has_element?(view, ".tag-edit-modal [data-sensitivity-score='0']", "Everyday")
+      assert has_element?(view, "[data-sensitivity-score='0']", "Sensitivity:")
+      assert has_element?(view, "[data-sensitivity-score='0'] .bg-green-500")
+      guide = "#tag-sensitivity-guide-#{ctx.crafts.id}"
+      assert has_element?(view, "#{guide}[phx-hook=Popover][data-trigger=click]")
+      assert has_element?(view, "#{guide} button[aria-label='About tag sensitivity']", "?")
+      notice = Acknowledgements.notice()
+
+      for text <- [notice.title, notice.footer | notice.body] do
+        assert has_element?(view, "#{guide}-content", text)
+      end
+
+      refute has_element?(view, "#{guide} [phx-click=start_tagging]")
       refute has_element?(view, "#sensitivity-notice")
       render_click(view, "start_tagging")
       refute Acknowledgements.notice_seen?(ctx.me_file.id)
+      render_click(view, "close_modal")
+      refute has_element?(view, "[data-sensitivity-score]")
     end
 
     test "viewing a suggestion is passive; Start tagging keeps its selections and covers MeFile",
@@ -114,7 +130,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
       render_async(view)
 
       card = "#qai-suggestion-#{ctx.suggestion.id}"
-      assert has_element?(view, "#{card} [data-sensitivity-score='1']", "Personal")
+      refute has_element?(view, "#{card} [data-sensitivity-score]")
       refute has_element?(view, "#sensitivity-notice")
       view |> element("#{card} [phx-click=open_suggestion]") |> render_click()
       assert has_element?(view, "#sensitivity-notice")
@@ -123,6 +139,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
       view |> element("[phx-click=start_tagging]") |> render_click()
       refute has_element?(view, "#sensitivity-notice")
       assert has_element?(view, ".tag-edit-modal.modal-open [data-sensitivity-score='1']")
+      assert has_element?(view, "[data-sensitivity-score='1'] .bg-yellow-400")
       assert has_element?(view, "#trait-#{ctx.pottery.id}[checked]")
       assert has_element?(view, "#trait-#{ctx.painting.id}[checked]")
       assert has_element?(view, ".tag-edit-chat-note", "Pottery")
@@ -134,6 +151,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
       render_async(file)
       file |> element("#trait-card-#{ctx.crafts.id}") |> render_click()
       assert has_element?(file, ".tag-edit-modal.modal-open [data-sensitivity-score='2']")
+      assert has_element?(file, "[data-sensitivity-score='2'] .bg-orange-300")
       assert has_element?(file, ".tag-edit-modal.modal-open", "You can remove it anytime.")
       refute has_element?(file, "#sensitivity-notice")
     end
@@ -150,7 +168,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
 
       {:ok, view, _} = live(ctx.conn, ~p"/me_file_builder?survey_id=#{link.survey_id}")
       card = "#trait-card-#{parent.id}"
-      assert has_element?(view, "#{card} [data-sensitivity-score='1']", "Personal")
+      refute has_element?(view, "#{card} [data-sensitivity-score]")
       refute has_element?(view, "#sensitivity-notice")
       view |> element("#{card} [phx-click=skip_parent_trait]") |> render_click()
       refute has_element?(view, "#sensitivity-notice")
@@ -173,7 +191,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
       render_async(view)
 
       card = "#trait-card-#{ctx.crafts.id}"
-      assert has_element?(view, "#{card} [data-sensitivity-score='2']", "Very personal")
+      refute has_element?(view, "#{card} [data-sensitivity-score]")
       refute has_element?(view, "#sensitivity-notice")
       view |> element(card) |> render_click()
       assert has_element?(view, "#sensitivity-notice")

@@ -4,7 +4,6 @@ defmodule QlariusWeb.MeFileHTML do
   alias Qlarius.YouData.QualityConfirmations
   alias Qlarius.YouData.TraitSearch
   alias QlariusWeb.Components.Targeting
-  alias QlariusWeb.Live.Helpers.TagSensitivity
 
   import QlariusWeb.SensitivityComponents
 
@@ -156,10 +155,10 @@ defmodule QlariusWeb.MeFileHTML do
   end
 
   defp conflict_tags(quality) do
-    grouped = quality |> conflict_reasons() |> Enum.group_by(& &1.tag.parent_id)
-    scores = TagSensitivity.scores_for(Map.keys(grouped))
-
-    Enum.map(grouped, fn {id, reasons} ->
+    quality
+    |> conflict_reasons()
+    |> Enum.group_by(& &1.tag.parent_id)
+    |> Enum.map(fn {id, reasons} ->
       tags = Enum.map(reasons, & &1.tag)
 
       values =
@@ -182,7 +181,6 @@ defmodule QlariusWeb.MeFileHTML do
 
       %{
         parent_id: id,
-        sensitivity_score: Map.fetch!(scores, id),
         parent: hd(tags).parent,
         value: Enum.join(values, " · "),
         reasons: texts,
@@ -347,10 +345,7 @@ defmodule QlariusWeb.MeFileHTML do
           <div :if={@trait_in_edit} class="trait-tag-wrap tag-edit-tag">
             <.trait_signal :if={@edit_values != []} quality={@quality} />
             <div class="trait-tag trait-tag--wide" aria-live="polite">
-              <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span class="trait-tag__name">{@trait_in_edit.trait_name}</span>
-                <.sensitivity_label :if={@mode == "review"} score={@trait_in_edit.sensitivity_score} />
-              </span>
+              <span class="trait-tag__name">{@trait_in_edit.trait_name}</span>
               <span :if={@edit_values != []} class="trait-tag__values">
                 {Enum.join(@edit_values, " · ")}
               </span>
@@ -361,6 +356,11 @@ defmodule QlariusWeb.MeFileHTML do
               </span>
             </div>
           </div>
+          <.sensitivity_editor
+            :if={@show_modal && @trait_in_edit}
+            id={"tag-sensitivity-guide-#{@trait_in_edit.id}"}
+            score={@trait_in_edit.sensitivity_score}
+          />
           <div
             :if={@mode == "review" && @trait_in_edit && conflict_reasons(@quality) != []}
             class="tag-review-conflicts"
@@ -371,7 +371,6 @@ defmodule QlariusWeb.MeFileHTML do
                 class="text-sm font-medium text-base-content"
               >
                 {tag.parent}{if(tag.value != "", do: ": " <> tag.value, else: "")}
-                <.sensitivity_label score={tag.sensitivity_score} />
               </p>
               <p
                 :if={tag.parent_id == @trait_in_edit.id && tag.value != ""}
@@ -406,10 +405,7 @@ defmodule QlariusWeb.MeFileHTML do
                 <div class="tag-conflicts__tags">
                   <div :for={tag <- conflict_tags(@quality)}>
                     <div class="trait-tag">
-                      <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span class="trait-tag__name">{tag.parent}</span>
-                        <.sensitivity_label score={tag.sensitivity_score} />
-                      </span>
+                      <span class="trait-tag__name">{tag.parent}</span>
                       <span :if={tag.value != ""} class="trait-tag__values">{tag.value}</span>
                       <span :for={text <- tag.reasons} class="tag-conflicts__reason">{text}</span>
                     </div>
@@ -470,10 +466,9 @@ defmodule QlariusWeb.MeFileHTML do
           <%!-- Question section --%>
           <div
             :if={@chat_note || @mode == "edit"}
-            class="p-4 bg-base-100 text-base-content/70 shrink-0 border-b border-base-300/40 dark:border-base-content/10"
+            class="px-4 pb-4 bg-base-100 text-base-content/70 shrink-0 border-b border-base-300/40 dark:border-base-content/10"
           >
-            <.sensitivity_editor :if={@mode == "edit"} score={@trait_in_edit.sensitivity_score} />
-            <p :if={@mode == "edit" && @trait_in_edit.survey_question} class="text-lg mt-2 mb-3">
+            <p :if={@mode == "edit" && @trait_in_edit.survey_question} class="text-lg">
               {Phoenix.HTML.raw(@trait_in_edit.survey_question.text)}
             </p>
             <p :if={@chat_note} class="tag-edit-chat-note">
@@ -998,7 +993,6 @@ defmodule QlariusWeb.MeFileHTML do
   attr :parent_traits, :list, required: true
   attr :tag_display_mode, :string, required: true
   attr :readonly, :boolean, default: false
-  attr :sensitivity_scores, :map
   attr :skip_child_ids, :map, default: %{}
   attr :match_notes, :map, default: %{}
   attr :quality, :map, default: %{}
@@ -1009,9 +1003,6 @@ defmodule QlariusWeb.MeFileHTML do
     doc: "Tags sit straight on the page (no card around them), so drop the card inset."
 
   def parent_traits_display(assigns) do
-    assigns =
-      assign_new(assigns, :sensitivity_scores, fn -> scores_for_cards(assigns.parent_traits) end)
-
     assigns =
       assign(
         assigns,
@@ -1048,13 +1039,7 @@ defmodule QlariusWeb.MeFileHTML do
                 inline
               />
               <div class="mefile-row__copy">
-                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <p class="mefile-row__label">{parent_trait_name}</p>
-                  <.sensitivity_label
-                    :if={is_integer(@sensitivity_scores[parent_trait_id])}
-                    score={@sensitivity_scores[parent_trait_id]}
-                  />
-                </div>
+                <p class="mefile-row__label">{parent_trait_name}</p>
                 <p :if={tags_traits != []} class="mefile-row__value">
                   {Enum.map_join(tags_traits, " · ", fn {_tag_id, tag_value, _order} -> tag_value end)}
                 </p>
@@ -1110,7 +1095,6 @@ defmodule QlariusWeb.MeFileHTML do
             parent_trait_id={parent_trait_id}
             parent_trait_name={parent_trait_name}
             tags_traits={tags_traits}
-            sensitivity_score={Map.get(@sensitivity_scores, parent_trait_id)}
             editable={!@readonly}
             match_note={Map.get(@match_notes, parent_trait_id)}
             quality={Map.get(@quality, parent_trait_id)}
@@ -1190,10 +1174,7 @@ defmodule QlariusWeb.MeFileHTML do
   def tags_display(assigns) do
     parents = Enum.flat_map(assigns.tag_display_map, fn {_category, parents} -> parents end)
 
-    assigns =
-      assigns
-      |> assign(:skip_child_ids, skip_child_ids_for(parents))
-      |> assign(:sensitivity_scores, scores_for_cards(parents))
+    assigns = assign(assigns, :skip_child_ids, skip_child_ids_for(parents))
 
     ~H"""
     <div
@@ -1235,7 +1216,6 @@ defmodule QlariusWeb.MeFileHTML do
           <.parent_traits_display
             parent_traits={parent_traits}
             tag_display_mode={@tag_display_mode}
-            sensitivity_scores={@sensitivity_scores}
             skip_child_ids={@skip_child_ids}
             match_notes={@match_notes}
             quality={@quality}
@@ -1630,10 +1610,6 @@ defmodule QlariusWeb.MeFileHTML do
   end
 
   defp tag_options_with_skip_last(_), do: []
-
-  defp scores_for_cards(parent_traits) do
-    parent_traits |> Enum.map(&elem(&1, 0)) |> TagSensitivity.scores_for()
-  end
 
   defp skip_child_ids_for(parent_traits) when is_list(parent_traits) do
     parent_traits

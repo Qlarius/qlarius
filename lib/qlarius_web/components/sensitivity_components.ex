@@ -1,43 +1,72 @@
 defmodule QlariusWeb.SensitivityComponents do
   use Phoenix.Component
+  import QlariusWeb.CoreComponents, only: [popover: 1]
   alias Phoenix.LiveView.JS
   alias Qlarius.Accounts.Acknowledgements
-
-  attr :score, :integer, required: true
-
-  def sensitivity_label(assigns) do
-    ~H"""
-    <span
-      data-sensitivity-score={@score}
-      class={[
-        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1 text-xs leading-tight",
-        @score == 0 && "bg-base-content/5 text-base-content/70",
-        @score == 1 && "bg-primary/10 font-medium text-primary",
-        @score == 2 &&
-          "bg-secondary/15 font-semibold text-base-content ring-1 ring-inset ring-secondary/40"
-      ]}
-    >
-      <span aria-hidden="true" class="inline-flex gap-0.5">
-        <span
-          :for={n <- 0..2}
-          class={["size-1 rounded-full bg-current", n > @score && "opacity-20"]}
-        />
-      </span>
-      {label(@score)}
-    </span>
-    """
-  end
 
   defp label(0), do: "Everyday"
   defp label(1), do: "Personal"
   defp label(2), do: "Very personal"
 
+  defp dot_color(0), do: "bg-green-500"
+  defp dot_color(1), do: "bg-yellow-400"
+  defp dot_color(2), do: "bg-orange-300"
+
   attr :score, :integer, required: true
+  attr :id, :string, required: true
 
   def sensitivity_editor(assigns) do
+    assigns = assign(assigns, :notice, Acknowledgements.notice())
+
     ~H"""
-    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-left">
-      <.sensitivity_label score={@score} />
+    <div data-sensitivity-score={@score} class="text-left text-sm text-base-content">
+      <div class="flex flex-wrap items-center gap-x-2">
+        <span class="text-base-content/70">Sensitivity:</span>
+        <div class="inline-flex items-center">
+          <span aria-hidden="true" class="mr-1.5 inline-flex gap-1">
+            <span
+              :for={n <- 0..2}
+              class={[
+                "size-2 rounded-full",
+                if(n <= @score, do: dot_color(@score), else: "bg-base-content/15")
+              ]}
+            />
+          </span>
+          <span class="font-medium">{label(@score)}</span>
+          <.popover
+            id={@id}
+            placement="bottom"
+            position_strategy="fixed"
+            trigger_type="click"
+            shift_padding={12}
+            class="z-[10000]! w-[min(22rem,calc(100vw-1.5rem))] text-left text-base-content shadow-xl"
+          >
+            <:trigger>
+              <button
+                type="button"
+                aria-label="About tag sensitivity"
+                aria-controls={"#{@id}-content"}
+                aria-haspopup="dialog"
+                class="-my-1 flex size-10 cursor-pointer items-center justify-center rounded-full text-base-content/70 hover:text-base-content focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                <span
+                  aria-hidden="true"
+                  class="grid size-5 place-items-center rounded-full border border-current text-xs font-semibold"
+                >
+                  ?
+                </span>
+              </button>
+            </:trigger>
+            <:content>
+              <div class="max-h-[inherit] space-y-2 overflow-y-auto overscroll-contain p-4 text-sm leading-snug">
+                <h4 class="text-base font-semibold">{@notice.title}</h4>
+                <p :for={paragraph <- @notice.body}>{paragraph}</p>
+                <p class="font-medium text-base-content/70">{@notice.footer}</p>
+              </div>
+            </:content>
+          </.popover>
+        </div>
+      </div>
       <p :if={@score == 2} class="text-sm leading-snug text-base-content/80">
         Very personal. Add it only if it's worth it to you. You can remove it anytime.
       </p>

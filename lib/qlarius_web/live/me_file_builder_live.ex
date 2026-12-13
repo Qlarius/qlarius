@@ -15,7 +15,6 @@ defmodule QlariusWeb.MeFileBuilderLive do
 
   import QlariusWeb.MeFileHTML
   import QlariusWeb.PWAHelpers
-  import QlariusWeb.SensitivityComponents, only: [sensitivity_label: 1]
 
   on_mount {QlariusWeb.DetectMobile, :detect_mobile}
   on_mount {TagSensitivity, :request_metadata}
@@ -231,7 +230,6 @@ defmodule QlariusWeb.MeFileBuilderLive do
                       <span class="builder-row__main">
                         <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <span class="builder-row__name">{entry.trait.trait_name}</span>
-                          <.sensitivity_label score={entry.trait.sensitivity_score} />
                           <span :if={entry.update?} class="qai-suggestion__badge">Review</span>
                         </span>
                         <span :if={entry.new_values != []} class="qai-suggestion__add">
@@ -896,7 +894,6 @@ defmodule QlariusWeb.MeFileBuilderLive do
     ids = Enum.map(results, & &1.trait_id)
     tags = MeFiles.tag_values_by_parent(me_file_id, ids)
     skip_ids = Traits.active_skipped_child_id_by_parent(ids)
-    scores = TagSensitivity.scores_for(ids)
 
     Enum.map(results, fn result ->
       values = Map.get(tags, result.trait_id, [])
@@ -904,8 +901,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
       Map.merge(result, %{
         tags: values,
         tagged?: values != [],
-        skip_child_id: Map.get(skip_ids, result.trait_id),
-        sensitivity_score: Map.get(scores, result.trait_id)
+        skip_child_id: Map.get(skip_ids, result.trait_id)
       })
     end)
   end
@@ -1019,14 +1015,11 @@ defmodule QlariusWeb.MeFileBuilderLive do
     skip_child_ids =
       Map.new(assigns.results, fn result -> {result.trait_id, result[:skip_child_id]} end)
 
-    sensitivity_scores = Map.new(assigns.results, &{&1.trait_id, &1.sensitivity_score})
-
     assigns =
       assigns
       |> assign(:parent_traits, parent_traits)
       |> assign(:match_notes, match_notes)
       |> assign(:skip_child_ids, skip_child_ids)
-      |> assign(:sensitivity_scores, sensitivity_scores)
 
     ~H"""
     <section
@@ -1055,7 +1048,6 @@ defmodule QlariusWeb.MeFileBuilderLive do
             parent_traits={@parent_traits}
             tag_display_mode={@tag_display_mode}
             skip_child_ids={@skip_child_ids}
-            sensitivity_scores={@sensitivity_scores}
             match_notes={@match_notes}
             quality={@quality}
             nudges={@nudges}

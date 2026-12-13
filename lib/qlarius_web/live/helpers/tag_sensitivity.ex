@@ -1,15 +1,9 @@
 defmodule QlariusWeb.Live.Helpers.TagSensitivity do
-  import Ecto.Query
   import Phoenix.Component, only: [assign: 3]
   import Phoenix.LiveView, only: [put_flash: 3]
 
   alias Qlarius.Accounts.Acknowledgements
-  alias Qlarius.Repo
   alias Qlarius.YouData.Traits
-  alias Qlarius.YouData.Traits.Trait
-
-  @birthdate_id -1
-  @age_id 93
 
   def on_mount(:request_metadata, params, session, socket) do
     {:cont, socket} = QlariusWeb.GetUserIP.on_mount(:assign_ip, params, session, socket)
@@ -18,20 +12,6 @@ defmodule QlariusWeb.Live.Helpers.TagSensitivity do
       if is_nil(socket.parent_pid), do: Phoenix.LiveView.get_connect_info(socket, :user_agent)
 
     {:cont, assign(socket, :user_agent, agent)}
-  end
-
-  def scores_for([]), do: %{}
-
-  def scores_for(parent_ids) do
-    # The synthetic Birthdate card uses the Age score, as in signup.
-    ids = if @birthdate_id in parent_ids, do: [@age_id | parent_ids], else: parent_ids
-
-    scores =
-      from(t in Trait, where: t.id in ^ids, select: {t.id, t.sensitivity_score})
-      |> Repo.all()
-      |> Map.new()
-
-    Map.put(scores, @birthdate_id, Map.get(scores, @age_id, 0))
   end
 
   def check_editor(%{assigns: %{tag_modal_mode: "edit", trait_in_edit: %{id: id}}} = socket) do
