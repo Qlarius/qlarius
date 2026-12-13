@@ -1,9 +1,9 @@
 defmodule Qlarius.YouData.TraitAudit do
   @moduledoc """
-  Before-and-after log of relationship, rule, and search-term writes.
+  Before-and-after log of relationship, rule, sensitivity, and search-term writes.
 
-  The admin API sets the token label for the request. Calls outside a request
-  are not logged.
+  The admin API sets the token label for the request. Sensitivity edits in
+  the trait manager use the editing admin's id when there is no API label.
   """
 
   import Ecto.Query
@@ -39,6 +39,17 @@ defmodule Qlarius.YouData.TraitAudit do
   end
 
   def record_changes(%Trait{} = before, %Trait{} = after_trait, attrs) when is_map(attrs) do
+    if before.sensitivity_score != after_trait.sensitivity_score do
+      insert(
+        label() || "admin:#{after_trait.modified_by}",
+        "sensitivity_score",
+        after_trait.id,
+        nil,
+        %{"sensitivity_score" => before.sensitivity_score},
+        %{"sensitivity_score" => after_trait.sensitivity_score}
+      )
+    end
+
     if label = label() do
       if Enum.any?(@rule_keys, &Map.has_key?(attrs, &1)) do
         prior = rules_map(before)

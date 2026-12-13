@@ -5,9 +5,12 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
   import Qlarius.MeCPFixtures
 
   alias Qlarius.Accounts
+  alias Qlarius.Accounts.Acknowledgements
+  alias Qlarius.Accounts.UserAcknowledgement
   alias Qlarius.MeCP.Suggestions
   alias Qlarius.MeCP.Suggestions.TagSuggestion
   alias Qlarius.Repo
+  alias Qlarius.YouData.MeFiles
   alias Qlarius.YouData.Surveys.Survey
   alias Qlarius.YouData.Surveys.SurveyCategory
   alias Qlarius.YouData.Surveys.SurveyQuestion
@@ -83,6 +86,217 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
       pottery: pottery,
       suggestion: suggestion
     }
+  end
+
+  describe "sensitivity across MeFile and Builder" do
+    setup :seed_suggestion
+
+    test "Everyday is labeled on search cards and in the editor without a notice", ctx do
+      {:ok, view, _} = live(ctx.conn, ~p"/me_file_builder?q=pottery")
+      render_async(view)
+
+      card = "#trait-card-#{ctx.crafts.id}"
+      view |> element("button[aria-label='Show as List']") |> render_click()
+      assert has_element?(view, "#{card}.mefile-row [data-sensitivity-score='0']", "Everyday")
+      view |> element("button[aria-label='Show as Tags']") |> render_click()
+      assert has_element?(view, "#{card}.trait-tag [data-sensitivity-score='0']", "Everyday")
+      view |> element(card) |> render_click()
+      assert has_element?(view, ".tag-edit-modal [data-sensitivity-score='0']", "Everyday")
+      refute has_element?(view, "#sensitivity-notice")
+      render_click(view, "start_tagging")
+      refute Acknowledgements.notice_seen?(ctx.me_file.id)
+    end
+
+    test "viewing a suggestion is passive; Start tagging keeps its selections and covers MeFile",
+         ctx do
+      set_score(ctx.crafts, 1)
+      {:ok, view, _} = live(ctx.conn, ~p"/me_file_builder")
+      render_async(view)
+
+      card = "#qai-suggestion-#{ctx.suggestion.id}"
+      assert has_element?(view, "#{card} [data-sensitivity-score='1']", "Personal")
+      refute has_element?(view, "#sensitivity-notice")
+      view |> element("#{card} [phx-click=open_suggestion]") |> render_click()
+      assert has_element?(view, "#sensitivity-notice")
+      refute Acknowledgements.notice_seen?(ctx.me_file.id)
+
+      view |> element("[phx-click=start_tagging]") |> render_click()
+      refute has_element?(view, "#sensitivity-notice")
+      assert has_element?(view, ".tag-edit-modal.modal-open [data-sensitivity-score='1']")
+      assert has_element?(view, "#trait-#{ctx.pottery.id}[checked]")
+      assert has_element?(view, "#trait-#{ctx.painting.id}[checked]")
+      assert has_element?(view, ".tag-edit-chat-note", "Pottery")
+      assert Repo.get!(TagSuggestion, ctx.suggestion.id).status == "pending"
+      assert tagged_ids(ctx) == [ctx.painting.id]
+
+      set_score(ctx.crafts, 2)
+      {:ok, file, _} = live(ctx.conn, ~p"/me_file")
+      render_async(file)
+      file |> element("#trait-card-#{ctx.crafts.id}") |> render_click()
+      assert has_element?(file, ".tag-edit-modal.modal-open [data-sensitivity-score='2']")
+      assert has_element?(file, ".tag-edit-modal.modal-open", "You can remove it anytime.")
+      refute has_element?(file, "#sensitivity-notice")
+    end
+
+    test "a survey deep link only prompts on editing; inline Skip never acknowledges", ctx do
+      parent =
+        insert_category!("Preferences")
+        |> question!("Private topic", %{input_type: "single_select", sensitivity_score: 1})
+        |> survey_trait!()
+
+      skip = insert_skip(parent)
+      question = Repo.get_by!(SurveyQuestion, trait_id: parent.id)
+      link = Repo.get_by!(SurveyQuestionSurvey, survey_question_id: question.id)
+
+      {:ok, view, _} = live(ctx.conn, ~p"/me_file_builder?survey_id=#{link.survey_id}")
+      card = "#trait-card-#{parent.id}"
+      assert has_element?(view, "#{card} [data-sensitivity-score='1']", "Personal")
+      refute has_element?(view, "#sensitivity-notice")
+      view |> element("#{card} [phx-click=skip_parent_trait]") |> render_click()
+      refute has_element?(view, "#sensitivity-notice")
+      refute Acknowledgements.notice_seen?(ctx.me_file.id)
+      assert [%{trait_id: id}] = MeFiles.existing_tags_per_parent_trait(ctx.me_file.id, parent.id)
+      assert id == skip.id
+
+      view |> element(card) |> render_click()
+      assert has_element?(view, "#sensitivity-notice")
+      view |> element("[phx-click=start_tagging]") |> render_click()
+      assert has_element?(view, "#trait-#{skip.id}[checked]")
+      assert has_element?(view, ".survey-progress")
+      refute has_element?(view, "#sensitivity-notice")
+    end
+
+    test "Prefer not to say can replace an answer without recording a notice", ctx do
+      set_score(ctx.crafts, 2)
+      skip = insert_skip(ctx.crafts)
+      {:ok, view, _} = live(ctx.conn, ~p"/me_file")
+      render_async(view)
+
+      card = "#trait-card-#{ctx.crafts.id}"
+      assert has_element?(view, "#{card} [data-sensitivity-score='2']", "Very personal")
+      refute has_element?(view, "#sensitivity-notice")
+      view |> element(card) |> render_click()
+      assert has_element?(view, "#sensitivity-notice")
+      assert has_element?(view, "#sensitivity-notice button:only-of-type", "Start tagging")
+      refute has_element?(view, "#sensitivity-notice [phx-click=skip_trait]")
+
+      view
+      |> element("#sensitivity-notice-actions [phx-click=skip_trait]", "Prefer not to say")
+      |> render_click()
+
+      assert tagged_ids(ctx) == [skip.id]
+      refute has_element?(view, "#sensitivity-notice")
+      refute Acknowledgements.notice_seen?(ctx.me_file.id)
+    end
+
+    test "review stays passive until Edit tag, and Cancel does not acknowledge", ctx do
+      ctx.crafts
+      |> Ecto.Changeset.change(sensitivity_score: 1, ideal_min_tags: 2)
+      |> Repo.update!()
+
+      {:ok, view, _} = live(ctx.conn, ~p"/me_file")
+      render_async(view)
+      view |> element("#trait-card-#{ctx.crafts.id}") |> render_click()
+      assert has_element?(view, ".tag-edit-modal.modal-open [data-sensitivity-score='1']")
+      refute has_element?(view, "#sensitivity-notice")
+      view |> element("[phx-click=begin_tag_edit]") |> render_click()
+      assert has_element?(view, "#sensitivity-notice")
+      render_click(view, "close_modal")
+      refute has_element?(view, "#sensitivity-notice")
+      refute Acknowledgements.notice_seen?(ctx.me_file.id)
+    end
+
+    test "trait deep links acknowledge only the active persona, attributed to the signed-in user",
+         ctx do
+      set_score(ctx.crafts, 1)
+
+      {:ok, %{user: proxy, me_file: proxy_file}} =
+        Accounts.register_new_user(%{
+          alias: "proxy-#{System.unique_integer([:positive])}",
+          date_of_birth: ~D[1990-01-01],
+          sex_trait_id: 200_001,
+          age_trait_id: 200_093,
+          true_user_id: ctx.user.id
+        })
+
+      {:ok, _} = Accounts.activate_proxy_user(ctx.user.id, proxy.id)
+
+      {:ok, view, _} = live(ctx.conn, ~p"/me_file_builder?trait_id=#{ctx.crafts.id}")
+      assert has_element?(view, "#sensitivity-notice")
+      view |> element("[phx-click=start_tagging]") |> render_click()
+      render_click(view, "start_tagging")
+      assert has_element?(view, ".tag-edit-modal.modal-open", "Arts and Crafts")
+      refute Acknowledgements.notice_seen?(ctx.me_file.id)
+
+      row =
+        Repo.get_by!(UserAcknowledgement,
+          me_file_id: proxy_file.id,
+          kind: "sensitivity_notice_seen"
+        )
+
+      assert row.user_id == ctx.user.id
+      assert row.screen == "me_file_builder"
+    end
+
+    for surface <- [:me_file, :me_file_builder] do
+      @surface surface
+      test "#{surface} preserves the submitted selection if the score changes while editing",
+           ctx do
+        view = open_editor(@surface, ctx)
+        refute has_element?(view, "#sensitivity-notice")
+
+        set_score(ctx.crafts, 2)
+        submit_answer(view, ctx.crafts, ctx.pottery)
+        assert has_element?(view, "#sensitivity-notice")
+        assert has_element?(view, ".tag-edit-modal.modal-open [data-sensitivity-score='2']")
+        assert tagged_ids(ctx) == [ctx.painting.id]
+        assert Repo.get!(TagSuggestion, ctx.suggestion.id).status == "pending"
+
+        view |> element("[phx-click=start_tagging]") |> render_click()
+        refute has_element?(view, "#sensitivity-notice")
+        assert has_element?(view, "#trait-#{ctx.pottery.id}[checked]")
+        refute has_element?(view, "#trait-#{ctx.painting.id}[checked]")
+        assert tagged_ids(ctx) == [ctx.painting.id]
+        submit_answer(view, ctx.crafts, ctx.pottery)
+        assert tagged_ids(ctx) == [ctx.pottery.id]
+        refute has_element?(view, ".tag-edit-modal.modal-open")
+      end
+    end
+  end
+
+  defp open_editor(:me_file, ctx) do
+    {:ok, view, _} = live(ctx.conn, ~p"/me_file")
+    render_async(view)
+    view |> element("#trait-card-#{ctx.crafts.id}") |> render_click()
+    view
+  end
+
+  defp open_editor(:me_file_builder, ctx) do
+    {:ok, view, _} = live(ctx.conn, ~p"/me_file_builder?suggestion=#{ctx.suggestion.id}")
+    render_async(view)
+    view
+  end
+
+  defp set_score(trait, score) do
+    trait |> Ecto.Changeset.change(sensitivity_score: score) |> Repo.update!()
+  end
+
+  defp insert_skip(parent) do
+    insert_trait!(nil, "Prefer not to say", parent_trait_id: parent.id)
+    |> Ecto.Changeset.change(is_skipped_tag: true, is_exclusive: true)
+    |> Repo.update!()
+  end
+
+  defp tagged_ids(ctx) do
+    MeFiles.existing_tags_per_parent_trait(ctx.me_file.id, ctx.crafts.id)
+    |> Enum.map(& &1.trait_id)
+  end
+
+  defp submit_answer(view, parent, child) do
+    render_submit(view, "save_tags", %{
+      "trait_id" => to_string(parent.id),
+      "child_trait_ids" => [to_string(child.id)]
+    })
   end
 
   describe "Qai suggestions" do
@@ -182,6 +396,12 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
 
   describe "search" do
     setup :seed_suggestion
+
+    setup %{me_file: me_file} do
+      # These assertions exercise list rows; new MeFiles default to the tag grid.
+      {:ok, _} = MeFiles.update_tag_display_mode(me_file, "list")
+      :ok
+    end
 
     test "?q= prefills the search; results name the trait and the tags on file", ctx do
       {:ok, view, _html} = live(ctx.conn, ~p"/me_file_builder?q=pottery")

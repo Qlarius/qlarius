@@ -2,6 +2,7 @@ defmodule QlariusWeb.Components.TraitComponents do
   use Phoenix.Component
 
   import QlariusWeb.CoreComponents
+  alias QlariusWeb.SensitivityComponents
 
   attr :parent_trait_id, :integer, required: true
   attr :parent_trait_name, :string, required: true
@@ -167,6 +168,7 @@ defmodule QlariusWeb.Components.TraitComponents do
   attr :match_note, :string, default: nil
   attr :quality, :map, default: nil
   attr :nudge, :string, default: nil
+  attr :sensitivity_score, :integer, default: 0
 
   def trait_tag(assigns) do
     assigns =
@@ -197,9 +199,15 @@ defmodule QlariusWeb.Components.TraitComponents do
           phx-click={@tap_to_edit? && "edit_tags"}
           phx-value-id={@tap_to_edit? && @parent_trait_id}
         >
-          <span class="trait-tag__name">
-            {@parent_trait_name}
-            <.icon :if={@tap_to_edit?} name="hero-chevron-right" class="h-4 w-4 shrink-0" />
+          <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span class="trait-tag__name">
+              {@parent_trait_name}
+              <.icon :if={@tap_to_edit?} name="hero-chevron-right" class="h-4 w-4 shrink-0" />
+            </span>
+            <SensitivityComponents.sensitivity_label
+              :if={is_integer(@sensitivity_score)}
+              score={@sensitivity_score}
+            />
           </span>
           <span :if={@tags_traits != []} class="trait-tag__values">
             {Enum.map_join(@tags_traits, " · ", fn {_tag_id, tag_value, _order} -> tag_value end)}

@@ -5,6 +5,7 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
   import Phoenix.LiveViewTest
 
   alias Qlarius.Accounts
+  alias Qlarius.Accounts.{Acknowledgements, UserAcknowledgement}
   alias Qlarius.Repo
   alias Qlarius.YouData.Traits.Trait
 
@@ -81,6 +82,67 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     html = view |> element("#{@sheet} button[phx-click='signup_back']") |> render_click()
     assert html =~ "Build your alias"
     assert html =~ "calm-river-4242"
+  end
+
+  test "sensitive signup records the tap and the checked policy versions with the new MeFile",
+       %{conn: conn} do
+    Repo.get!(Trait, 1) |> Ecto.Changeset.change(sensitivity_score: 2) |> Repo.update!()
+
+    for {id, parent, name} <- [
+          {4, nil, "Home Zip Code"},
+          {200_004, 4, "78701"},
+          {200_094, 93, to_string(Qlarius.YouData.MeFiles.calculate_age(~D[1990-03-10]))}
+        ] do
+      Repo.insert!(%Trait{
+        id: id,
+        parent_trait_id: parent,
+        trait_name: name,
+        meta_1: "Austin, TX",
+        meta_2: "STANDARD",
+        input_type: "text",
+        display_order: 1,
+        modified_by: 0,
+        added_by: 0
+      })
+    end
+
+    conn =
+      conn
+      |> put_req_header("user-agent", "Signup test")
+      |> put_req_header("x-real-ip", "192.0.2.1")
+
+    {:ok, view, _} = live(conn, ~p"/connect")
+    enter_phone(view, "5550108723")
+    verify(view)
+    click = fn event, params -> view |> with_target(@sheet) |> render_click(event, params) end
+    click.("signup_intro_continue", %{})
+    click.("select_base_name", %{"base_name" => "quiet-lake"})
+    click.("select_number", %{"number" => "8723"})
+    click.("signup_next", %{})
+    assert has_element?(view, "#signup-sensitivity-notice", Acknowledgements.notice().title)
+    refute has_element?(view, "#auth-sex-select")
+    view |> element("#signup-sensitivity-notice-start", "Start tagging") |> render_click()
+    assert has_element?(view, "[data-sensitivity-score='2']", "Very personal")
+    click.("select_sex", %{"sex_id" => "200001"})
+    click.("update_birthdate", %{"month" => "03", "day" => "10", "year" => "1990"})
+    click.("lookup_zip_code", %{"zip" => "78701"})
+    click.("signup_next", %{})
+    click.("toggle_confirmation", %{"checked" => "true"})
+    click.("submit_signup", %{})
+    refute Repo.exists?(UserAcknowledgement)
+    click.("toggle_legal_confirmation", %{"checked" => "true"})
+    click.("submit_signup", %{})
+
+    user = Accounts.get_user_by_alias("quiet-lake-8723")
+    file = Accounts.get_me_file_by_user_id(user.id)
+    terms = Repo.get_by!(UserAcknowledgement, kind: "terms_agreed", me_file_id: file.id)
+    assert terms.user_id == user.id
+    assert terms.ip == "192.0.2.1"
+    assert terms.user_agent == "Signup test"
+    assert terms.privacy_policy_version == Acknowledgements.privacy_policy().version
+    assert terms.terms_version == Acknowledgements.terms().version
+    assert Acknowledgements.notice_seen?(file.id)
+    assert Repo.aggregate(UserAcknowledgement, :count) == 2
   end
 
   test "a known number signs in", %{conn: conn} do

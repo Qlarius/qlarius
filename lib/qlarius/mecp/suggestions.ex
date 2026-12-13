@@ -57,10 +57,10 @@ defmodule Qlarius.MeCP.Suggestions do
   def create_suggestion(%Grant{} = grant, trait_ref, attrs \\ %{}, opts \\ []) do
     now = Keyword.get(opts, :now, DateTime.utc_now())
 
-    with :ok <- check_grant_active(grant, now),
+    with {:ok, grant, scope} <- Grants.authorize(grant, :suggestion, now),
          {:ok, trait} <-
            trait_ref |> resolve_effective_trait() |> note_unknown(grant, trait_ref, attrs, now),
-         :ok <- check_scope(grant, trait),
+         :ok <- check_scope(scope, trait),
          :ok <- trait |> check_askable() |> note_orphaned(grant, trait, attrs, now),
          me_file_id = MeCP.effective_me_file_id(grant),
          :ok <- check_not_duplicate(me_file_id, trait.id, now),
@@ -103,7 +103,36 @@ defmodule Qlarius.MeCP.Suggestions do
     Repo.all(pending_query(me_file_id))
   end
 
+  # Recheck the originating grant and today's parent classification even
+  # for suggestions queued before the setting or classification changed.
+  defp visible_pending_ids(query) do
+    from(s in query,
+      join: g in assoc(s, :grant),
+      join: t in assoc(s, :trait),
+      where: s.status == "pending",
+      where:
+        is_nil(g.revoked_at) and (is_nil(g.expires_at) or g.expires_at >= ^DateTime.utc_now()),
+      select: {
+        s.id,
+        g.scope,
+        g.include_very_personal,
+        map(t, [:id, :parent_trait_id, :trait_category_id, :sensitivity_score])
+      }
+    )
+    |> Repo.all()
+    |> Enum.flat_map(fn {id, scope, include_very_personal, trait} ->
+      scope = %{Scope.from_grant(scope) | include_very_personal: include_very_personal}
+      if Scope.allows_trait?(scope, trait), do: [id], else: []
+    end)
+  end
+
+  defp pending_for_file(me_file_id) do
+    from s in TagSuggestion, where: s.me_file_id == ^me_file_id
+  end
+
   defp pending_query(me_file_id) do
+    ids = me_file_id |> pending_for_file() |> visible_pending_ids()
+
     active_children =
       from c in Trait,
         where: c.is_active == true,
@@ -111,7 +140,7 @@ defmodule Qlarius.MeCP.Suggestions do
 
     from s in TagSuggestion,
       where:
-        s.me_file_id == ^me_file_id and s.status == "pending" and
+        s.id in ^ids and s.status == "pending" and
           s.trait_id in subquery(Surveys.surveyed_trait_ids_query()),
       order_by: [asc: s.inserted_at, asc: s.id],
       preload: [
@@ -121,11 +150,7 @@ defmodule Qlarius.MeCP.Suggestions do
   end
 
   def pending_count_for_me_file(me_file_id) do
-    Repo.one(
-      from s in TagSuggestion,
-        where: s.me_file_id == ^me_file_id and s.status == "pending",
-        select: count(s.id)
-    )
+    me_file_id |> pending_for_file() |> visible_pending_ids() |> length()
   end
 
   @doc """
@@ -221,10 +246,10 @@ defmodule Qlarius.MeCP.Suggestions do
 
   @doc "Whether a pending suggestion exists for this effective trait."
   def pending_for_trait?(me_file_id, trait_id) do
-    Repo.exists?(
-      from s in TagSuggestion,
-        where: s.me_file_id == ^me_file_id and s.trait_id == ^trait_id and s.status == "pending"
-    )
+    me_file_id
+    |> pending_for_file()
+    |> where([s], s.trait_id == ^trait_id)
+    |> visible_pending_ids() != []
   end
 
   @doc "Dismisses several pending suggestions at once."
@@ -285,19 +310,6 @@ defmodule Qlarius.MeCP.Suggestions do
 
   # --- internals -------------------------------------------------------------------
 
-  defp check_grant_active(grant, now) do
-    cond do
-      not is_nil(grant.revoked_at) ->
-        {:error, :revoked}
-
-      not is_nil(grant.expires_at) and DateTime.after?(now, grant.expires_at) ->
-        {:error, :expired}
-
-      true ->
-        :ok
-    end
-  end
-
   defp resolve_effective_trait(trait_id) when is_integer(trait_id) do
     Trait |> Repo.get(trait_id) |> to_effective_trait()
   end
@@ -320,14 +332,8 @@ defmodule Qlarius.MeCP.Suggestions do
   defp to_effective_trait(%Trait{parent_trait_id: parent_id}),
     do: Trait |> Repo.get!(parent_id) |> to_effective_trait()
 
-  defp check_scope(grant, trait) do
-    scope = Grants.scope(grant)
-
-    if Scope.allows?(scope, %{trait_id: trait.id, category_key: trait.trait_category_id}) do
-      :ok
-    else
-      {:error, :out_of_scope}
-    end
+  defp check_scope(scope, trait) do
+    if Scope.allows_trait?(scope, trait), do: :ok, else: {:error, :out_of_scope}
   end
 
   # Taxonomy-gap signals for admins (de-identified; see TaxonomyGaps): an
@@ -386,13 +392,13 @@ defmodule Qlarius.MeCP.Suggestions do
   # count against the grant's cap either.
   defp check_pending_cap(grant_id) do
     count =
-      Repo.one(
-        from s in TagSuggestion,
-          where:
-            s.mecp_grant_id == ^grant_id and s.status == "pending" and
-              s.trait_id in subquery(Surveys.surveyed_trait_ids_query()),
-          select: count(s.id)
+      from(s in TagSuggestion,
+        where:
+          s.mecp_grant_id == ^grant_id and
+            s.trait_id in subquery(Surveys.surveyed_trait_ids_query())
       )
+      |> visible_pending_ids()
+      |> length()
 
     if count >= @max_pending_per_grant, do: {:error, :suggestion_limit_reached}, else: :ok
   end

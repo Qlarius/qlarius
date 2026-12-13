@@ -74,7 +74,7 @@ defmodule Qlarius.Qai.Router do
   Options: `:system` (the capsule-bearing system prompt), `:session_id`
   (hashed into the ephemeral metadata id), `:max_tokens`, and the tool pair
   `:tools` (Anthropic-shaped definitions) + `:tool_handler` (a
-  `fn name, input -> {result_text, is_error} end`). When the model stops on
+  `fn name, input -> {result_text, is_error | :handoff} end`). When the model stops on
   tool use, the handler runs each call, the results are appended, and the
   stream continues, so a single visible turn may span several requests; the
   returned `content` is the concatenated text across them.
@@ -151,40 +151,29 @@ defmodule Qlarius.Qai.Router do
              ) do
           {:ok, %{stop_reason: "tool_use", blocks: blocks} = result}
           when is_function(handler, 2) and rounds_left > 0 ->
-            tool_results =
-              for %{type: "tool_use"} = tool_use <- blocks do
-                {text, is_error} = handler.(tool_use.name, tool_use.input)
+            case dispatch_tools(blocks, handler, final_round_only?) do
+              {:handoff, text} ->
+                fun.(:reset)
+                fun.({:delta, text})
+                handoff_result(result, text, usage_acc)
 
-                %{
-                  type: "tool_result",
-                  tool_use_id: tool_use.id,
-                  content: text,
-                  is_error: is_error
-                }
-              end
+              {:continue, turns} ->
+                if final_round_only? and is_binary(result.content) and result.content != "" do
+                  fun.(:reset)
+                end
 
-            messages =
-              messages ++
-                [
-                  %{role: "assistant", content: replayable_blocks(blocks, final_round_only?)},
-                  %{role: "user", content: tool_results}
-                ]
-
-            if final_round_only? and is_binary(result.content) and result.content != "" do
-              fun.(:reset)
+                run_turn(
+                  base,
+                  messages ++ turns,
+                  handler,
+                  rounds_left - 1,
+                  join_round_text(text_acc, result.content),
+                  sum_usage(usage_acc, result.usage),
+                  final_round_only?,
+                  deadline_ms,
+                  fun
+                )
             end
-
-            run_turn(
-              base,
-              messages,
-              handler,
-              rounds_left - 1,
-              join_round_text(text_acc, result.content),
-              sum_usage(usage_acc, result.usage),
-              final_round_only?,
-              deadline_ms,
-              fun
-            )
 
           {:ok, result} ->
             final_content =
@@ -219,6 +208,45 @@ defmodule Qlarius.Qai.Router do
     end
   end
 
+  # Builder handoffs terminate the turn locally. Never replay the model's
+  # original tool arguments (including proposed values) in another request.
+  defp dispatch_tools(blocks, handler, strip_text?) do
+    blocks
+    |> Enum.filter(&(&1.type == "tool_use"))
+    |> Enum.reduce_while([], fn tool, results ->
+      case handler.(tool.name, tool.input) do
+        {text, :handoff} ->
+          {:halt, {:handoff, text}}
+
+        {text, is_error} ->
+          result = %{type: "tool_result", tool_use_id: tool.id, content: text, is_error: is_error}
+          {:cont, [result | results]}
+      end
+    end)
+    |> case do
+      {:handoff, _} = handoff ->
+        handoff
+
+      results ->
+        {:continue,
+         [
+           %{role: "assistant", content: replayable_blocks(blocks, strip_text?)},
+           %{role: "user", content: Enum.reverse(results)}
+         ]}
+    end
+  end
+
+  defp handoff_result(result, text, usage_acc) do
+    {:ok,
+     %{
+       result
+       | content: text,
+         blocks: [],
+         stop_reason: "end_turn",
+         usage: sum_usage(usage_acc, result.usage)
+     }}
+  end
+
   # Every round of a tool loop bills separately; the turn's true cost is the
   # sum. Numeric fields add, anything else keeps the latest value.
   defp sum_usage(acc, usage) do
@@ -236,6 +264,18 @@ defmodule Qlarius.Qai.Router do
     Enum.flat_map(blocks, fn
       %{type: "text"} ->
         []
+
+      %{type: "tool_use", id: id, name: name, input: input}
+      when name in ["propose_tag", "suggest_tag"] ->
+        # Hints and reasons can reference a different, excluded topic.
+        [
+          %{
+            type: "tool_use",
+            id: id,
+            name: name,
+            input: Map.drop(input, ["next_trait", "reason"])
+          }
+        ]
 
       %{type: "tool_use", id: id, name: name, input: input} ->
         [%{type: "tool_use", id: id, name: name, input: input}]
@@ -297,34 +337,21 @@ defmodule Qlarius.Qai.Router do
              ) do
           {:ok, %{stop_reason: "tool_use", blocks: blocks} = result}
           when is_function(handler, 2) and rounds_left > 0 ->
-            tool_results =
-              for %{type: "tool_use"} = tool_use <- blocks do
-                {text, is_error} = handler.(tool_use.name, tool_use.input)
+            case dispatch_tools(blocks, handler, true) do
+              {:handoff, text} ->
+                handoff_result(result, text, usage_acc)
 
-                %{
-                  type: "tool_result",
-                  tool_use_id: tool_use.id,
-                  content: text,
-                  is_error: is_error
-                }
-              end
-
-            messages =
-              messages ++
-                [
-                  %{role: "assistant", content: replayable_blocks(blocks, true)},
-                  %{role: "user", content: tool_results}
-                ]
-
-            run_complete_turn(
-              base,
-              messages,
-              handler,
-              rounds_left - 1,
-              join_round_text(text_acc, result.content),
-              sum_usage(usage_acc, result.usage),
-              deadline_ms
-            )
+              {:continue, turns} ->
+                run_complete_turn(
+                  base,
+                  messages ++ turns,
+                  handler,
+                  rounds_left - 1,
+                  join_round_text(text_acc, result.content),
+                  sum_usage(usage_acc, result.usage),
+                  deadline_ms
+                )
+            end
 
           {:ok, result} ->
             final_content =

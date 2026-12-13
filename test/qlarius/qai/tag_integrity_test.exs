@@ -3,13 +3,15 @@ defmodule Qlarius.Qai.TagIntegrityTest do
 
   import Qlarius.MeCPFixtures
 
-  alias Qlarius.Accounts.User
+  alias Qlarius.Accounts.{Acknowledgements, User}
+  alias Qlarius.MeCP.Suggestions
+  alias Qlarius.MeCP.Suggestions.TagSuggestion
   alias Qlarius.Qai
   alias Qlarius.Qai.Messaging
   alias Qlarius.Qai.Messaging.Tools
-  alias Qlarius.Qai.TagIntegrity
+  alias Qlarius.Qai.{Onboarding, Sessions, TagIntegrity, TagPolicy, TagPriorities}
   alias Qlarius.Repo
-  alias Qlarius.YouData.MeFiles.MeFile
+  alias Qlarius.YouData.MeFiles.{MeFile, MeFileTag}
   alias Qlarius.YouData.QualityConfirmations
   alias Qlarius.YouData.TagQuality
   alias Qlarius.YouData.TraitRelationships
@@ -42,6 +44,203 @@ defmodule Qlarius.Qai.TagIntegrityTest do
       grant: grant,
       connection: connection
     }
+  end
+
+  describe "sensitive topic handoff" do
+    test "only Qai's own switch expands both prompts and prior replies are not replayed after closing it",
+         %{category: cat, user: user, me_file: mf, grant: grant} do
+      parent = parent!(cat, "Private topic", %{sensitivity_score: 2})
+      tag_days_ago!(mf, child!(parent, "Private answer"), 1)
+      owner = %Qlarius.Accounts.Scope{true_user: user, user: user}
+      other = insert_grant!(mf, insert_client!(), %{user_id: user.id})
+
+      {:ok, _} = Qlarius.MeCP.Grants.set_include_very_personal(owner, other.id, true)
+      assert {:ok, web} = Qai.system_prompt(grant)
+      refute web =~ "Private answer"
+      assert {:degraded, _, :out_of_scope} = Qai.system_prompt(other)
+
+      {:ok, _} = Qlarius.MeCP.Grants.set_include_very_personal(owner, grant.id, true)
+      assert {:ok, web} = Qai.system_prompt(grant)
+      assert {:ok, texts} = Qai.messages_system_prompt(grant)
+      assert web =~ "Private answer"
+      assert texts =~ "Private answer"
+
+      {:ok, session} = Sessions.create_session(mf.id)
+      context = TagPolicy.reply_context(grant)
+      {:ok, _} = Sessions.add_message(session, "assistant", "Private answer", metadata: context)
+      turns = Sessions.list_messages(session.id)
+      assert [_] = TagPolicy.for_model(turns, context)
+      assert [] == TagPolicy.for_model(turns, TagPolicy.reply_context(other))
+
+      {:ok, _} = Qlarius.MeCP.Grants.set_include_very_personal(owner, grant.id, false)
+      assert [] == TagPolicy.for_model(turns, TagPolicy.reply_context(grant))
+      assert {:ok, texts} = Qai.messages_system_prompt(grant)
+      refute texts =~ "Private answer"
+    end
+
+    test "web and Messages route proposals to Builder until the notice has been seen",
+         %{category: cat, user: user, me_file: mf, grant: grant, connection: conn} do
+      parent = parent!(cat, "Sensitive topic", %{sensitivity_score: 1}) |> survey_trait!()
+      child = child!(parent, "Sensitive answer")
+      web = Qai.tool_handler(grant)
+      messages = Tools.handler(user, mf, grant, conn)
+      input = %{"trait" => parent.trait_name, "values" => [child.trait_name]}
+
+      assert {link, :handoff} = web.("suggest_tag", Map.put(input, "trait_id", child.id))
+      assert link =~ "/me_file_builder?trait_id=#{parent.id}"
+      assert {_, :handoff} = web.("search_traits", %{"query" => "sensitiv"})
+      assert {text, :handoff} = messages.("propose_tag", input)
+      assert text =~ "/go/trait/#{parent.id}"
+      refute text =~ child.trait_name
+      assert {_, false} = messages.("propose_tag", %{input | "values" => ["Prefer not to say"]})
+      assert Tools.negative_confirmation?("Prefer not to say")
+      refute Repo.get_by(TagSuggestion, me_file_id: mf.id)
+      refute Repo.reload!(conn).pending_tag_proposal
+      refute Acknowledgements.notice_seen?(mf.id)
+
+      {:ok, _} = Acknowledgements.record_notice(mf.id, user.id, "me_file_builder")
+      assert {_, false} = messages.("propose_tag", input)
+
+      assert {:ok, %{kind: :tag_update}} =
+               Tools.commit_pending_tag_proposal(user, mf, grant, conn)
+
+      assert Repo.get_by(MeFileTag, me_file_id: mf.id, trait_id: child.id)
+    end
+
+    test "confirm_tag_quality and fast confirmations recheck a queued trait",
+         %{category: cat, user: user, me_file: mf, grant: grant, connection: conn} do
+      parent = parent!(cat, "Newly sensitive", %{ideal_max_tags: 1, hard_max_tags: 4})
+      Enum.each(["First", "Second"], &tag_days_ago!(mf, child!(parent, &1), 4))
+      handler = Tools.handler(user, mf, grant, conn, latest_user_message: "Confirm all")
+      {_, false} = handler.("get_integrity_warnings", %{"trait" => parent.trait_name})
+      proposal = Repo.reload!(conn).pending_tag_proposal
+      assert proposal["kind"] == "confirm_count"
+      parent |> Ecto.Changeset.change(sensitivity_score: 1) |> Repo.update!()
+
+      assert {text, :handoff} =
+               handler.("confirm_tag_quality", %{
+                 "trait" => parent.trait_name,
+                 "action" => "confirm_count"
+               })
+
+      assert text =~ "/go/trait/#{parent.id}"
+      assert is_nil(Repo.reload!(conn).pending_tag_proposal)
+      {:ok, _} = Messaging.update_connection(conn, %{pending_tag_proposal: proposal})
+      id = parent.id
+      assert {:builder, ^id} = Tools.commit_pending_tag_proposal(user, mf, grant, conn)
+      assert TagQuality.for_me_file(mf.id)[id].status == :yellow
+    end
+
+    test "a reclassified topic is absent from tools, warnings, cached proposals, history and both prompts",
+         %{category: cat, user: user, me_file: mf, grant: grant, connection: conn} do
+      {:ok, _} = Acknowledgements.record_notice(mf.id, user.id, "me_file_builder")
+      private = parent!(cat, "Hidden Topic", %{stale_days: 1}) |> survey_trait!()
+      hidden = child!(private, "Hidden Answer")
+      visible = parent!(cat, "Visible Topic", %{})
+      shown = child!(visible, "Visible Answer")
+
+      {:ok, _} =
+        Suggestions.create_suggestion(grant, private.id, %{proposed_values: [hidden.trait_name]})
+
+      {:ok, session} = Sessions.create_session(mf.id, %{title: "Hidden Topic update"})
+      {:ok, _} = Sessions.add_message(session, "assistant", "Tagged Hidden Topic: Hidden Answer")
+      {:ok, _} = Sessions.add_message(session, "assistant", "You chose Hidden Answer.")
+
+      {:ok, rel} =
+        TraitRelationships.create(%{
+          trait_id: shown.id,
+          related_trait_id: hidden.id,
+          kind: "conflicts",
+          severity: "soft",
+          note: "Visible Answer can't be combined with Hidden Answer."
+        })
+
+      tag_days_ago!(mf, shown, 4)
+      tag_days_ago!(mf, hidden, 4)
+      private |> Ecto.Changeset.change(sensitivity_score: 2) |> Repo.update!()
+
+      proposal = %{
+        "kind" => "confirm_conflict",
+        "trait_name" => visible.trait_name,
+        "trait_id" => visible.id,
+        "relationship_ids" => [rel.id],
+        "summary" => "Hidden Answer",
+        "proposed_at" => DateTime.to_iso8601(DateTime.utc_now())
+      }
+
+      {:ok, _} = Messaging.update_connection(conn, %{pending_tag_proposal: proposal})
+
+      assert [] == TagIntegrity.warnings_for_me_file(mf.id)
+      assert [] == Tools.pending_suggested_trait_names(mf.id)
+      assert 1 == Onboarding.answered_parent_trait_count(mf.id)
+      refute hd(Sessions.list_messages(session.id)).content =~ "Hidden"
+      refute hd(Sessions.list_sessions(mf.id)).title
+      {:ok, _} = Sessions.add_message(session, "user", "New turn")
+
+      assert [%{content: "New turn"}] =
+               session.id |> Sessions.list_recent_messages() |> TagPolicy.for_model()
+
+      {:ok, web} = Qai.system_prompt(grant)
+      {:ok, messages} = Qai.messages_system_prompt(grant, pending_tag_proposal: proposal)
+
+      for prompt <- [web, messages] do
+        refute prompt =~ "Hidden Topic"
+        refute prompt =~ "Hidden Answer"
+        refute prompt =~ "PENDING INTEGRITY CONFIRMATION (CONFLICT)"
+      end
+
+      handler = Tools.handler(user, mf, grant, conn, latest_user_message: "Confirm both")
+
+      assert {_, :handoff} =
+               handler.("confirm_tag_quality", %{
+                 "trait" => visible.trait_name,
+                 "action" => "confirm_conflict",
+                 "relationship_ids" => [rel.id]
+               })
+
+      assert TagQuality.for_me_file(mf.id)[visible.id].status == :yellow
+
+      for name <- ~w(get_trait_options get_integrity_warnings propose_tag ask_me) do
+        assert {text, :handoff} =
+                 handler.(name, %{"trait" => private.trait_name, "values" => ["Hidden Answer"]})
+
+        assert text =~ "/go/trait/#{private.id}"
+        refute text =~ "Hidden"
+      end
+    end
+
+    test "unanswered private topics stay out of priorities, requires notes and next-trait hints",
+         %{category: cat, user: user, me_file: mf, grant: grant, connection: conn} do
+      private = parent!(cat, "Private Next", %{sensitivity_score: 2}) |> survey_trait!()
+      hidden = child!(private, "Private companion")
+      visible = parent!(cat, "Visible Next", %{}) |> survey_trait!()
+      shown = child!(visible, "Public answer")
+
+      {:ok, _} =
+        TraitRelationships.create(%{
+          trait_id: shown.id,
+          related_trait_id: hidden.id,
+          kind: "requires",
+          severity: "soft",
+          note: "Usually comes with Private companion"
+        })
+
+      handler = Tools.handler(user, mf, grant, conn)
+
+      assert {_, false} =
+               handler.("propose_tag", %{
+                 "trait" => visible.trait_name,
+                 "values" => [shown.trait_name],
+                 "next_trait" => private.trait_name
+               })
+
+      refute Repo.reload!(conn).pending_tag_proposal["next_trait"]
+      {:ok, result} = Tools.commit_pending_tag_proposal(user, mf, grant, conn)
+      refute Tools.format_fast_confirmation_reply(result, mf.id) =~ "Private"
+      assert [] == TagIntegrity.warnings_for_me_file(mf.id)
+      priorities = TagPriorities.unanswered_priority_traits(mf.id, limit: :all)
+      refute Enum.any?(priorities.traits, &(&1.id == private.id))
+    end
   end
 
   describe "TagIntegrity.warnings_for_me_file/2" do

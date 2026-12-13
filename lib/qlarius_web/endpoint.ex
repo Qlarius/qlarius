@@ -10,11 +10,11 @@ defmodule QlariusWeb.Endpoint do
   # Must be applied to BOTH transports — falling back to PHX_HOST-based default on longpoll rejects qadabra.app.
   socket "/live", Phoenix.LiveView.Socket,
     websocket: [
-      connect_info: [:x_headers, :uri, session: @session_options],
+      connect_info: [:x_headers, :uri, :user_agent, session: @session_options],
       check_origin: {QlariusWeb.Endpoint, :check_ws_origin, []}
     ],
     longpoll: [
-      connect_info: [:x_headers, :uri, session: @session_options],
+      connect_info: [:x_headers, :uri, :user_agent, session: @session_options],
       check_origin: {QlariusWeb.Endpoint, :check_ws_origin, []}
     ]
 

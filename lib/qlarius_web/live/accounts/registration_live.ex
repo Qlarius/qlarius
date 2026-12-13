@@ -10,6 +10,7 @@ defmodule QlariusWeb.RegistrationLive do
   import QlariusWeb.Components.CustomComponentsMobile, only: [otp_input: 1]
 
   on_mount {QlariusWeb.DetectMobile, :detect_mobile}
+  on_mount {QlariusWeb.Live.Helpers.TagSensitivity, :request_metadata}
 
   def mount(params, session, socket) do
     mode = Map.get(params, "mode", "regular")
@@ -99,6 +100,7 @@ defmodule QlariusWeb.RegistrationLive do
       |> assign(:age_trait_id, nil)
       |> assign(:confirmation_checked, false)
       |> assign(:legal_confirmation_checked, false)
+      |> AuthSteps.init_notices()
       |> ZipCodeLookup.initialize_zip_lookup_assigns()
       |> assign(:trait_in_edit, %{id: 4})
       |> init_pwa_assigns(session)
@@ -122,7 +124,9 @@ defmodule QlariusWeb.RegistrationLive do
         {:noreply, assign(socket, :current_step, 3)}
 
       3 ->
-        {:noreply, assign(socket, :current_step, 4)}
+        if AuthSteps.notice_pending?(socket.assigns),
+          do: {:noreply, socket},
+          else: {:noreply, assign(socket, :current_step, 4)}
 
       4 ->
         {:noreply, assign(socket, :current_step, 5)}
@@ -591,6 +595,12 @@ defmodule QlariusWeb.RegistrationLive do
     {:noreply, assign(socket, :legal_confirmation_checked, checked == "true")}
   end
 
+  def handle_event("start_tagging", _, %{assigns: %{current_step: 3}} = socket) do
+    {:noreply, AuthSteps.start_tagging(socket)}
+  end
+
+  def handle_event("start_tagging", _, socket), do: {:noreply, socket}
+
   def handle_event("complete_registration", _params, socket) do
     if can_complete?(socket.assigns) do
       case create_user(socket) do
@@ -628,6 +638,9 @@ defmodule QlariusWeb.RegistrationLive do
                |> put_flash(:info, "Registration complete!")
                |> redirect(to: auto_login_path(socket, token))}
           end
+
+        {:error, :me_file_tags, :sensitivity_notice_required, _} ->
+          {:noreply, socket |> AuthSteps.init_notices() |> assign(:current_step, 3)}
 
         {:error, _failed_operation, _failed_value, _changes_so_far} ->
           {:noreply,
@@ -715,7 +728,8 @@ defmodule QlariusWeb.RegistrationLive do
   end
 
   defp can_complete?(assigns) do
-    assigns.alias != "" &&
+    assigns.current_step == 4 && !AuthSteps.notice_pending?(assigns) &&
+      assigns.alias != "" &&
       assigns.alias_error == nil &&
       assigns.sex_trait_id != nil &&
       assigns.birthdate_valid &&
@@ -827,6 +841,7 @@ defmodule QlariusWeb.RegistrationLive do
 
     attrs = %{
       alias: socket.assigns.alias,
+      signup_acknowledgements: AuthSteps.signup_acknowledgements(socket.assigns, :registration),
       mobile_number: mobile_number,
       role: "user",
       date_of_birth: date,
@@ -966,6 +981,8 @@ defmodule QlariusWeb.RegistrationLive do
 
           <%= if @current_step == 3 do %>
             <AuthSteps.data_step
+              signup_scores={@signup_scores}
+              notice_seen_at={@notice_seen_at}
               sex_trait_id={@sex_trait_id}
               sex_options={@sex_options}
               birthdate_year={@birthdate_year}
@@ -1007,7 +1024,10 @@ defmodule QlariusWeb.RegistrationLive do
         </div>
       </div>
 
-      <div class="fixed bottom-0 left-0 right-0 bg-base-100 dark:bg-base-300 border-t border-base-300 dark:border-base-content/20">
+      <div
+        :if={@current_step != 3 || !AuthSteps.notice_pending?(assigns)}
+        class="fixed bottom-0 left-0 right-0 bg-base-100 dark:bg-base-300 border-t border-base-300 dark:border-base-content/20"
+      >
         <div class="p-4 max-w-2xl mx-auto flex gap-3">
           <%= if @current_step > 1 do %>
             <button
@@ -1096,7 +1116,8 @@ defmodule QlariusWeb.RegistrationLive do
         assigns.selected_base != nil && assigns.selected_number != nil && assigns.alias != ""
 
       3 ->
-        assigns.sex_trait_id != nil && assigns.birthdate_valid &&
+        !AuthSteps.notice_pending?(assigns) && assigns.sex_trait_id != nil &&
+          assigns.birthdate_valid &&
           assigns.age_trait_id != nil && assigns.zip_lookup_valid
 
       4 ->

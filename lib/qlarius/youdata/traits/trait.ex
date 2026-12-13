@@ -29,6 +29,7 @@ defmodule Qlarius.YouData.Traits.Trait do
     field :is_exclusive, :boolean, default: false
     field :skip_exempt, :boolean, default: false
     field :nudge_text, :string
+    field :sensitivity_score, :integer, default: 0
     field :search_terms, {:array, :string}, default: []
     field :inserted_children, {:array, :map}, virtual: true, default: []
     field :ideal_min_tags, :integer
@@ -93,6 +94,8 @@ defmodule Qlarius.YouData.Traits.Trait do
       :search_terms
       | @quality_fields
     ])
+    # A blank score must not silently reset a parent to the schema default.
+    |> cast(attrs, [:sensitivity_score], empty_values: [])
     |> update_change(:nudge_text, &blank_to_nil/1)
     |> force_skip_exclusive()
     |> validate_required([
@@ -100,15 +103,28 @@ defmodule Qlarius.YouData.Traits.Trait do
       :is_active,
       :input_type,
       :display_order,
+      :sensitivity_score,
       :modified_by,
       :added_by
     ])
+    |> validate_number(:sensitivity_score, greater_than_or_equal_to: 0, less_than_or_equal_to: 2)
+    |> validate_parent_sensitivity()
     |> validate_quality_bounds()
     |> validate_count_rules_scope()
     |> normalize_search_terms()
     |> validate_length(:search_terms, max: @max_search_terms)
+    |> check_constraint(:sensitivity_score, name: :traits_sensitivity_score_check)
     |> foreign_key_constraint(:parent_trait_id)
     |> foreign_key_constraint(:trait_category_id)
+  end
+
+  defp validate_parent_sensitivity(changeset) do
+    if get_field(changeset, :parent_trait_id) &&
+         get_field(changeset, :sensitivity_score) not in [nil, 0] do
+      add_error(changeset, :sensitivity_score, "only parent traits can have a nonzero score")
+    else
+      changeset
+    end
   end
 
   # Admin forms send one comma-separated string; the API sends a list.

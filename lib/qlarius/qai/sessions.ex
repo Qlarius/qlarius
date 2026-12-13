@@ -12,7 +12,7 @@ defmodule Qlarius.Qai.Sessions do
 
   import Ecto.Query
 
-  alias Qlarius.Qai.{Message, Session}
+  alias Qlarius.Qai.{Message, Session, TagPolicy}
   alias Qlarius.Repo
   alias Qlarius.YouData.MeFiles.MeFile
 
@@ -65,14 +65,18 @@ defmodule Qlarius.Qai.Sessions do
     live_sessions(me_file_id)
     |> where([s], s.id == ^id)
     |> Repo.one()
+    |> TagPolicy.protect_title()
   end
 
   @doc "Lists live web multi-chat sessions (excludes the pinned Messages thread)."
   def list_sessions(me_file_id) do
+    topics = TagPolicy.private_topics()
+
     live_sessions(me_file_id)
     |> where([s], s.channel == "web")
     |> order_by([s], desc: s.updated_at, desc: s.id)
     |> Repo.all()
+    |> Enum.map(&TagPolicy.protect_title(&1, topics))
   end
 
   def get_messages_session(me_file_id) do
@@ -180,7 +184,7 @@ defmodule Qlarius.Qai.Sessions do
         model: Keyword.get(opts, :model),
         external_id: Keyword.get(opts, :external_id),
         delivery_status: Keyword.get(opts, :delivery_status),
-        metadata: Keyword.get(opts, :metadata, %{})
+        metadata: TagPolicy.stamp(Keyword.get(opts, :metadata) || %{})
       }
       |> maybe_put(:usage, Keyword.get(opts, :usage))
 
@@ -278,6 +282,7 @@ defmodule Qlarius.Qai.Sessions do
     |> where([m], m.qai_session_id == ^session_id)
     |> order_by([m], asc: m.id)
     |> Repo.all()
+    |> TagPolicy.protect_messages()
   end
 
   def list_recent_messages(session_id, limit \\ 24) do
@@ -287,6 +292,7 @@ defmodule Qlarius.Qai.Sessions do
     |> limit(^limit)
     |> Repo.all()
     |> Enum.reverse()
+    |> TagPolicy.protect_messages()
   end
 
   @doc "Deletes the trailing assistant message (regenerate). Returns :ok either way."

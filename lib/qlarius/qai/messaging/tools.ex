@@ -19,6 +19,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
   alias Qlarius.Qai.Onboarding
   alias Qlarius.Qai.RateLimiter
   alias Qlarius.Qai.TagIntegrity
+  alias Qlarius.Qai.TagPolicy
   alias Qlarius.Qai.TagPriorities
   alias Qlarius.Qai.WalletTools
   alias Qlarius.Qlink.Urls
@@ -267,18 +268,9 @@ defmodule Qlarius.Qai.Messaging.Tools do
       input = input || %{}
 
       case name do
-        "search_traits" ->
+        name when name in ["search_traits", "ask_me"] ->
           if grant do
-            envelope = MeCP.Tools.call(grant, "search_traits", input)
-            {MeCP.Tools.result_text(envelope), MeCP.Tools.error?(envelope)}
-          else
-            {"MeCP grant is not active.", true}
-          end
-
-        "ask_me" ->
-          if grant do
-            envelope = MeCP.Tools.call(grant, "ask_me", input)
-            {MeCP.Tools.result_text(envelope), MeCP.Tools.error?(envelope)}
+            Qai.mecp_tool(grant, name, input, :absolute)
           else
             {"MeCP grant is not active.", true}
           end
@@ -287,7 +279,12 @@ defmodule Qlarius.Qai.Messaging.Tools do
           handle_get_trait_options(me_file, input)
 
         "propose_tag" ->
-          handle_propose_tag(me_file, grant, connection, input)
+          if TagPolicy.skip_only?(input["values"]) do
+            {:ok, _} = dismiss_pending_tag_proposal(me_file, connection)
+            {skip_reply(), false}
+          else
+            handle_propose_tag(me_file, grant, connection, input)
+          end
 
         "confirm_tag" ->
           handle_confirm_tag(
@@ -433,7 +430,10 @@ defmodule Qlarius.Qai.Messaging.Tools do
   defp handle_get_trait_options(me_file, input) do
     trait_name = Map.get(input, "trait", "")
 
-    case resolve_parent_trait(trait_name) do
+    case resolve_parent_trait(me_file.id, trait_name) do
+      {:builder, id} ->
+        {TagPolicy.handoff(id), :handoff}
+
       {:ok, parent} ->
         question = survey_question_text(parent.id)
         options = format_valid_options(parent)
@@ -462,9 +462,8 @@ defmodule Qlarius.Qai.Messaging.Tools do
 
         {Enum.join(lines, "\n"), false}
 
-      {:error, reason} ->
-        {"Could not resolve trait #{trait_name}: #{inspect(reason)}. Use search_traits to find the exact trait name.",
-         true}
+      {:error, _reason} ->
+        {"Could not resolve that trait. Use search_traits to find the exact trait name.", true}
     end
   end
 
@@ -493,30 +492,30 @@ defmodule Qlarius.Qai.Messaging.Tools do
   defp handle_get_integrity_warnings(me_file, grant, connection, input) do
     trait_name = Map.get(input, "trait")
 
-    opts =
-      [grant: grant, url_style: :absolute, limit: 10]
-      |> then(fn base ->
-        case trait_name do
-          name when is_binary(name) and name != "" ->
-            case resolve_parent_trait(name) do
-              {:ok, parent} -> Keyword.put(base, :trait_id, parent.id)
-              _ -> base
-            end
+    target =
+      if is_binary(trait_name) and trait_name != "",
+        do: resolve_parent_trait(me_file.id, trait_name),
+        else: {:ok, nil}
 
-          _ ->
-            base
-        end
-      end)
+    case target do
+      {:builder, id} ->
+        {TagPolicy.handoff(id), :handoff}
 
-    warnings = TagIntegrity.warnings_for_me_file(me_file.id, opts)
-    maybe_queue_integrity_proposal(connection, warnings, trait_name)
+      {:error, _} ->
+        {"Could not resolve that trait.", true}
 
-    case TagIntegrity.format_prompt_section(warnings, url_style: :absolute) do
-      nil ->
-        {"No active MeFile integrity warnings found. All tagged traits look clean.", false}
+      {:ok, parent} ->
+        warnings =
+          TagIntegrity.warnings_for_me_file(me_file.id,
+            grant: grant,
+            url_style: :absolute,
+            limit: 10,
+            trait_id: parent && parent.id
+          )
 
-      rendered ->
-        {rendered, false}
+        maybe_queue_integrity_proposal(connection, warnings, trait_name)
+        rendered = TagIntegrity.format_prompt_section(warnings, url_style: :absolute)
+        {rendered || "No active MeFile integrity warnings found here.", false}
     end
   end
 
@@ -651,24 +650,33 @@ defmodule Qlarius.Qai.Messaging.Tools do
     action = Map.get(input, "action")
     trait_name = Map.get(input, "trait", "")
 
-    if not quality_confirmation?(latest_user_message) do
-      {"The user's latest message did not explicitly confirm this integrity action. Ask them to confirm first (e.g. 'Confirm all' or 'Yes, refresh it').",
-       true}
-    else
-      case resolve_parent_trait(trait_name) do
-        {:error, reason} ->
-          {"Could not resolve trait #{trait_name}: #{inspect(reason)}.", true}
+    case resolve_parent_trait(me_file.id, trait_name) do
+      {:builder, id} ->
+        maybe_clear_matching_pending_proposal(connection, id)
+        {TagPolicy.handoff(id), :handoff}
 
-        {:ok, parent} ->
-          fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
+      {:error, _reason} ->
+        {"Could not resolve that trait.", true}
 
-          if pending_quality_proposal_matches?(fresh_conn.pending_tag_proposal, parent.id, action) do
-            apply_tag_quality_action(action, user, me_file, grant, fresh_conn, parent, input)
-          else
+      {:ok, parent} ->
+        fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
+
+        cond do
+          not quality_confirmation?(latest_user_message) ->
+            {"The user's latest message did not explicitly confirm this integrity action. Ask them to confirm first (e.g. 'Confirm all' or 'Yes, refresh it').",
+             true}
+
+          pending_quality_proposal_matches?(fresh_conn.pending_tag_proposal, parent.id, action) ->
+            # Only the revalidated pending proposal can authorize a conflict;
+            # model-supplied relationship ids never authorize additional writes.
+            fresh_conn
+            |> commit_validated_proposal(user, me_file, grant)
+            |> format_commit_result()
+
+          true ->
             {"No fresh pending integrity confirmation matches #{parent.trait_name} (#{action}). Call get_integrity_warnings for that trait (or propose_tag for stale refreshes) and ask the user to confirm first.",
              true}
-          end
-      end
+        end
     end
   end
 
@@ -686,7 +694,8 @@ defmodule Qlarius.Qai.Messaging.Tools do
         _ -> nil
       end
 
-    kind == expected_kind and proposal_within_window?(proposal["proposed_at"])
+    not is_nil(expected_kind) and kind == expected_kind and
+      proposal_within_window?(proposal["proposed_at"])
   end
 
   defp pending_quality_proposal_matches?(_, _, _), do: false
@@ -702,108 +711,6 @@ defmodule Qlarius.Qai.Messaging.Tools do
   end
 
   defp proposal_within_window?(_), do: false
-
-  defp apply_tag_quality_action(
-         "confirm_count",
-         _user,
-         me_file,
-         grant,
-         connection,
-         parent,
-         _input
-       ) do
-    case QualityConfirmations.confirm(me_file.id, "count", parent.id) do
-      :ok ->
-        record_quality_access_event(grant, "confirm_count", parent.id)
-        maybe_clear_matching_pending_proposal(connection, parent.id)
-
-        {"Confirmed all current tag values for #{parent.trait_name} as accurate and equal priority.",
-         false}
-
-      :error ->
-        {"Could not confirm tag count for #{parent.trait_name}.", true}
-    end
-  end
-
-  defp apply_tag_quality_action(
-         "confirm_conflict",
-         _user,
-         me_file,
-         grant,
-         connection,
-         parent,
-         input
-       ) do
-    rel_ids =
-      case Map.get(input, "relationship_ids") do
-        ids when is_list(ids) and ids != [] ->
-          Enum.filter(ids, &is_integer/1)
-
-        _ ->
-          me_file.id
-          |> TagIntegrity.warnings_for_me_file(trait_id: parent.id, grant: grant, limit: :all)
-          |> Enum.filter(&(&1.check == :conflict))
-          |> Enum.flat_map(& &1.relationship_ids)
-          |> Enum.uniq()
-      end
-
-    if rel_ids == [] do
-      {"No active conflict warning found for #{parent.trait_name}.", true}
-    else
-      results = Enum.map(rel_ids, &QualityConfirmations.confirm(me_file.id, "conflict", &1))
-
-      if :ok in results do
-        record_quality_access_event(grant, "confirm_conflict", parent.id)
-        maybe_clear_matching_pending_proposal(connection, parent.id)
-
-        {"Confirmed the flagged combination for #{parent.trait_name} as accurate in the user's MeFile.",
-         false}
-      else
-        {"Could not confirm conflict for #{parent.trait_name}.", true}
-      end
-    end
-  end
-
-  defp apply_tag_quality_action("refresh_tags", user, me_file, grant, connection, parent, _input) do
-    current_children =
-      from(mt in Qlarius.YouData.MeFiles.MeFileTag,
-        join: t in Trait,
-        on: t.id == mt.trait_id,
-        where: mt.me_file_id == ^me_file.id and t.parent_trait_id == ^parent.id,
-        order_by: [asc: t.display_order, asc: t.trait_name],
-        select: {t.id, t.trait_name}
-      )
-      |> Repo.all()
-
-    if current_children == [] do
-      {"No existing tags found to refresh for #{parent.trait_name}.", true}
-    else
-      child_ids = Enum.map(current_children, &elem(&1, 0))
-      id_to_name = Map.new(current_children)
-
-      MeFiles.create_replace_mefile_tags(
-        me_file.id,
-        parent.id,
-        child_ids,
-        user.id,
-        id_to_name
-      )
-
-      MeFiles.set_tags_source_context(me_file.id, parent.id, "qai_messages_confirmed")
-      record_quality_access_event(grant, "refresh_tags", parent.id)
-      maybe_clear_matching_pending_proposal(connection, parent.id)
-
-      names = Enum.map_join(current_children, ", ", &elem(&1, 1))
-
-      {"Refreshed and confirmed #{parent.trait_name}: #{names} as current in the user's MeFile.",
-       false}
-    end
-  end
-
-  defp apply_tag_quality_action(other, _user, _me_file, _grant, _connection, _parent, _input) do
-    {"Unsupported quality action #{inspect(other)}. Use confirm_count, confirm_conflict, or refresh_tags.",
-     true}
-  end
 
   defp record_quality_access_event(nil, _action, _parent_id), do: :ok
 
@@ -846,13 +753,16 @@ defmodule Qlarius.Qai.Messaging.Tools do
     reason = Map.get(input, "reason")
     raw_next_trait = Map.get(input, "next_trait")
 
-    case resolve_parent_trait(trait_name) do
-      {:error, err_reason} ->
-        {"Could not resolve trait #{trait_name}: #{inspect(err_reason)}. Use search_traits to find the exact trait name.",
-         true}
+    case resolve_parent_trait(me_file.id, trait_name) do
+      {:builder, id} ->
+        maybe_clear_matching_pending_proposal(connection, id)
+        {TagPolicy.handoff(id), :handoff}
+
+      {:error, _err_reason} ->
+        {"Could not resolve that trait. Use search_traits to find the exact trait name.", true}
 
       {:ok, parent} ->
-        next_trait = normalize_next_trait(raw_next_trait, parent.trait_name)
+        next_trait = normalize_next_trait(me_file.id, raw_next_trait, parent.trait_name)
         answer_texts = survey_answer_texts_by_trait_id(parent.child_traits)
 
         {matched, unmatched} =
@@ -926,7 +836,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
     end
   end
 
-  defp normalize_next_trait(raw, current_trait_name) when is_binary(raw) do
+  defp normalize_next_trait(me_file_id, raw, current_trait_name) when is_binary(raw) do
     trimmed = String.trim(raw)
 
     cond do
@@ -937,19 +847,19 @@ defmodule Qlarius.Qai.Messaging.Tools do
         nil
 
       true ->
-        case resolve_parent_trait(trimmed) do
+        case resolve_parent_trait(me_file_id, trimmed) do
           {:ok, parent} ->
             if String.downcase(parent.trait_name) == String.downcase(current_trait_name || ""),
               do: nil,
               else: parent.trait_name
 
-          {:error, _} ->
-            trimmed
+          _ ->
+            nil
         end
     end
   end
 
-  defp normalize_next_trait(_, _), do: nil
+  defp normalize_next_trait(_, _, _), do: nil
 
   defp maybe_put_proposal_field(map, _key, nil), do: map
   defp maybe_put_proposal_field(map, _key, ""), do: map
@@ -1165,6 +1075,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
                       "nah",
                       "cancel",
                       "skip",
+                      "prefer not to say",
                       "pass",
                       "nevermind",
                       "never mind",
@@ -1503,113 +1414,203 @@ defmodule Qlarius.Qai.Messaging.Tools do
   """
   def commit_pending_tag_proposal(user, me_file, grant, connection) do
     fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
+    commit_validated_proposal(fresh_conn, user, me_file, grant)
+  end
 
-    case fresh_conn.pending_tag_proposal do
-      %{
-        "kind" => "confirm_count",
-        "trait_id" => parent_id,
-        "trait_name" => trait_name
-      } = proposal ->
-        case QualityConfirmations.confirm(me_file.id, "count", parent_id) do
-          :ok ->
-            record_quality_access_event(grant, "confirm_count", parent_id)
+  # Pending JSON can outlive a classification change, a moved answer or a
+  # relationship edit. Never trust its saved names, summary or URLs.
+  def validate_pending(me_file_id, grant, %{"trait_id" => id} = proposal) when is_integer(id) do
+    with %Trait{parent_trait_id: nil} = parent <- Repo.get(Trait, id),
+         :ok <- TagPolicy.check(me_file_id, parent) do
+      proposal =
+        proposal
+        |> Map.delete("summary")
+        |> Map.put("trait_name", parent.trait_name)
+        |> Map.put("builder_url", TagIntegrity.trait_builder_url(id, :absolute))
+
+      case pending_proposal_kind(proposal) do
+        "confirm_count" ->
+          {:ok, proposal}
+
+        "confirm_conflict" ->
+          allowed =
+            me_file_id
+            |> TagIntegrity.warnings_for_me_file(grant: grant, trait_id: id, limit: :all)
+            |> Enum.filter(&(&1.check == :conflict and &1.confirmable?))
+            |> Enum.flat_map(& &1.relationship_ids)
+
+          case proposal["relationship_ids"] do
+            [_ | _] = ids ->
+              if Enum.all?(ids, &(&1 in allowed)), do: {:ok, proposal}, else: {:builder, id}
+
+            _ ->
+              {:builder, id}
+          end
+
+        _ ->
+          validate_answers(me_file_id, parent, proposal)
+      end
+    else
+      {:builder, _} = blocked -> blocked
+      _ -> {:error, :no_pending_proposal}
+    end
+  end
+
+  def validate_pending(_, _, _), do: {:error, :no_pending_proposal}
+
+  defp validate_answers(me_file_id, parent, %{"child_traits" => [_ | _] = children} = proposal) do
+    ids = for %{"id" => id} <- children, is_integer(id), do: id
+
+    names =
+      Repo.all(
+        from t in Trait,
+          where: t.id in ^ids and t.parent_trait_id == ^parent.id and t.is_active == true,
+          select: {t.id, t.trait_name}
+      )
+      |> Map.new()
+
+    if map_size(names) == length(children) and
+         (proposal["kind"] != "refresh_stale" or
+            same_as_existing_tags?(me_file_id, parent.id, Enum.map(ids, &%{id: &1}))) do
+      {:ok, Map.put(proposal, "child_traits", Enum.map(ids, &%{"id" => &1, "name" => names[&1]}))}
+    else
+      {:builder, parent.id}
+    end
+  end
+
+  defp validate_answers(_, _, _), do: {:error, :no_pending_proposal}
+
+  defp checked_pending(connection, me_file, grant) do
+    case validate_pending(me_file.id, grant, connection.pending_tag_proposal) do
+      {:builder, _} = blocked ->
+        {:ok, _} = Messaging.update_connection(connection, %{pending_tag_proposal: nil})
+        blocked
+
+      other ->
+        other
+    end
+  end
+
+  defp commit_validated_proposal(fresh_conn, user, me_file, grant) do
+    with {:ok, pending} <- checked_pending(fresh_conn, me_file, grant) do
+      case pending do
+        %{
+          "kind" => "confirm_count",
+          "trait_id" => parent_id,
+          "trait_name" => trait_name
+        } = proposal ->
+          case QualityConfirmations.confirm(me_file.id, "count", parent_id) do
+            :ok ->
+              record_quality_access_event(grant, "confirm_count", parent_id)
+              {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: nil})
+
+              {:ok,
+               %{
+                 kind: :confirm_count,
+                 parent_id: parent_id,
+                 trait_name: trait_name,
+                 count: proposal["count"] || 0
+               }}
+
+            :error ->
+              {:error, :quality_confirm_failed}
+          end
+
+        %{
+          "kind" => "confirm_conflict",
+          "trait_id" => parent_id,
+          "trait_name" => trait_name,
+          "relationship_ids" => rel_ids
+        }
+        when is_list(rel_ids) and rel_ids != [] ->
+          results = Enum.map(rel_ids, &QualityConfirmations.confirm(me_file.id, "conflict", &1))
+
+          if :ok in results do
+            record_quality_access_event(grant, "confirm_conflict", parent_id)
             {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: nil})
 
             {:ok,
              %{
-               kind: :confirm_count,
+               kind: :confirm_conflict,
+               parent_id: parent_id,
+               trait_name: trait_name
+             }}
+          else
+            {:error, :quality_confirm_failed}
+          end
+
+        %{
+          "trait_id" => parent_id,
+          "trait_name" => trait_name,
+          "child_traits" => children
+        } = proposal
+        when is_list(children) and children != [] ->
+          kind =
+            if proposal["kind"] == "refresh_stale", do: :refresh_stale, else: :tag_update
+
+          child_ids = Enum.map(children, & &1["id"])
+          id_to_name = Map.new(children, fn c -> {c["id"], c["name"]} end)
+
+          with :ok <-
+                 MeFiles.create_replace_mefile_tags(
+                   me_file.id,
+                   parent_id,
+                   child_ids,
+                   user.id,
+                   id_to_name
+                 ) do
+            MeFiles.set_tags_source_context(me_file.id, parent_id, "qai_messages_confirmed")
+
+            if grant do
+              _ =
+                AccessLog.record!(
+                  grant,
+                  "suggestion",
+                  "qai_messages:confirm_tag:#{parent_id}",
+                  %{
+                    "action" =>
+                      if(kind == :refresh_stale, do: "refresh_tags", else: "confirm_tag"),
+                    "channel" => "messages",
+                    "parent_trait_id" => parent_id,
+                    "confirmed_count" => length(child_ids)
+                  }
+                )
+            end
+
+            warning =
+              TagIntegrity.post_update_warning(me_file.id, parent_id,
+                grant: grant,
+                url_style: :absolute
+              )
+
+            next_pending = build_post_update_pending(warning)
+
+            {:ok, _} =
+              Messaging.update_connection(fresh_conn, %{pending_tag_proposal: next_pending})
+
+            names = Enum.map_join(children, ", ", & &1["name"])
+
+            {:ok,
+             %{
+               kind: kind,
                parent_id: parent_id,
                trait_name: trait_name,
-               count: proposal["count"] || 0
+               names: names,
+               integrity_warning: warning,
+               next_trait: normalize_next_trait(me_file.id, proposal["next_trait"], trait_name)
              }}
+          else
+            {:error, :sensitivity_notice_required} ->
+              maybe_clear_matching_pending_proposal(fresh_conn, parent_id)
+              {:builder, parent_id}
 
-          :error ->
-            {:error, :quality_confirm_failed}
-        end
+            {:error, _} ->
+              {:error, :quality_confirm_failed}
+          end
 
-      %{
-        "kind" => "confirm_conflict",
-        "trait_id" => parent_id,
-        "trait_name" => trait_name,
-        "relationship_ids" => rel_ids
-      }
-      when is_list(rel_ids) and rel_ids != [] ->
-        results = Enum.map(rel_ids, &QualityConfirmations.confirm(me_file.id, "conflict", &1))
-
-        if :ok in results do
-          record_quality_access_event(grant, "confirm_conflict", parent_id)
-          {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: nil})
-
-          {:ok,
-           %{
-             kind: :confirm_conflict,
-             parent_id: parent_id,
-             trait_name: trait_name
-           }}
-        else
-          {:error, :quality_confirm_failed}
-        end
-
-      %{
-        "trait_id" => parent_id,
-        "trait_name" => trait_name,
-        "child_traits" => children
-      } = proposal
-      when is_list(children) and children != [] ->
-        kind =
-          if proposal["kind"] == "refresh_stale", do: :refresh_stale, else: :tag_update
-
-        child_ids = Enum.map(children, & &1["id"])
-        id_to_name = Map.new(children, fn c -> {c["id"], c["name"]} end)
-
-        MeFiles.create_replace_mefile_tags(
-          me_file.id,
-          parent_id,
-          child_ids,
-          user.id,
-          id_to_name
-        )
-
-        MeFiles.set_tags_source_context(me_file.id, parent_id, "qai_messages_confirmed")
-
-        if grant do
-          _ =
-            AccessLog.record!(
-              grant,
-              "suggestion",
-              "qai_messages:confirm_tag:#{parent_id}",
-              %{
-                "action" => if(kind == :refresh_stale, do: "refresh_tags", else: "confirm_tag"),
-                "channel" => "messages",
-                "parent_trait_id" => parent_id,
-                "confirmed_count" => length(child_ids)
-              }
-            )
-        end
-
-        warning =
-          TagIntegrity.post_update_warning(me_file.id, parent_id,
-            grant: grant,
-            url_style: :absolute
-          )
-
-        next_pending = build_post_update_pending(warning)
-        {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: next_pending})
-
-        names = Enum.map_join(children, ", ", & &1["name"])
-
-        {:ok,
-         %{
-           kind: kind,
-           parent_id: parent_id,
-           trait_name: trait_name,
-           names: names,
-           integrity_warning: warning,
-           next_trait: proposal["next_trait"]
-         }}
-
-      _ ->
-        {:error, :no_pending_proposal}
+        _ ->
+          {:error, :no_pending_proposal}
+      end
     end
   end
 
@@ -1632,7 +1633,6 @@ defmodule Qlarius.Qai.Messaging.Tools do
       "trait_id" => w.trait_id,
       "trait_name" => w.trait_name,
       "relationship_ids" => w.relationship_ids,
-      "summary" => w.text,
       "builder_url" => w.builder_url,
       "proposed_at" => DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
     }
@@ -1646,6 +1646,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
   """
   def pending_suggested_trait_names(me_file_id, opts \\ []) do
     limit = Keyword.get(opts, :limit, 5)
+    max_score = TagPolicy.proactive_max_score(me_file_id)
     exclude_id = Keyword.get(opts, :exclude_trait_id)
     category_id = Keyword.get(opts, :category_id)
     exclude_category_id = Keyword.get(opts, :exclude_category_id)
@@ -1657,6 +1658,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
         where:
           s.me_file_id == ^me_file_id and
             s.status == "pending" and
+            is_nil(t.parent_trait_id) and t.sensitivity_score <= ^max_score and
             t.input_type != "single_select_zip",
         order_by: [desc: s.inserted_at, desc: s.id],
         select: {t.id, t.trait_name}
@@ -1819,41 +1821,45 @@ defmodule Qlarius.Qai.Messaging.Tools do
   as a reminder for later, and clears `pending_tag_proposal` on the connection
   so the conversation can continue cleanly.
   """
-  def defer_pending_tag_proposal(_me_file, grant, connection) do
+  def defer_pending_tag_proposal(me_file, grant, connection) do
     fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
 
-    case fresh_conn.pending_tag_proposal do
-      %{
-        "kind" => kind,
-        "trait_id" => parent_id,
-        "trait_name" => trait_name
-      }
-      when kind in ["confirm_count", "confirm_conflict"] ->
-        {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: nil})
-        {:ok, %{parent_id: parent_id, trait_name: trait_name, names: nil}}
+    with {:ok, pending} <- checked_pending(fresh_conn, me_file, grant) do
+      case pending do
+        %{
+          "kind" => kind,
+          "trait_id" => parent_id,
+          "trait_name" => trait_name
+        }
+        when kind in ["confirm_count", "confirm_conflict"] ->
+          {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: nil})
+          {:ok, %{parent_id: parent_id, trait_name: trait_name, names: nil}}
 
-      %{
-        "trait_id" => parent_id,
-        "trait_name" => trait_name,
-        "child_traits" => children
-      } = proposal
-      when is_list(children) and children != [] ->
-        names_list = Enum.map(children, & &1["name"])
+        %{
+          "trait_id" => parent_id,
+          "trait_name" => trait_name,
+          "child_traits" => children
+        } = proposal
+        when is_list(children) and children != [] ->
+          names_list = Enum.map(children, & &1["name"])
 
-        if proposal["kind"] != "refresh_stale" and is_nil(proposal["suggestion_id"]) and
-             not is_nil(grant) do
-          _ =
-            Suggestions.create_suggestion(grant, parent_id, %{
-              proposed_values: names_list,
-              reason: "Saved from Qai Messages to review later."
-            })
-        end
+          if proposal["kind"] != "refresh_stale" and is_nil(proposal["suggestion_id"]) and
+               not is_nil(grant) do
+            _ =
+              Suggestions.create_suggestion(grant, parent_id, %{
+                proposed_values: names_list,
+                reason: "Saved from Qai Messages to review later."
+              })
+          end
 
-        {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: nil})
-        {:ok, %{parent_id: parent_id, trait_name: trait_name, names: Enum.join(names_list, ", ")}}
+          {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: nil})
 
-      _ ->
-        {:error, :no_pending_proposal}
+          {:ok,
+           %{parent_id: parent_id, trait_name: trait_name, names: Enum.join(names_list, ", ")}}
+
+        _ ->
+          {:error, :no_pending_proposal}
+      end
     end
   end
 
@@ -1893,6 +1899,9 @@ defmodule Qlarius.Qai.Messaging.Tools do
          _had_pending_proposal?
        ) do
     case defer_pending_tag_proposal(me_file, grant, connection) do
+      {:builder, id} ->
+        {TagPolicy.handoff(id), :handoff}
+
       {:ok, %{trait_name: trait_name, names: names}} ->
         {later_reply(trait_name, names), false}
 
@@ -1970,40 +1979,47 @@ defmodule Qlarius.Qai.Messaging.Tools do
          true}
 
       true ->
-        case commit_pending_tag_proposal(user, me_file, grant, connection) do
-          {:ok, %{kind: :confirm_count, trait_name: trait_name, count: count}} ->
-            {"Confirmed all #{count} values for #{trait_name} as accurate and equal priority.",
-             false}
+        commit_pending_tag_proposal(user, me_file, grant, connection)
+        |> format_commit_result()
+    end
+  end
 
-          {:ok, %{kind: :confirm_conflict, trait_name: trait_name}} ->
-            {"Confirmed the flagged combination for #{trait_name} as accurate.", false}
+  defp format_commit_result(result) do
+    case result do
+      {:builder, id} ->
+        {TagPolicy.handoff(id), :handoff}
 
-          {:ok, %{kind: :refresh_stale} = result} ->
-            {confirmation_reply(result), false}
+      {:ok, %{kind: :confirm_count, trait_name: trait_name, count: count}} ->
+        {"Confirmed all #{count} values for #{trait_name} as accurate and equal priority.", false}
 
-          {:ok, %{trait_name: trait_name, names: names, integrity_warning: warning}}
-          when not is_nil(warning) ->
-            {confirmation_reply(%{
-               trait_name: trait_name,
-               names: names,
-               integrity_warning: warning,
-               related: []
-             }), false}
+      {:ok, %{kind: :confirm_conflict, trait_name: trait_name}} ->
+        {"Confirmed the flagged combination for #{trait_name} as accurate.", false}
 
-          {:ok, %{trait_name: trait_name, names: names, next_trait: next_trait}}
-          when is_binary(next_trait) and next_trait != "" ->
-            {"Tagged #{trait_name}: #{names} in the user's MeFile. Next user-hinted trait to follow up on: #{next_trait}.",
-             false}
+      {:ok, %{kind: :refresh_stale} = result} ->
+        {confirmation_reply(result), false}
 
-          {:ok, %{trait_name: trait_name, names: names}} ->
-            {"Tagged #{trait_name}: #{names} in the user's MeFile.", false}
+      {:ok, %{trait_name: trait_name, names: names, integrity_warning: warning}}
+      when not is_nil(warning) ->
+        {confirmation_reply(%{
+           trait_name: trait_name,
+           names: names,
+           integrity_warning: warning,
+           related: []
+         }), false}
 
-          {:error, :quality_confirm_failed} ->
-            {"Could not record the quality confirmation right now.", true}
+      {:ok, %{trait_name: trait_name, names: names, next_trait: next_trait}}
+      when is_binary(next_trait) and next_trait != "" ->
+        {"Tagged #{trait_name}: #{names} in the user's MeFile. Next user-hinted trait to follow up on: #{next_trait}.",
+         false}
 
-          {:error, :no_pending_proposal} ->
-            {"There is no pending tag proposal waiting for confirmation.", true}
-        end
+      {:ok, %{trait_name: trait_name, names: names}} ->
+        {"Tagged #{trait_name}: #{names} in the user's MeFile.", false}
+
+      {:error, :quality_confirm_failed} ->
+        {"Could not record the quality confirmation right now.", true}
+
+      {:error, :no_pending_proposal} ->
+        {"There is no pending tag proposal waiting for confirmation.", true}
     end
   end
 
@@ -2093,7 +2109,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
 
   defp explicit_alert_enable_intent?(_), do: false
 
-  defp resolve_parent_trait(name) when is_binary(name) do
+  defp resolve_parent_trait(me_file_id, name) when is_binary(name) do
     trimmed = String.trim(name)
 
     active_children =
@@ -2104,17 +2120,21 @@ defmodule Qlarius.Qai.Messaging.Tools do
     from(t in Trait,
       where:
         is_nil(t.parent_trait_id) and fragment("lower(?) = lower(?)", t.trait_name, ^trimmed),
-      limit: 1,
-      preload: [child_traits: ^active_children]
+      limit: 1
     )
     |> Repo.one()
     |> case do
-      %Trait{} = parent -> {:ok, parent}
-      nil -> {:error, :unknown_trait}
+      %Trait{} = parent ->
+        with :ok <- TagPolicy.check(me_file_id, parent) do
+          {:ok, Repo.preload(parent, child_traits: active_children)}
+        end
+
+      nil ->
+        {:error, :unknown_trait}
     end
   end
 
-  defp resolve_parent_trait(_), do: {:error, :unknown_trait}
+  defp resolve_parent_trait(_, _), do: {:error, :unknown_trait}
 
   defp parse_hour_time(hour, _fallback) when is_integer(hour) and hour in 0..23 do
     Time.new!(hour, 0, 0)

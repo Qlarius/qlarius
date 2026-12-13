@@ -203,6 +203,23 @@ defmodule QlariusWeb.QaiLiveTest do
     assert Qlarius.Repo.reload!(session).title == "Test Chat"
   end
 
+  test "a named very personal topic goes directly to Builder without a chat or title request",
+       %{conn: conn, user: user} do
+    {:ok, _} = Qai.enable(me_file(user).id, user.id)
+    topic = Repo.get!(Qlarius.YouData.Traits.Trait, 93)
+    topic |> Ecto.Changeset.change(sensitivity_score: 2) |> Repo.update!()
+    Req.Test.stub(Qlarius.Qai.Anthropic, fn _ -> flunk("Expected local Builder link") end)
+
+    {:ok, view, _} = live(conn, ~p"/qai")
+
+    view
+    |> element("form[phx-submit=send]")
+    |> render_submit(%{"message" => "Update age: my answer"})
+
+    assert has_element?(view, ~s(a[href="/me_file_builder?trait_id=#{topic.id}"]))
+    refute render(view) =~ "my answer"
+  end
+
   test "a conversation about updating the MeFile files suggestions into the Builder queue", %{
     conn: conn,
     user: user

@@ -92,6 +92,8 @@ defmodule QlariusWeb.Components.ProxyUserSheet do
       |> assign(:id, assigns.id)
       |> assign(:show, Map.get(assigns, :show, false))
       |> assign(:admin, admin)
+      |> assign(:client_ip, assigns[:client_ip])
+      |> assign(:user_agent, assigns[:user_agent])
       |> assign(:on_cancel, Map.get(assigns, :on_cancel, %JS{}))
       # Compute once per LC lifetime; ReferralContext.from_admin/1 will
       # generate and persist a referral code on the admin's me_file if
@@ -215,6 +217,12 @@ defmodule QlariusWeb.Components.ProxyUserSheet do
     {:noreply, assign(socket, :legal_confirmation_checked, checked == "true")}
   end
 
+  def handle_event("start_tagging", _, %{assigns: %{state: :data}} = socket) do
+    {:noreply, AuthSteps.start_tagging(socket)}
+  end
+
+  def handle_event("start_tagging", _, socket), do: {:noreply, socket}
+
   # --------------------------------------------------------------------
   # Step navigation + submit
   # --------------------------------------------------------------------
@@ -228,7 +236,7 @@ defmodule QlariusWeb.Components.ProxyUserSheet do
   end
 
   def handle_event("submit_signup", _params, socket) do
-    if can_complete?(socket.assigns) do
+    if socket.assigns.state == :confirm and can_complete?(socket.assigns) do
       create_proxy_user(socket)
     else
       {:noreply, assign(socket, :signup_error, "Please complete all required fields.")}
@@ -302,6 +310,9 @@ defmodule QlariusWeb.Components.ProxyUserSheet do
          |> assign(:state, :complete)
          |> assign(:created_user, user)}
 
+      {:error, :me_file_tags, :sensitivity_notice_required, _} ->
+        {:noreply, socket |> AuthSteps.init_notices() |> assign(:state, :data)}
+
       {:error, failed_step, _failed_value, _changes_so_far} ->
         AuditLog.log(:"register_new_user.denied", %{
           surface: @surface,
@@ -329,6 +340,7 @@ defmodule QlariusWeb.Components.ProxyUserSheet do
 
     %{
       alias: assigns.alias,
+      signup_acknowledgements: AuthSteps.signup_acknowledgements(assigns, @surface),
       # Proxy users have no phone — the admin's phone is the
       # auth-bearing one. Leaving `mobile_number: nil` keeps the
       # `mobile_number_hash IS NOT NULL` unique index out of the way.
@@ -356,6 +368,7 @@ defmodule QlariusWeb.Components.ProxyUserSheet do
     sex_options = load_sex_options()
 
     socket
+    |> AuthSteps.init_notices()
     |> assign(:signup_initialized, true)
     |> assign(:base_names, AliasGenerator.generate_base_names(5))
     |> assign(:available_numbers, [])
@@ -425,7 +438,8 @@ defmodule QlariusWeb.Components.ProxyUserSheet do
   end
 
   defp data_step_ready?(assigns) do
-    not is_nil(assigns[:sex_trait_id]) and assigns[:birthdate_valid] and
+    not AuthSteps.notice_pending?(assigns) and
+      not is_nil(assigns[:sex_trait_id]) and assigns[:birthdate_valid] and
       not is_nil(assigns[:age_trait_id]) and assigns[:zip_lookup_valid]
   end
 
@@ -529,6 +543,8 @@ defmodule QlariusWeb.Components.ProxyUserSheet do
       <AuthSteps.signup_progress_bar step={:data} />
 
       <AuthSteps.data_step
+        signup_scores={@signup_scores}
+        notice_seen_at={@notice_seen_at}
         sex_trait_id={@sex_trait_id}
         sex_options={@sex_options}
         birthdate_year={@birthdate_year}
@@ -545,6 +561,7 @@ defmodule QlariusWeb.Components.ProxyUserSheet do
       />
 
       <.nav_buttons
+        :if={!AuthSteps.notice_pending?(assigns)}
         target={@myself}
         back_label="Back"
         next_disabled={not data_step_ready?(assigns)}

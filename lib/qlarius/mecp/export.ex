@@ -5,9 +5,8 @@ defmodule Qlarius.MeCP.Export do
 
   Like `Capsules`, this is a pure function over preloaded data (use
   `Qlarius.MeCP.load_me_file/1`) and reuses the capsule build, so ordering is
-  deterministic and the same effective-trait resolution applies. Unlike
-  capsules, exports are always full-scope: this is the owner exporting their
-  own data, not a counterparty reading through a grant.
+  deterministic and the same effective-trait resolution applies. Standalone
+  exports have no associated connection and always exclude Very personal tags.
   """
 
   alias Qlarius.MeCP.Capsules
@@ -24,13 +23,17 @@ defmodule Qlarius.MeCP.Export do
   def build(%MeFile{} = me_file, opts \\ []) do
     exported_at = Keyword.get_lazy(opts, :exported_at, &DateTime.utc_now/0)
     capsule = Capsules.build(me_file, Scope.all())
+    from_capsule(capsule, me_file.created_at, exported_at)
+  end
 
+  @doc false
+  def from_capsule(capsule, created_at, exported_at) do
     %{
       "schema" => "qlarius.mefile",
       "schema_version" => @schema_version,
       "exported_at" => DateTime.to_iso8601(DateTime.truncate(exported_at, :second)),
       "me_file" => %{
-        "created_at" => format_naive(me_file.created_at),
+        "created_at" => format_naive(created_at),
         "categories" =>
           for category <- capsule.categories do
             %{

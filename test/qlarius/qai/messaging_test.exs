@@ -584,7 +584,11 @@ defmodule Qlarius.Qai.MessagingTest do
 
       assert :ok =
                ProcessQaiInboundMessageWorker.perform(%Oban.Job{
-                 args: %{"external_id" => "hs_tag", "from_number" => phone, "content" => "Yo Qai!"}
+                 args: %{
+                   "external_id" => "hs_tag",
+                   "from_number" => phone,
+                   "content" => "Yo Qai!"
+                 }
                })
 
       step = Agent.start_link(fn -> 0 end) |> elem(1)
@@ -707,6 +711,53 @@ defmodule Qlarius.Qai.MessagingTest do
       assert Qlarius.Qai.Messaging.Tools.affirmative_confirmation?("yes please tag me")
       refute Qlarius.Qai.Messaging.Tools.affirmative_confirmation?("yes add it?")
       refute Qlarius.Qai.Messaging.Tools.affirmative_confirmation?("yes but tell me more first")
+    end
+
+    test "Yes and Later route reclassified pending answers to Builder without naming or saving them",
+         %{male: male, age: age} do
+      phone = "+15550109929"
+      {user, mf} = create_user!(male, age, phone)
+      {:ok, _} = Qai.enable(mf.id, user.id)
+      parent = insert_trait!(insert_category!("Private"), "Hidden Topic")
+      child = insert_trait!(nil, "Hidden Answer", parent_trait_id: parent.id)
+      parent |> Ecto.Changeset.change(sensitivity_score: 2) |> Repo.update!()
+      {:ok, _} = Accounts.Acknowledgements.record_notice(mf.id, user.id, "me_file_builder")
+      Req.Test.stub(Qlarius.Qai.Anthropic, fn _ -> flunk("Expected local handoff") end)
+
+      for reply <- ["Yes", "Later", "Prefer not to say"] do
+        Local.clear()
+
+        {:ok, _} =
+          Messaging.upsert_connection(mf.id, %{
+            pending_tag_proposal: %{
+              "trait_id" => parent.id,
+              "trait_name" => parent.trait_name,
+              "child_traits" => [%{"id" => child.id, "name" => child.trait_name}]
+            }
+          })
+
+        assert :ok =
+                 ProcessQaiInboundMessageWorker.perform(%Oban.Job{
+                   args: %{
+                     "external_id" => "hidden_#{reply}",
+                     "from_number" => phone,
+                     "content" => reply
+                   }
+                 })
+
+        texts = Enum.map_join(Local.list_messages(phone), "\n", & &1.content)
+        refute texts =~ "Hidden"
+
+        if reply == "Prefer not to say" do
+          assert texts =~ "skipped"
+        else
+          assert texts =~ "/go/trait/#{parent.id}"
+        end
+
+        refute Messaging.get_connection_by_me_file(mf.id).pending_tag_proposal
+        refute Repo.get_by(MeFileTag, me_file_id: mf.id, trait_id: child.id)
+        refute Repo.get_by(TagSuggestion, me_file_id: mf.id, trait_id: parent.id)
+      end
     end
 
     test "deferring with Later keeps TagSuggestion pending for MeFile Builder and declining with No dismisses it (both zero-LLM)",

@@ -57,6 +57,7 @@ Every error body has `error` (a code), `message`, and `guide` (this page).
 | POST | /api/admin/content_groups/packs | Create or update a group from a pack |
 | POST | /api/admin/content_groups/:id/sync | Add new episodes from a group's feed; `{"reorder": true}` also puts the group in episode order |
 | POST | /api/admin/traits/design_packs | Create or reform a parent trait |
+| PATCH | /api/admin/traits/:id | Update a trait, including parent `sensitivity_score` (0 Everyday, 1 Personal, 2 Very personal; see `?topic=traits`) |
 | POST | /api/admin/trait_relationships | `conflicts`, `requires`, and directed `excludes` rows; list with `?trait_id=&kind=&direction=from|to` (see `?topic=traits`) |
 | GET | /api/admin/traits/integrity_report | Read-only catalog checks, including an `excludes` health section |
 | GET | /api/admin/ad_categories | Sponster ad taxonomy rows by category; also import, remap, prune (see `?topic=ad_categories`) |

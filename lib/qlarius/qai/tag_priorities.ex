@@ -13,6 +13,7 @@ defmodule Qlarius.Qai.TagPriorities do
 
   alias Qlarius.MeCP.Capsules.Scope
   alias Qlarius.Qai.TagIntegrity
+  alias Qlarius.Qai.TagPolicy
   alias Qlarius.Repo
 
   alias Qlarius.Sponster.Campaigns.{
@@ -62,9 +63,20 @@ defmodule Qlarius.Qai.TagPriorities do
   def essentials_trait_order(nil), do: %{}
 
   def essentials_trait_order(survey_id) when is_integer(survey_id) do
-    survey_id
-    |> Surveys.parent_traits_for_survey_ordered()
-    |> Map.new(fn {id, _name, order} -> {id, order || 999_999} end)
+    order =
+      survey_id
+      |> Surveys.parent_traits_for_survey_ordered()
+      |> Map.new(fn {id, _name, order} -> {id, order || 999_999} end)
+
+    visible =
+      Repo.all(
+        from t in Trait,
+          where:
+            t.id in ^Map.keys(order) and is_nil(t.parent_trait_id) and t.sensitivity_score < 2,
+          select: t.id
+      )
+
+    Map.take(order, visible)
   end
 
   @doc """
@@ -122,6 +134,7 @@ defmodule Qlarius.Qai.TagPriorities do
       end
 
     answered_ids = answered_parent_ids(me_file_id)
+    max_score = TagPolicy.proactive_max_score(me_file_id)
     excluded_ids = Enum.uniq(answered_ids ++ exclude_ids)
 
     survey_id = essentials_survey_id()
@@ -149,6 +162,7 @@ defmodule Qlarius.Qai.TagPriorities do
       from(t in Trait,
         where:
           is_nil(t.parent_trait_id) and
+            t.sensitivity_score <= ^max_score and
             t.is_active == true and
             t.id in subquery(surveyed_parent_ids) and
             t.id not in ^excluded_ids and

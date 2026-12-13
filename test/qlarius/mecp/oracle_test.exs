@@ -85,7 +85,7 @@ defmodule Qlarius.MeCP.OracleTest do
 
     test "scope containment: out-of-scope traits never match" do
       ctx = seed!(%{tier: 2, scope: %{}})
-      scoped = %{ctx.grant | scope: %{"category_ids" => [ctx.demo.id]}}
+      scoped = Repo.update!(change(ctx.grant, scope: %{"category_ids" => [ctx.demo.id]}))
 
       assert {:ok, matches} = Oracle.search_traits(scoped, "pets housing")
       ids = Enum.map(matches, & &1.trait_id)
@@ -129,7 +129,7 @@ defmodule Qlarius.MeCP.OracleTest do
   describe "ask/3 grant checks" do
     test "scope containment: out-of-scope trait refuses and logs nothing" do
       ctx = seed!(%{tier: 2, scope: %{"category_ids" => []}})
-      grant = %{ctx.grant | scope: %{"category_ids" => [ctx.demo.id]}}
+      grant = Repo.update!(change(ctx.grant, scope: %{"category_ids" => [ctx.demo.id]}))
 
       assert {:ok, true} = Oracle.ask(grant, {:has_trait, ctx.housing.id})
       assert {:error, :out_of_scope} = Oracle.ask(grant, {:has_trait, ctx.pets.id})
@@ -151,7 +151,14 @@ defmodule Qlarius.MeCP.OracleTest do
     test "expired grant refuses" do
       ctx = seed!(%{tier: 2, scope: %{}})
       now = DateTime.utc_now()
-      expired = %{ctx.grant | expires_at: DateTime.add(now, -3600)}
+
+      expired =
+        Repo.update!(
+          change(ctx.grant,
+            expires_at: DateTime.add(now, -3600, :second) |> DateTime.truncate(:second)
+          )
+        )
+
       assert {:error, :expired} = Oracle.ask(expired, {:has_trait, ctx.housing.id}, now: now)
     end
   end
@@ -207,13 +214,13 @@ defmodule Qlarius.MeCP.OracleTest do
   describe "request_capsule/2" do
     test "renders the scoped capsule and requires tier 3" do
       ctx = seed!(%{tier: 3, scope: %{}})
-      scoped = %{ctx.grant | scope: %{"category_ids" => [ctx.demo.id]}}
+      scoped = Repo.update!(change(ctx.grant, scope: %{"category_ids" => [ctx.demo.id]}))
 
       assert {:ok, rendered} = MeCP.request_capsule(scoped)
       assert rendered =~ "Renter"
       refute rendered =~ "Dog"
 
-      oracle_only = %{ctx.grant | tier: 2}
+      oracle_only = Repo.update!(change(ctx.grant, tier: 2))
       assert {:error, :insufficient_tier} = MeCP.request_capsule(oracle_only)
     end
   end

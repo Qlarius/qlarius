@@ -6,8 +6,10 @@ defmodule Qlarius.Accounts do
   import Ecto.Query, warn: false
   alias Qlarius.Repo
 
+  alias Qlarius.Accounts.Acknowledgements
   alias Qlarius.Accounts.{Marketer, Scope, User, UserProxy, UserToken, UserLoginToken}
   alias Qlarius.YouData.MeFiles.MeFile
+  alias Qlarius.YouData.Traits.Trait
   alias Qlarius.Wallets.LedgerHeader
 
   def get_user(id), do: Repo.get(User, id)
@@ -45,6 +47,12 @@ defmodule Qlarius.Accounts do
     end
   end
 
+  def signup_sensitivity_scores do
+    from(t in Trait, where: t.id in [1, 4, 93], select: {t.id, t.sensitivity_score})
+    |> Repo.all()
+    |> Map.new()
+  end
+
   def register_new_user(attrs, referral_code \\ nil, referral_opts \\ []) do
     Ecto.Multi.new()
     |> Ecto.Multi.insert(:user, User.registration_changeset(%User{}, attrs))
@@ -76,6 +84,7 @@ defmodule Qlarius.Accounts do
       })
     end)
     |> maybe_insert_proxy_user(attrs)
+    |> maybe_record_signup(attrs)
     |> maybe_insert_me_file_tags(attrs)
     |> maybe_create_referral(referral_code, referral_opts)
     |> Ecto.Multi.run(:enqueue_sync_job, fn _repo, %{me_file: me_file} ->
@@ -86,6 +95,15 @@ defmodule Qlarius.Accounts do
     end)
     |> Repo.transaction()
   end
+
+  defp maybe_record_signup(multi, %{signup_acknowledgements: metadata} = attrs) do
+    Ecto.Multi.run(multi, :acknowledgements, fn _repo, %{me_file: me_file, user: user} ->
+      actor_id = attrs[:true_user_id] || user.id
+      Acknowledgements.record_signup(me_file.id, actor_id, metadata)
+    end)
+  end
+
+  defp maybe_record_signup(multi, _attrs), do: multi
 
   defp maybe_insert_proxy_user(multi, %{true_user_id: true_user_id})
        when not is_nil(true_user_id) do
@@ -105,7 +123,18 @@ defmodule Qlarius.Accounts do
     multi
     |> Ecto.Multi.run(:me_file_tags, fn _repo, %{user: user, me_file: me_file} ->
       tags = build_me_file_tags(me_file.id, user.id, attrs)
-      {:ok, tags}
+      ids = Enum.map(tags, &Ecto.Changeset.get_field(&1, :trait_id))
+
+      sensitive =
+        from child in Trait,
+          join: parent in assoc(child, :parent_trait),
+          where: child.id in ^ids and parent.sensitivity_score > 0 and not child.is_skipped_tag
+
+      if ids != [] and Repo.exists?(sensitive) and not Acknowledgements.notice_seen?(me_file.id) do
+        {:error, :sensitivity_notice_required}
+      else
+        {:ok, tags}
+      end
     end)
     |> Ecto.Multi.run(:insert_tags, fn repo, %{me_file_tags: tags} ->
       Enum.each(tags, fn tag_changeset ->

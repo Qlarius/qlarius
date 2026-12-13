@@ -168,6 +168,7 @@ defmodule QlariusWeb.Components.AuthSheet do
       |> assign(:resume, Map.get(assigns, :resume, socket.assigns[:resume]))
       |> assign(:on_cancel, Map.get(assigns, :on_cancel, socket.assigns[:on_cancel]) || %JS{})
       |> assign(:client_ip, Map.get(assigns, :client_ip, socket.assigns[:client_ip]) || "0.0.0.0")
+      |> assign(:user_agent, Map.get(assigns, :user_agent, socket.assigns[:user_agent]))
       |> assign(:connect_brand, connect_brand)
       |> assign(:popup, Map.get(assigns, :popup, socket.assigns[:popup]) == true)
       |> assign(
@@ -562,6 +563,12 @@ defmodule QlariusWeb.Components.AuthSheet do
     {:noreply, assign(socket, :legal_confirmation_checked, checked == "true")}
   end
 
+  def handle_event("start_tagging", _, %{assigns: %{state: :data}} = socket) do
+    {:noreply, AuthSteps.start_tagging(socket)}
+  end
+
+  def handle_event("start_tagging", _, socket), do: {:noreply, socket}
+
   # Linear next/back through the sign-up steps. We deliberately keep a
   # flat state machine (no `:current_step` index) — each transition is
   # guarded by `can_advance?/1` so buttons only enable once the current
@@ -600,7 +607,7 @@ defmodule QlariusWeb.Components.AuthSheet do
   end
 
   def handle_event("submit_signup", _params, socket) do
-    if can_complete?(socket.assigns) do
+    if socket.assigns.state == :confirm and can_complete?(socket.assigns) do
       create_user_and_finalize(socket)
     else
       {:noreply, assign(socket, :signup_error, "Please complete all required fields.")}
@@ -934,6 +941,9 @@ defmodule QlariusWeb.Components.AuthSheet do
         maybe_activate_dev_proxy(socket, user)
         finalize_new_user_with_welcome(socket, user)
 
+      {:error, :me_file_tags, :sensitivity_notice_required, _} ->
+        {:noreply, socket |> AuthSteps.init_notices() |> assign(:state, :data)}
+
       {:error, failed_step, _failed_value, _changes_so_far} ->
         # Intentionally NOT logging `failed_value` — it may contain
         # the raw changeset with the submitted phone / zip / etc.
@@ -973,6 +983,8 @@ defmodule QlariusWeb.Components.AuthSheet do
 
     attrs = %{
       alias: assigns.alias,
+      signup_acknowledgements:
+        AuthSteps.signup_acknowledgements(assigns, assigns.surface || :auth_sheet),
       mobile_number: mobile_number,
       role: "user",
       date_of_birth: date,
@@ -1008,6 +1020,7 @@ defmodule QlariusWeb.Components.AuthSheet do
     sex_options = load_sex_options()
 
     socket
+    |> AuthSteps.init_notices()
     |> assign(:signup_initialized, true)
     |> assign(:base_names, AliasGenerator.generate_base_names(5))
     |> assign(:available_numbers, [])
@@ -1080,7 +1093,8 @@ defmodule QlariusWeb.Components.AuthSheet do
   end
 
   defp data_step_ready?(assigns) do
-    not is_nil(assigns[:sex_trait_id]) and assigns[:birthdate_valid] and
+    not AuthSteps.notice_pending?(assigns) and
+      not is_nil(assigns[:sex_trait_id]) and assigns[:birthdate_valid] and
       not is_nil(assigns[:age_trait_id]) and assigns[:zip_lookup_valid]
   end
 
@@ -1705,6 +1719,8 @@ defmodule QlariusWeb.Components.AuthSheet do
       <AuthSteps.signup_progress_bar step={:data} />
 
       <AuthSteps.data_step
+        signup_scores={@signup_scores}
+        notice_seen_at={@notice_seen_at}
         sex_trait_id={@sex_trait_id}
         sex_options={@sex_options}
         birthdate_year={@birthdate_year}
@@ -1721,6 +1737,7 @@ defmodule QlariusWeb.Components.AuthSheet do
       />
 
       <.signup_nav
+        :if={!AuthSteps.notice_pending?(assigns)}
         target={@myself}
         back_label="Back"
         next_disabled={not data_step_ready?(assigns)}

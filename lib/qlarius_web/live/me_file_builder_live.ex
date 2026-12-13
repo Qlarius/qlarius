@@ -10,12 +10,15 @@ defmodule QlariusWeb.MeFileBuilderLive do
   alias Qlarius.YouData.QualityConfirmations
   alias Qlarius.YouData.TagQuality
   alias Qlarius.YouData.TraitNudges
+  alias QlariusWeb.Live.Helpers.TagSensitivity
   alias QlariusWeb.Live.Helpers.ZipCodeLookup
 
   import QlariusWeb.MeFileHTML
   import QlariusWeb.PWAHelpers
+  import QlariusWeb.SensitivityComponents, only: [sensitivity_label: 1]
 
   on_mount {QlariusWeb.DetectMobile, :detect_mobile}
+  on_mount {TagSensitivity, :request_metadata}
 
   @trait_search_max_length 80
   @trait_result_limit 15
@@ -35,6 +38,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
             me_file_id={@current_scope.user.me_file.id}
             selected_ids={@selected_child_trait_ids || []}
             show_modal={@show_modal}
+            show_sensitivity_notice={@show_sensitivity_notice}
             show_delete_confirm={@show_delete_confirm}
             show_skip_conflict={@show_skip_conflict}
             show_empty_selection={@show_empty_selection}
@@ -225,8 +229,9 @@ defmodule QlariusWeb.MeFileBuilderLive do
                       class="builder-row"
                     >
                       <span class="builder-row__main">
-                        <span class="builder-row__name">
-                          {entry.trait.trait_name}
+                        <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span class="builder-row__name">{entry.trait.trait_name}</span>
+                          <.sensitivity_label score={entry.trait.sensitivity_score} />
                           <span :if={entry.update?} class="qai-suggestion__badge">Review</span>
                         </span>
                         <span :if={entry.new_values != []} class="qai-suggestion__add">
@@ -344,6 +349,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
       |> assign(:trait_in_edit_values, [])
       |> assign(:selected_child_trait_ids, [])
       |> assign(:show_modal, false)
+      |> assign(:show_sensitivity_notice, false)
       |> assign(:show_delete_confirm, false)
       |> assign(:show_skip_conflict, false)
       |> assign(:show_empty_selection, false)
@@ -556,7 +562,11 @@ defmodule QlariusWeb.MeFileBuilderLive do
   end
 
   def handle_event("begin_tag_edit", _params, socket) do
-    {:noreply, assign(socket, :tag_modal_mode, "edit")}
+    {:noreply, socket |> assign(:tag_modal_mode, "edit") |> TagSensitivity.check_editor()}
+  end
+
+  def handle_event("start_tagging", _params, socket) do
+    {:noreply, TagSensitivity.start_tagging(socket, "me_file_builder")}
   end
 
   def handle_event("confirm_tag_accuracy", _params, socket) do
@@ -724,6 +734,12 @@ defmodule QlariusWeb.MeFileBuilderLive do
            child_trait_ids,
            socket.assigns.current_scope.user.id
          ) do
+      {:error, :sensitivity_notice_required} ->
+        {:noreply, TagSensitivity.blocked_save(socket, trait_id, child_trait_ids)}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Could not save these tags. Please try again.")}
+
       :ok ->
         me_file_id = socket.assigns.current_scope.user.me_file.id
 
@@ -820,7 +836,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
         assign(
           socket,
           :trait_results,
-          AsyncResult.ok(socket.assigns.trait_results, with_tags(me_file_id, results))
+          AsyncResult.ok(socket.assigns.trait_results, with_card_details(me_file_id, results))
         )
 
       _ ->
@@ -872,29 +888,25 @@ defmodule QlariusWeb.MeFileBuilderLive do
     ranked =
       tokens |> TraitSearch.rank(surveyed_only: true) |> Enum.take(@trait_result_limit)
 
-    ranked
-    |> then(&with_tags(me_file_id, &1))
-    |> with_skip_children()
+    with_card_details(me_file_id, ranked)
   end
 
   # Resolved with the search, so painting the cards does not query again.
-  defp with_skip_children(results) do
-    skip_ids =
-      results
-      |> Enum.map(& &1.trait_id)
-      |> Traits.active_skipped_child_id_by_parent()
-
-    Enum.map(results, fn result ->
-      Map.put(result, :skip_child_id, Map.get(skip_ids, result.trait_id))
-    end)
-  end
-
-  defp with_tags(me_file_id, results) do
-    tags = MeFiles.tag_values_by_parent(me_file_id, Enum.map(results, & &1.trait_id))
+  defp with_card_details(me_file_id, results) do
+    ids = Enum.map(results, & &1.trait_id)
+    tags = MeFiles.tag_values_by_parent(me_file_id, ids)
+    skip_ids = Traits.active_skipped_child_id_by_parent(ids)
+    scores = TagSensitivity.scores_for(ids)
 
     Enum.map(results, fn result ->
       values = Map.get(tags, result.trait_id, [])
-      Map.merge(result, %{tags: values, tagged?: values != []})
+
+      Map.merge(result, %{
+        tags: values,
+        tagged?: values != [],
+        skip_child_id: Map.get(skip_ids, result.trait_id),
+        sensitivity_score: Map.get(scores, result.trait_id)
+      })
     end)
   end
 
@@ -938,6 +950,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
     |> assign(:show_delete_confirm, false)
     |> assign(:show_skip_conflict, false)
     |> assign(:show_empty_selection, false)
+    |> TagSensitivity.check_editor()
     |> ZipCodeLookup.initialize_zip_lookup_assigns()
     |> scroll_tag_list(suggested_ids)
   end
@@ -1006,11 +1019,14 @@ defmodule QlariusWeb.MeFileBuilderLive do
     skip_child_ids =
       Map.new(assigns.results, fn result -> {result.trait_id, result[:skip_child_id]} end)
 
+    sensitivity_scores = Map.new(assigns.results, &{&1.trait_id, &1.sensitivity_score})
+
     assigns =
       assigns
       |> assign(:parent_traits, parent_traits)
       |> assign(:match_notes, match_notes)
       |> assign(:skip_child_ids, skip_child_ids)
+      |> assign(:sensitivity_scores, sensitivity_scores)
 
     ~H"""
     <section
@@ -1039,6 +1055,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
             parent_traits={@parent_traits}
             tag_display_mode={@tag_display_mode}
             skip_child_ids={@skip_child_ids}
+            sensitivity_scores={@sensitivity_scores}
             match_notes={@match_notes}
             quality={@quality}
             nudges={@nudges}
