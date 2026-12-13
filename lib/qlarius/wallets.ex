@@ -701,7 +701,7 @@ defmodule Qlarius.Wallets do
     Consumer.apply_entry!(to_header, %{
       amt: ledger_event.amount,
       payable_delta: Consumer.zero(),
-      description: "InstaTip from #{ledger_event.requested_by_user.alias}",
+      description: "InstaTip from #{User.mask_alias(ledger_event.requested_by_user.alias)}",
       meta_1: "Tip/Donation"
     })
 

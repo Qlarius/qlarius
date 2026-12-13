@@ -23,6 +23,7 @@ defmodule QlariusWeb.Admin.MeFileInspectorLive.Show do
      socket
      |> assign(:me_file_id, me_file_id)
      |> assign(:me_file, me_file)
+     |> assign(:masked_alias, User.mask_alias(me_file.user.alias))
      |> assign_user_details()
      |> assign_tags()
      |> assign_offers()
@@ -32,7 +33,7 @@ defmodule QlariusWeb.Admin.MeFileInspectorLive.Show do
 
   @impl true
   def handle_params(_params, _uri, socket) do
-    {:noreply, assign(socket, :page_title, "MeFile: #{socket.assigns.me_file.user.alias}")}
+    {:noreply, assign(socket, :page_title, "MeFile: #{socket.assigns.masked_alias}")}
   end
 
   @impl true
@@ -290,7 +291,7 @@ defmodule QlariusWeb.Admin.MeFileInspectorLive.Show do
           <div class="overflow-auto">
             <.page class="max-w-5xl">
               <.page_header
-                title={@user.alias}
+                title={@masked_alias}
                 subtitle={"MeFile ##{@me_file.id}"}
                 back_to={~p"/admin/mefile_inspector"}
                 back_label="MeFile Inspector"
@@ -347,7 +348,7 @@ defmodule QlariusWeb.Admin.MeFileInspectorLive.Show do
               <div class="mb-8 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
                 <.panel title="Details">
                   <dl class="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-                    <.detail_item label="Alias" value={@user.alias} />
+                    <.detail_item label="Alias" value={@masked_alias} />
                     <.detail_item label="Mobile" value={@masked_mobile} />
                     <.detail_item label="Home zip" value={@home_zip} />
                     <.detail_item

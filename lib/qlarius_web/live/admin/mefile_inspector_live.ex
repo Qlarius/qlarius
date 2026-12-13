@@ -120,6 +120,7 @@ defmodule QlariusWeb.Admin.MeFileInspectorLive do
     mefiles =
       Enum.map(rows, fn row ->
         row
+        |> Map.update!(:alias, &User.mask_alias/1)
         |> Map.put(:tag_count, Map.get(tag_counts, row.me_file_id, 0))
         |> Map.put(:offer_count, Map.get(offer_counts, row.me_file_id, 0))
       end)

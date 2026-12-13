@@ -740,9 +740,7 @@ defmodule QlariusWeb.Components.AuthSheet do
       {:ok, true_user} ->
         require Logger
 
-        Logger.info(
-          "🧑‍💼 DEV-PROXY-SIGNUP: attaching new user under #{true_user.alias} (id=#{true_user.id})"
-        )
+        Logger.info("🧑‍💼 DEV-PROXY-SIGNUP: attaching new user under account id=#{true_user.id}")
 
         AuditLog.log(:"verify_code.allowed", %{
           phone: formatted_phone,

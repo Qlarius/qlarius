@@ -30,6 +30,16 @@ defmodule Qlarius.Auth.AuditLogTest do
       assert log =~ "auth_event send_code.allowed"
     end
 
+    test "masks the alias in signup audit events" do
+      log =
+        capture_log(fn ->
+          AuditLog.log(:"register_new_user.allowed", %{user_id: 42, alias: "Snowbird-1234"})
+        end)
+
+      assert log =~ "alias=Sn••••••-1234"
+      refute log =~ "Snowbird-1234"
+    end
+
     test "masks the phone number to its last 4 digits" do
       log =
         capture_log(fn ->

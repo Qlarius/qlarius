@@ -3,7 +3,7 @@ defmodule QlariusWeb.Admin.ProxyUsersLive do
 
   import QlariusWeb.Components.MarketerUI
 
-  alias Qlarius.Accounts.Users
+  alias Qlarius.Accounts.{User, Users}
   alias Qlarius.Sponster.Offers
   alias QlariusWeb.Components.{AdminSidebar, AdminTopbar}
 
@@ -30,17 +30,17 @@ defmodule QlariusWeb.Admin.ProxyUsersLive do
   end
 
   defp apply_action(socket, :edit, %{"id" => id}) do
-    proxy = Users.get_proxy!(id)
-
-    socket
-    |> assign(:page_title, proxy.proxy_user.alias)
-    |> assign_proxy(proxy)
-    |> assign(:form, proxy_form(proxy))
+    assign_editor(socket, Users.get_proxy!(id))
   end
 
   @impl true
   def handle_event("save", %{"proxy" => params}, socket) do
     proxy = socket.assigns.proxy
+
+    params =
+      if not socket.assigns.owned? and params["alias"] == "",
+        do: Map.delete(params, "alias"),
+        else: params
 
     case Users.update_proxy_details(proxy, params) do
       {:ok, _result} ->
@@ -49,9 +49,7 @@ defmodule QlariusWeb.Admin.ProxyUsersLive do
 
         {:noreply,
          socket
-         |> assign(:page_title, proxy.proxy_user.alias)
-         |> assign_proxy(proxy)
-         |> assign(:form, proxy_form(proxy))
+         |> assign_editor(proxy)
          |> put_flash(:info, "Proxy saved.")}
 
       {:error, changeset} ->
@@ -83,12 +81,26 @@ defmodule QlariusWeb.Admin.ProxyUsersLive do
     |> assign(:counts, counts)
   end
 
-  defp proxy_form(proxy) do
+  defp assign_editor(socket, proxy) do
+    owned? = proxy.true_user_id == socket.assigns.current_scope.true_user.id
+
+    socket
+    |> assign_proxy(proxy)
+    |> assign(:owned?, owned?)
+    |> assign(:page_title, visible_alias(proxy.proxy_user, owned?))
+    |> assign(:form, proxy_form(proxy, owned?))
+  end
+
+  defp visible_alias(nil, _owned?), do: nil
+  defp visible_alias(user, true), do: user.alias
+  defp visible_alias(user, false), do: User.mask_alias(user.alias)
+
+  defp proxy_form(proxy, owned?) do
     me_file = proxy.proxy_user.me_file
 
     to_form(
       %{
-        "alias" => proxy.proxy_user.alias,
+        "alias" => if(owned?, do: proxy.proxy_user.alias, else: ""),
         "throttle_ad_count" => me_file.throttle_ad_count,
         "throttle_days" => me_file.throttle_days
       },
@@ -115,9 +127,9 @@ defmodule QlariusWeb.Admin.ProxyUsersLive do
 
           <div class="overflow-auto">
             <%= if @live_action == :index do %>
-              <.index proxies={@proxies} counts={@counts} />
+              <.index proxies={@proxies} counts={@counts} viewer_id={@current_scope.true_user.id} />
             <% else %>
-              <.editor proxy={@proxy} form={@form} counts={@counts} />
+              <.editor proxy={@proxy} form={@form} counts={@counts} owned?={@owned?} />
             <% end %>
           </div>
         </div>
@@ -146,10 +158,12 @@ defmodule QlariusWeb.Admin.ProxyUsersLive do
         >
           <:col :let={proxy} label="Proxy">
             <.link navigate={~p"/admin/proxy_users/#{proxy.id}"} class="font-semibold hover:underline">
-              {proxy.proxy_user.alias}
+              {visible_alias(proxy.proxy_user, proxy.true_user_id == @viewer_id)}
             </.link>
           </:col>
-          <:col :let={proxy} label="True user">{proxy.true_user && proxy.true_user.alias}</:col>
+          <:col :let={proxy} label="True user">
+            {visible_alias(proxy.true_user, proxy.true_user_id == @viewer_id)}
+          </:col>
           <:col :let={proxy} label="Active">
             <span :if={proxy.active} class="badge badge-sm badge-success">Active</span>
           </:col>
@@ -171,8 +185,8 @@ defmodule QlariusWeb.Admin.ProxyUsersLive do
     ~H"""
     <.page class="max-w-3xl">
       <.page_header
-        title={@proxy.proxy_user.alias}
-        subtitle={"Proxy of #{@proxy.true_user && @proxy.true_user.alias}"}
+        title={visible_alias(@proxy.proxy_user, @owned?)}
+        subtitle={"Proxy of #{visible_alias(@proxy.true_user, @owned?)}"}
         back_to={~p"/admin/proxy_users"}
         back_label="Proxy users"
       >
@@ -190,7 +204,10 @@ defmodule QlariusWeb.Admin.ProxyUsersLive do
       <div class="space-y-6">
         <.form for={@form} phx-submit="save" id="proxy-form">
           <.panel title="Proxy">
-            <.input field={@form[:alias]} label="Alias" />
+            <.input
+              field={@form[:alias]}
+              label={if @owned?, do: "Alias", else: "New alias (leave blank to keep current)"}
+            />
             <div class="grid gap-4 sm:grid-cols-2">
               <.input
                 field={@form[:throttle_ad_count]}

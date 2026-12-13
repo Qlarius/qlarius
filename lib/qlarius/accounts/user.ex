@@ -112,6 +112,14 @@ defmodule Qlarius.Accounts.User do
     :crypto.hash(:sha256, phone)
   end
 
+  @doc "Masks a consumer alias for records and views visible to other people."
+  @spec mask_alias(String.t()) :: String.t()
+  def mask_alias(alias_string) do
+    {first_two, rest} = String.split_at(alias_string, 2)
+    {middle, last_five} = String.split_at(rest, -5)
+    first_two <> String.duplicate("•", String.length(middle)) <> last_five
+  end
+
   @doc """
   Returns either the active proxy user for this user, or the user themselves if no active proxy exists.
   """

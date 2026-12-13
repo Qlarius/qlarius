@@ -10,6 +10,7 @@ defmodule QlariusWeb.Admin.MeCPAccessLogLive do
 
   alias QlariusWeb.Components.AdminSidebar
   alias QlariusWeb.Components.AdminTopbar
+  alias Qlarius.Accounts.User
   alias Qlarius.MeCP.AccessLog
   alias Qlarius.MeCP.AccessLog.AccessEvent
   alias Qlarius.MeCP.Clients.Client
@@ -102,7 +103,9 @@ defmodule QlariusWeb.Admin.MeCPAccessLogLive do
     event.response_shape["me_file_id"] || event.mecp_grant.me_file_id
   end
 
-  defp owner_label(%{mecp_grant: %{user: %{alias: alias_}}}) when is_binary(alias_), do: alias_
+  defp owner_label(%{mecp_grant: %{user: %{alias: name}}}) when is_binary(name),
+    do: User.mask_alias(name)
+
   defp owner_label(%{mecp_grant: %{user_id: user_id}}) when not is_nil(user_id), do: "##{user_id}"
   defp owner_label(_event), do: "-"
 

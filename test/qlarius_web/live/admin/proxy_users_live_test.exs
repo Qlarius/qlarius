@@ -14,7 +14,7 @@ defmodule QlariusWeb.Admin.ProxyUsersLiveTest do
       |> Ecto.Changeset.change(role: "admin")
       |> Repo.update!()
 
-    true_user = register!("owner")
+    true_user = register!("proxy-owner")
     proxy_user = register!("persona", true_user_id: true_user.id)
 
     link =
@@ -30,10 +30,39 @@ defmodule QlariusWeb.Admin.ProxyUsersLiveTest do
   test "lists proxies with throttle and offer counts", %{conn: conn} = ctx do
     {:ok, _view, html} = live(conn, ~p"/admin/proxy_users")
 
-    assert html =~ ctx.proxy_user.alias
-    assert html =~ ctx.true_user.alias
+    assert html =~ User.mask_alias(ctx.proxy_user.alias)
+    assert html =~ User.mask_alias(ctx.true_user.alias)
+    refute html =~ ctx.proxy_user.alias
+    refute html =~ ctx.true_user.alias
     assert html =~ "25 per 0 days"
     assert html =~ "0 active of 0"
+  end
+
+  test "editing another account's throttle neither reveals nor overwrites its alias", ctx do
+    {:ok, view, html} = live(ctx.conn, ~p"/admin/proxy_users/#{ctx.link.id}")
+    assert html =~ User.mask_alias(ctx.proxy_user.alias)
+    refute html =~ ctx.proxy_user.alias
+    refute html =~ ctx.true_user.alias
+
+    html =
+      view
+      |> form("#proxy-form", proxy: %{throttle_ad_count: "8", throttle_days: "2"})
+      |> render_submit()
+
+    assert html =~ "Proxy saved."
+    refute html =~ ctx.proxy_user.alias
+    assert Repo.reload!(ctx.proxy_user).alias == ctx.proxy_user.alias
+  end
+
+  test "an owner still sees their own proxy alias in the editor", ctx do
+    owner = ctx.true_user |> Ecto.Changeset.change(role: "admin") |> Repo.update!()
+    conn = log_in_user(build_conn(), owner)
+    {:ok, view, _html} = live(conn, ~p"/admin/proxy_users/#{ctx.link.id}")
+
+    assert has_element?(
+             view,
+             "#proxy-form input[name='proxy[alias]'][value='#{ctx.proxy_user.alias}']"
+           )
   end
 
   test "saves alias and throttle", %{conn: conn, link: link, proxy_user: proxy_user} do

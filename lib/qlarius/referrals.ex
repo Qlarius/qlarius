@@ -142,7 +142,7 @@ defmodule Qlarius.Referrals do
 
       me_file ->
         me_file = Repo.preload(me_file, :user)
-        Map.put(referral, :referrer_alias, mask_alias(me_file.user.alias))
+        Map.put(referral, :referrer_alias, User.mask_alias(me_file.user.alias))
     end
   end
 
@@ -256,15 +256,17 @@ defmodule Qlarius.Referrals do
 
   def list_referrals_for_referrer(referrer_type, referrer_id) do
     from(r in Referral,
+      join: mf in assoc(r, :referred_me_file),
+      join: u in assoc(mf, :user),
       where: r.referrer_type == ^referrer_type,
       where: r.referrer_id == ^referrer_id,
       where: r.status == "active",
       where: r.expires_at > ^DateTime.utc_now(),
-      preload: [referred_me_file: :user],
+      select: {r, u.alias},
       order_by: [desc: r.inserted_at]
     )
     |> Repo.all()
-    |> Enum.map(fn referral ->
+    |> Enum.map(fn {referral, referred_alias} ->
       total_clicks = count_referral_clicks(referral.id)
       paid_clicks = count_paid_clicks(referral.id)
       pending_clicks = total_clicks - paid_clicks
@@ -282,7 +284,7 @@ defmodule Qlarius.Referrals do
 
       %{
         referral: referral,
-        alias: mask_alias(referral.referred_me_file.user.alias),
+        alias: User.mask_alias(referred_alias),
         total_clicks: total_clicks,
         paid_clicks: paid_clicks,
         pending_clicks: pending_clicks,
@@ -456,20 +458,5 @@ defmodule Qlarius.Referrals do
 
   defp get_ledger_for_referrer("recipient", recipient_id) do
     Repo.get_by(Qlarius.Wallets.LedgerHeader, recipient_id: recipient_id)
-  end
-
-  defp mask_alias(alias_string) do
-    length = String.length(alias_string)
-
-    cond do
-      length <= 7 ->
-        alias_string
-
-      true ->
-        first_two = String.slice(alias_string, 0..1)
-        last_five = String.slice(alias_string, -5..-1//1)
-        dots = String.duplicate("•", length - 7)
-        "#{first_two}#{dots}#{last_five}"
-    end
   end
 end

@@ -44,12 +44,12 @@ defmodule Qlarius.Maintenance.SwapMobileNumbers do
       {:ok, %{user1: %User{}, user2: %User{}}}
 
       iex> swap("alice", "nonexistent")
-      {:error, :user_not_found, "User with alias 'nonexistent' not found"}
+      {:error, :user_not_found, "User with alias 'no••••stent' not found"}
   """
   def swap(alias1, alias2) when is_binary(alias1) and is_binary(alias2) do
     Logger.info("=== Starting mobile number swap ===")
-    Logger.info("User 1 alias: #{alias1}")
-    Logger.info("User 2 alias: #{alias2}")
+    Logger.info("User 1 alias: #{User.mask_alias(alias1)}")
+    Logger.info("User 2 alias: #{User.mask_alias(alias2)}")
 
     with {:ok, user1} <- find_user_by_alias(alias1),
          {:ok, user2} <- find_user_by_alias(alias2),
@@ -75,22 +75,22 @@ defmodule Qlarius.Maintenance.SwapMobileNumbers do
   """
   def diagnose(alias1, alias2) when is_binary(alias1) and is_binary(alias2) do
     Logger.info("=== Mobile Number Swap Diagnosis ===")
-    Logger.info("User 1 alias: #{alias1}")
-    Logger.info("User 2 alias: #{alias2}")
+    Logger.info("User 1 alias: #{User.mask_alias(alias1)}")
+    Logger.info("User 2 alias: #{User.mask_alias(alias2)}")
 
     with {:ok, user1} <- find_user_by_alias(alias1),
          {:ok, user2} <- find_user_by_alias(alias2) do
-      IO.puts("\n--- User 1: #{user1.alias} (ID: #{user1.id}) ---")
+      IO.puts("\n--- User 1: #{User.mask_alias(user1.alias)} (ID: #{user1.id}) ---")
       display_mobile_info(user1)
 
-      IO.puts("\n--- User 2: #{user2.alias} (ID: #{user2.id}) ---")
+      IO.puts("\n--- User 2: #{User.mask_alias(user2.alias)} (ID: #{user2.id}) ---")
       display_mobile_info(user2)
 
       IO.puts("\n--- After Swap Preview ---")
       decrypted2 = if user2.mobile_number_encrypted, do: user2.mobile_number_encrypted, else: nil
       decrypted1 = if user1.mobile_number_encrypted, do: user1.mobile_number_encrypted, else: nil
-      IO.puts("User 1 (#{user1.alias}) would get: #{format_mobile(decrypted2)}")
-      IO.puts("User 2 (#{user2.alias}) would get: #{format_mobile(decrypted1)}")
+      IO.puts("User 1 (#{User.mask_alias(user1.alias)}) would get: #{format_mobile(decrypted2)}")
+      IO.puts("User 2 (#{User.mask_alias(user2.alias)}) would get: #{format_mobile(decrypted1)}")
 
       :ok
     else
@@ -104,10 +104,10 @@ defmodule Qlarius.Maintenance.SwapMobileNumbers do
   defp find_user_by_alias(alias) do
     case Repo.one(from u in User, where: u.alias == ^alias) do
       nil ->
-        {:error, :user_not_found, "User with alias '#{alias}' not found"}
+        {:error, :user_not_found, "User with alias '#{User.mask_alias(alias)}' not found"}
 
       user ->
-        Logger.info("Found user: #{user.alias} (ID: #{user.id})")
+        Logger.info("Found user: #{User.mask_alias(user.alias)} (ID: #{user.id})")
         {:ok, user}
     end
   end
@@ -124,8 +124,14 @@ defmodule Qlarius.Maintenance.SwapMobileNumbers do
     Logger.info("Starting transaction to swap mobile numbers...")
     decrypted1 = if user1.mobile_number_encrypted, do: user1.mobile_number_encrypted, else: nil
     decrypted2 = if user2.mobile_number_encrypted, do: user2.mobile_number_encrypted, else: nil
-    Logger.info("User 1 (#{user1.alias}) current mobile: #{format_mobile(decrypted1)}")
-    Logger.info("User 2 (#{user2.alias}) current mobile: #{format_mobile(decrypted2)}")
+
+    Logger.info(
+      "User 1 (#{User.mask_alias(user1.alias)}) current mobile: #{format_mobile(decrypted1)}"
+    )
+
+    Logger.info(
+      "User 2 (#{User.mask_alias(user2.alias)}) current mobile: #{format_mobile(decrypted2)}"
+    )
 
     Repo.transaction(fn ->
       # Store user2's mobile data temporarily
@@ -149,7 +155,9 @@ defmodule Qlarius.Maintenance.SwapMobileNumbers do
               do: updated_user2.mobile_number_encrypted,
               else: nil
 
-          Logger.info("Updated user 2 (#{user2.alias}) mobile to: #{format_mobile(decrypted_u2)}")
+          Logger.info(
+            "Updated user 2 (#{User.mask_alias(user2.alias)}) mobile to: #{format_mobile(decrypted_u2)}"
+          )
 
           # Update user1 with user2's mobile data (from temp storage)
           user1_changeset =
@@ -168,7 +176,7 @@ defmodule Qlarius.Maintenance.SwapMobileNumbers do
                   else: nil
 
               Logger.info(
-                "Updated user 1 (#{user1.alias}) mobile to: #{format_mobile(decrypted_u1)}"
+                "Updated user 1 (#{User.mask_alias(user1.alias)}) mobile to: #{format_mobile(decrypted_u1)}"
               )
 
               Logger.info("Swap successful, committing transaction")
@@ -177,10 +185,10 @@ defmodule Qlarius.Maintenance.SwapMobileNumbers do
                 user1: updated_user1,
                 user2: updated_user2,
                 summary: %{
-                  user1_alias: updated_user1.alias,
+                  user1_alias: User.mask_alias(updated_user1.alias),
                   user1_new_mobile: format_mobile(decrypted_u1),
                   user1_verified: !is_nil(updated_user1.phone_verified_at),
-                  user2_alias: updated_user2.alias,
+                  user2_alias: User.mask_alias(updated_user2.alias),
                   user2_new_mobile: format_mobile(decrypted_u2),
                   user2_verified: !is_nil(updated_user2.phone_verified_at)
                 }
@@ -259,7 +267,11 @@ defmodule Qlarius.Maintenance.SwapMobileNumbers do
         Enum.all?(results, fn {alias, actual, expected} ->
           match? = actual == expected
           status = if match?, do: "✓", else: "✗"
-          IO.puts("#{status} #{alias}: #{format_mobile(actual)} (expected: #{expected})")
+
+          IO.puts(
+            "#{status} #{User.mask_alias(alias)}: #{format_mobile(actual)} (expected: #{expected})"
+          )
+
           match?
         end)
 

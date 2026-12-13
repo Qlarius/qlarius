@@ -53,8 +53,7 @@ defmodule Qlarius.Auth.AuditLog do
     * **OTP codes** are never logged.
     * **IPs** are logged raw. Operational value is high and
       sensitivity is low (IPs are already in access logs upstream).
-    * **User IDs + aliases** are logged. They're internal identifiers,
-      no different from what lands in Ecto query logs.
+    * **User IDs** are logged, but consumer aliases use the referral mask.
 
   ## Unknown-field safety
 
@@ -64,6 +63,7 @@ defmodule Qlarius.Auth.AuditLog do
   """
 
   require Logger
+  alias Qlarius.Accounts.User
 
   @type event ::
           :"send_code.allowed"
@@ -83,7 +83,7 @@ defmodule Qlarius.Auth.AuditLog do
   @doc """
   Emit a single structured audit line.
 
-  Applies PII masking to any `:phone` / `:mobile_number` key in
+  Applies PII masking to `:phone`, `:mobile_number` and `:alias` in
   `metadata` before logging — call sites don't need to pre-mask.
   """
   @spec log(event(), map()) :: :ok
@@ -122,11 +122,15 @@ defmodule Qlarius.Auth.AuditLog do
 
   # Walks the metadata once:
   # * `:phone` / `:mobile_number` → `:phone_masked` (original key dropped)
+  # * `:alias` → masked in place
   # * everything else passed through
   defp sanitize(metadata) do
     Enum.reduce(metadata, %{}, fn
       {key, value}, acc when key in [:phone, :mobile_number] ->
         Map.put(acc, :phone_masked, mask_phone(value))
+
+      {:alias, value}, acc when is_binary(value) ->
+        Map.put(acc, :alias, User.mask_alias(value))
 
       {key, value}, acc ->
         Map.put(acc, key, value)

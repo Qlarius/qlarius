@@ -180,6 +180,23 @@ defmodule Qlarius.WalletsTest do
   end
 
   describe "tips" do
+    test "only the masked tipper alias is stored on the recipient's ledger" do
+      %{user: tipper, header: header} = register_consumer!("Snowbird-1234")
+      %{user: creator} = register_consumer!()
+      recipient = recipient_fixture!(creator)
+      header |> change(balance: Decimal.new("1.00")) |> Repo.update!()
+
+      assert header.description == "Wallet for Sn••••••-1234"
+      assert {:ok, event} = Wallets.create_insta_tip_request(tipper, recipient, "0.50", tipper)
+      assert {:ok, _} = Wallets.process_insta_tip(event)
+
+      credit = Repo.get_by!(LedgerEntry, ledger_header_id: event.to_ledger_id)
+      debit = Repo.get_by!(LedgerEntry, ledger_header_id: event.from_ledger_id)
+      assert credit.description == "InstaTip from Sn••••••-1234"
+      assert debit.description == String.upcase(recipient.name)
+      assert event.description == "InstaTip to #{recipient.name}"
+    end
+
     test "credit cannot cover a tip when activity is zero" do
       %{user: user} = register_consumer!()
       recipient = recipient_fixture!(user)
@@ -335,10 +352,10 @@ defmodule Qlarius.WalletsTest do
     end
   end
 
-  defp register_consumer! do
+  defp register_consumer!(name \\ "wallet-#{System.unique_integer([:positive])}") do
     {:ok, %{user: user, me_file: me_file, ledger_header: header}} =
       Accounts.register_new_user(%{
-        alias: "wallet-#{System.unique_integer([:positive])}",
+        alias: name,
         date_of_birth: ~D[1990-01-01]
       })
 

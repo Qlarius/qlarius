@@ -2,7 +2,7 @@ defmodule QlariusWeb.RegistrationLive do
   use QlariusWeb, :live_view
 
   alias Qlarius.Accounts
-  alias Qlarius.Accounts.DevProxySignup
+  alias Qlarius.Accounts.{DevProxySignup, User}
   alias Qlarius.YouData.Traits
   alias QlariusWeb.Components.AuthSteps
   alias QlariusWeb.Live.Helpers.ZipCodeLookup
@@ -264,9 +264,7 @@ defmodule QlariusWeb.RegistrationLive do
       {:ok, true_user} ->
         require Logger
 
-        Logger.info(
-          "🧑‍💼 DEV-PROXY-SIGNUP: attaching new user under #{true_user.alias} (id=#{true_user.id})"
-        )
+        Logger.info("🧑‍💼 DEV-PROXY-SIGNUP: attaching new user under account id=#{true_user.id}")
 
         socket =
           socket
@@ -314,10 +312,8 @@ defmodule QlariusWeb.RegistrationLive do
       nil ->
         {:noreply, socket}
 
-      %{id: admin_id, alias: admin_alias} ->
-        Logger.info(
-          "🧑‍💼 PROXY-VIA-REGISTRATION: admin id=#{admin_id} alias=#{inspect(admin_alias)} accepted proxy offer"
-        )
+      %{id: admin_id} ->
+        Logger.info("🧑‍💼 PROXY-VIA-REGISTRATION: admin id=#{admin_id} accepted proxy offer")
 
         socket =
           socket
@@ -457,9 +453,6 @@ defmodule QlariusWeb.RegistrationLive do
   end
 
   def handle_event("validate_alias", %{"alias" => alias_value}, socket) do
-    require Logger
-    Logger.debug("validate_alias called with value: #{alias_value}")
-
     alias_value = String.trim(alias_value)
 
     socket =
@@ -1227,7 +1220,7 @@ defmodule QlariusWeb.RegistrationLive do
           <p class="text-base md:text-lg text-base-content/70 dark:text-base-content/60">
             <%= cond do %>
               <% @proxy_offer_user -> %>
-                Enter the code we just texted to {@proxy_offer_user.alias}'s phone to confirm ownership.
+                Enter the code we just texted to {User.mask_alias(@proxy_offer_user.alias)}'s phone to confirm ownership.
               <% @mode == "proxy" -> %>
                 Optional: Enter a mobile number for this proxy user
               <% true -> %>
@@ -1285,7 +1278,7 @@ defmodule QlariusWeb.RegistrationLive do
                     <div class="flex-1">
                       <p class="font-medium text-base dark:text-white">
                         Admin account recognized:
-                        <span class="font-mono">{@proxy_offer_user.alias}</span>
+                        <span>{User.mask_alias(@proxy_offer_user.alias)}</span>
                       </p>
                       <p class="text-sm text-base-content/70 dark:text-base-content/60 mt-1">
                         Create a new proxy user under this account? We'll text

@@ -63,10 +63,28 @@ defmodule QlariusWeb.ReferralsLiveTest do
     assert html =~ "Invalid referral code"
   end
 
-  test "saving a valid code shows the referrer by alias and closes the form", %{conn: conn} do
+  test "the referral list shows only the masked alias of the person referred", %{
+    conn: conn,
+    user: user
+  } do
+    {:ok, %{me_file: referred}} =
+      Accounts.register_new_user(%{alias: "Bluebird-5678", date_of_birth: ~D[1990-01-01]})
+
+    referrer = Accounts.get_me_file_by_user_id(user.id)
+    assert {:ok, _} = Referrals.create_referral("mefile", referrer.id, referred.id)
+    assert [row] = Referrals.list_referrals_for_referrer("mefile", referrer.id)
+    assert row.alias == "Bl••••••-5678"
+    refute Ecto.assoc_loaded?(row.referral.referred_me_file)
+
+    {:ok, _view, html} = live(conn, ~p"/referrals")
+    assert html =~ "Bl••••••-5678"
+    refute html =~ "Bluebird-5678"
+  end
+
+  test "saving a valid code shows the masked referrer alias and closes the form", %{conn: conn} do
     {:ok, %{user: referrer}} =
       Accounts.register_new_user(%{
-        alias: "refs-src-#{System.unique_integer([:positive])}",
+        alias: "Orchid-1234",
         date_of_birth: ~D[1990-01-01],
         sex_trait_id: 200_001,
         age_trait_id: 200_093
@@ -86,6 +104,8 @@ defmodule QlariusWeb.ReferralsLiveTest do
       |> render_submit()
 
     assert html =~ "Referred by"
+    assert html =~ "Or••••-1234"
+    refute html =~ "Orchid-1234"
     refute html =~ "Referred by Mefile"
     refute html =~ ~s(phx-submit="save_referral_code")
   end

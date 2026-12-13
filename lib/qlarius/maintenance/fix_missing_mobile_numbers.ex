@@ -25,7 +25,7 @@ defmodule Qlarius.Maintenance.FixMissingMobileNumbers do
           last_sign_in_at: u.last_sign_in_at
         }
 
-    users = Repo.all(query)
+    users = Enum.map(Repo.all(query), fn user -> %{user | alias: User.mask_alias(user.alias)} end)
 
     IO.puts("\n=== Users without mobile numbers ===")
     IO.puts("Found #{length(users)} users")
@@ -42,7 +42,7 @@ defmodule Qlarius.Maintenance.FixMissingMobileNumbers do
   def fix_user(user_id, mobile_number) do
     user = Repo.get!(User, user_id)
 
-    IO.puts("\n=== Fixing user #{user_id} (#{user.alias}) ===")
+    IO.puts("\n=== Fixing user #{user_id} (#{User.mask_alias(user.alias)}) ===")
     IO.puts("Current mobile_number_encrypted: #{inspect(user.mobile_number_encrypted)}")
     IO.puts("Current mobile_number_hash: #{inspect(user.mobile_number_hash)}")
     IO.puts("New mobile number: #{mobile_number}")
@@ -74,7 +74,7 @@ defmodule Qlarius.Maintenance.FixMissingMobileNumbers do
   def fix_user_dry_run(user_id, mobile_number) do
     user = Repo.get!(User, user_id)
 
-    IO.puts("\n=== DRY RUN: Would fix user #{user_id} (#{user.alias}) ===")
+    IO.puts("\n=== DRY RUN: Would fix user #{user_id} (#{User.mask_alias(user.alias)}) ===")
     IO.puts("Current mobile_number_encrypted: #{inspect(user.mobile_number_encrypted)}")
     IO.puts("Current mobile_number_hash: #{inspect(user.mobile_number_hash)}")
     IO.puts("New mobile number: #{mobile_number}")

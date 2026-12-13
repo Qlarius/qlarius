@@ -50,15 +50,25 @@ defmodule QlariusWeb.Admin.MeFileInspectorLiveTest do
 
   test "lists a MeFile with its tag count and the rich-file average", %{conn: conn, user: user} do
     {:ok, view, html} = live(conn, ~p"/admin/mefile_inspector")
+    masked = Accounts.User.mask_alias(user.alias)
 
+    refute html =~ user.alias
     assert html =~ "6.0"
-    assert row_text(html, user.alias) =~ "6"
+    assert row_text(html, masked) =~ "6"
 
     sorted = view |> element("button", "Tags") |> render_click()
-    assert row_text(sorted, user.alias) =~ "6"
+    assert row_text(sorted, masked) =~ "6"
 
     by_offers = view |> element("button", "Active offers") |> render_click()
-    assert row_text(by_offers, user.alias) =~ "6"
+    assert row_text(by_offers, masked) =~ "6"
+  end
+
+  test "the detail view and page title mask the consumer alias", %{conn: conn, user: user} do
+    {:ok, view, html} = live(conn, ~p"/admin/mefile_inspector/#{user.me_file.id}")
+    masked = Accounts.User.mask_alias(user.alias)
+    assert html =~ masked
+    refute html =~ user.alias
+    assert page_title(view) =~ masked
   end
 
   defp row_text(html, alias) do

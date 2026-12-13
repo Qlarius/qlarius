@@ -75,10 +75,10 @@ defmodule Qlarius.Accounts do
         )
       )
     end)
-    |> Ecto.Multi.insert(:ledger_header, fn %{me_file: me_file} ->
+    |> Ecto.Multi.insert(:ledger_header, fn %{me_file: me_file, user: user} ->
       LedgerHeader.changeset(%LedgerHeader{}, %{
         me_file_id: me_file.id,
-        description: "Wallet for #{attrs[:alias]}",
+        description: "Wallet for #{User.mask_alias(user.alias)}",
         balance: Decimal.new("0.00"),
         balance_payable: Decimal.new("0.00")
       })

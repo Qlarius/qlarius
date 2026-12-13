@@ -150,7 +150,7 @@ defmodule QlariusWeb.Dev.QaiMessagesSimulatorLive do
                 )
               ]}
             >
-              {user.alias} ({user.mobile_number_encrypted})
+              {User.mask_alias(user.alias)} ({user.mobile_number_encrypted})
             </button>
           </div>
 
