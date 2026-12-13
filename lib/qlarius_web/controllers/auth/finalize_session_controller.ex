@@ -70,6 +70,8 @@ defmodule QlariusWeb.Auth.FinalizeSessionController do
                 resume: Map.get(payload, :resume),
                 remember_me: true
               )
+              |> delete_session(Qlarius.Accounts.SignupIntent.session_key())
+              |> delete_session(:user_return_to)
 
             # Widget iframes in cookie-blocking browsers never receive the
             # Set-Cookie above; the socket token carries the session instead.

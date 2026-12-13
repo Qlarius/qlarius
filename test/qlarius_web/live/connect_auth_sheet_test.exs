@@ -192,4 +192,145 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     assert html =~ "Enter a valid 10-digit number."
     assert html =~ "Connect via mobile"
   end
+
+  test "task-first routing sends a new direct account to the task and skips the chooser",
+       %{conn: conn} do
+    previous = Application.get_env(:qlarius, :task_first_routing)
+    Application.put_env(:qlarius, :task_first_routing, true)
+
+    on_exit(fn ->
+      if is_nil(previous),
+        do: Application.delete_env(:qlarius, :task_first_routing),
+        else: Application.put_env(:qlarius, :task_first_routing, previous)
+    end)
+
+    insert_signup_traits()
+
+    {:ok, view, _} = live(conn, ~p"/connect?return_to=/text/qai&utm_brand=sponster")
+    finish_signup(view, "5550109191", "bright-path", "9191")
+
+    refute render(view) =~ "Meet Qai"
+    assert_push_event(view, "qadabra:finalize-auth", %{defer_reconnect: true})
+    assert_push_event(view, "qadabra:complete-auth-reconnect", %{navigate_to: "/text/qai"})
+    assert Accounts.get_user_by_alias("bright-path-9191")
+  end
+
+  test "task-first routing leaves the popup welcome in place", %{conn: conn} do
+    previous = Application.get_env(:qlarius, :task_first_routing)
+    Application.put_env(:qlarius, :task_first_routing, true)
+
+    on_exit(fn ->
+      if is_nil(previous),
+        do: Application.delete_env(:qlarius, :task_first_routing),
+        else: Application.put_env(:qlarius, :task_first_routing, previous)
+    end)
+
+    insert_signup_traits()
+
+    {:ok, view, _} = live(conn, ~p"/connect?popup=1")
+    html = finish_signup(view, "5550109192", "calm-path", "9192")
+
+    assert html =~ "all set"
+    refute html =~ "Meet Qai"
+  end
+
+  test "task-first routing sends a returning direct account back to the task", %{conn: conn} do
+    previous = Application.get_env(:qlarius, :task_first_routing)
+    Application.put_env(:qlarius, :task_first_routing, true)
+
+    on_exit(fn ->
+      if is_nil(previous),
+        do: Application.delete_env(:qlarius, :task_first_routing),
+        else: Application.put_env(:qlarius, :task_first_routing, previous)
+    end)
+
+    {:ok, _} =
+      Accounts.register_new_user(%{
+        alias: "return-#{System.unique_integer([:positive])}",
+        date_of_birth: ~D[1990-01-01],
+        mobile_number: "+15550109193",
+        sex_trait_id: 200_002,
+        age_trait_id: 200_093
+      })
+
+    {:ok, view, _} = live(conn, ~p"/connect?return_to=/wallet")
+    enter_phone(view, "5550109193")
+    html = verify(view)
+
+    assert html =~ "Signing you in"
+    refute html =~ "Meet Qai"
+    assert_push_event(view, "qadabra:finalize-auth", %{defer_reconnect: true})
+    assert_push_event(view, "qadabra:complete-auth-reconnect", %{navigate_to: "/wallet"})
+  end
+
+  test "task-first routing restores a protected page stored before Connect", %{conn: conn} do
+    previous = Application.get_env(:qlarius, :task_first_routing)
+    Application.put_env(:qlarius, :task_first_routing, true)
+
+    on_exit(fn ->
+      if is_nil(previous),
+        do: Application.delete_env(:qlarius, :task_first_routing),
+        else: Application.put_env(:qlarius, :task_first_routing, previous)
+    end)
+
+    insert_signup_traits()
+
+    conn = init_test_session(conn, %{"user_return_to" => "/wallet"})
+    {:ok, view, _} = live(conn, ~p"/connect")
+    finish_signup(view, "5550109194", "steady-path", "9194")
+
+    refute render(view) =~ "Meet Qai"
+    assert_push_event(view, "qadabra:complete-auth-reconnect", %{navigate_to: "/wallet"})
+  end
+
+  defp insert_signup_traits do
+    age = Qlarius.YouData.MeFiles.calculate_age(~D[1990-03-10]) |> to_string()
+
+    unless Repo.get(Trait, 4) do
+      Repo.insert!(%Trait{
+        id: 4,
+        trait_name: "Home Zip Code",
+        input_type: "text",
+        display_order: 1,
+        modified_by: 0,
+        added_by: 0
+      })
+    end
+
+    for {id, parent, name, meta_2} <- [
+          {200_004, 4, "78701", "STANDARD"},
+          {200_094, 93, age, nil}
+        ] do
+      unless Repo.get(Trait, id) do
+        Repo.insert!(%Trait{
+          id: id,
+          parent_trait_id: parent,
+          trait_name: name,
+          meta_1: "Austin, TX",
+          meta_2: meta_2,
+          input_type: "text",
+          display_order: 1,
+          modified_by: 0,
+          added_by: 0
+        })
+      end
+    end
+  end
+
+  defp finish_signup(view, phone, base, number) do
+    enter_phone(view, phone)
+    verify(view)
+    click = fn event, params -> view |> with_target(@sheet) |> render_click(event, params) end
+    click.("signup_intro_continue", %{})
+    click.("select_base_name", %{"base_name" => base})
+    click.("select_number", %{"number" => number})
+    click.("signup_next", %{})
+    click.("select_sex", %{"sex_id" => "200001"})
+    click.("update_birthdate", %{"month" => "03", "day" => "10", "year" => "1990"})
+    click.("lookup_zip_code", %{"zip" => "78701"})
+    click.("signup_next", %{})
+    click.("toggle_confirmation", %{"checked" => "true"})
+    click.("toggle_legal_confirmation", %{"checked" => "true"})
+    click.("submit_signup", %{})
+  end
 end

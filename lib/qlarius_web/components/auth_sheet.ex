@@ -78,6 +78,7 @@ defmodule QlariusWeb.Components.AuthSheet do
   alias Phoenix.LiveView.JS
   alias Qlarius.Accounts
   alias Qlarius.Accounts.AliasGenerator
+  alias Qlarius.Accounts.SignupIntent
   alias Qlarius.Accounts.DevProxySignup
   alias Qlarius.Auth, as: AuthCtx
   alias Qlarius.Auth.AuditLog
@@ -121,7 +122,8 @@ defmodule QlariusWeb.Components.AuthSheet do
      |> assign(:popup, false)
      |> assign(:created_user_alias, nil)
      |> assign(:welcome_show_qai_card, false)
-     |> assign(:essentials_survey_id, nil)}
+     |> assign(:essentials_survey_id, nil)
+     |> assign(:signup_intent, nil)}
   end
 
   @impl true
@@ -171,6 +173,10 @@ defmodule QlariusWeb.Components.AuthSheet do
       |> assign(:user_agent, Map.get(assigns, :user_agent, socket.assigns[:user_agent]))
       |> assign(:connect_brand, connect_brand)
       |> assign(:popup, Map.get(assigns, :popup, socket.assigns[:popup]) == true)
+      |> assign(
+        :signup_intent,
+        Map.get(assigns, :signup_intent, socket.assigns[:signup_intent])
+      )
       |> assign(
         :backdrop_class,
         Map.get(assigns, :backdrop_class, socket.assigns[:backdrop_class]) ||
@@ -833,31 +839,43 @@ defmodule QlariusWeb.Components.AuthSheet do
   end
 
   defp finalize_for_user(socket, user) do
-    token =
-      FinalizeToken.sign(%{
-        user_id: user.id,
-        resume: socket.assigns.resume,
-        surface: surface_to_string(socket.assigns.surface)
-      })
+    token = new_user_finalize_token(socket, user)
 
-    {:noreply,
-     socket
-     |> assign(:state, :finalizing)
-     |> assign(:verification_code_error, nil)
-     |> assign(:finalize_error, nil)
-     |> assign(:signup_error, nil)
-     |> push_event("qadabra:finalize-auth", %{token: token})}
+    socket =
+      socket
+      |> assign(:state, :finalizing)
+      |> assign(:verification_code_error, nil)
+      |> assign(:finalize_error, nil)
+      |> assign(:signup_error, nil)
+
+    if task_first_direct?(socket) do
+      {:noreply,
+       socket
+       |> push_event("qadabra:finalize-auth", %{token: token, defer_reconnect: true})
+       |> push_event("qadabra:complete-auth-reconnect", %{
+         navigate_to: returning_destination(socket)
+       })}
+    else
+      {:noreply, push_event(socket, "qadabra:finalize-auth", %{token: token})}
+    end
+  end
+
+  defp returning_destination(socket) do
+    SignupIntent.destination(socket.assigns[:signup_intent], account: :returning)
   end
 
   defp finalize_new_user_with_welcome(socket, user) do
-    token =
-      FinalizeToken.sign(%{
-        user_id: user.id,
-        resume: socket.assigns.resume,
-        surface: surface_to_string(socket.assigns.surface)
-      })
-
     essentials_id = Qlarius.System.get_global_variable_int("STRONG_START_SURVEY_ID", nil)
+
+    if task_first_direct?(socket) do
+      finalize_new_user_to_destination(socket, user, essentials_id)
+    else
+      show_signup_welcome(socket, user, essentials_id)
+    end
+  end
+
+  defp show_signup_welcome(socket, user, essentials_id) do
+    token = new_user_finalize_token(socket, user)
 
     {:noreply,
      socket
@@ -869,6 +887,42 @@ defmodule QlariusWeb.Components.AuthSheet do
      |> assign(:finalize_error, nil)
      |> assign(:signup_error, nil)
      |> push_event("qadabra:finalize-auth", %{token: token, defer_reconnect: true})}
+  end
+
+  defp finalize_new_user_to_destination(socket, user, essentials_id) do
+    token = new_user_finalize_token(socket, user)
+
+    navigate_to =
+      SignupIntent.destination(socket.assigns[:signup_intent],
+        account: :new,
+        essentials_path: new_user_default_path(essentials_id)
+      )
+
+    {:noreply,
+     socket
+     |> assign(:state, :finalizing)
+     |> assign(:created_user_alias, user.alias)
+     |> assign(:signup_error, nil)
+     |> push_event("qadabra:finalize-auth", %{token: token, defer_reconnect: true})
+     |> push_event("qadabra:complete-auth-reconnect", %{navigate_to: navigate_to})}
+  end
+
+  defp new_user_finalize_token(socket, user) do
+    FinalizeToken.sign(%{
+      user_id: user.id,
+      resume: socket.assigns.resume,
+      surface: surface_to_string(socket.assigns.surface)
+    })
+  end
+
+  defp new_user_default_path(survey_id) when is_integer(survey_id),
+    do: SignupIntent.essentials_path(survey_id)
+
+  defp new_user_default_path(_survey_id), do: "/home"
+
+  defp task_first_direct?(socket) do
+    SignupIntent.routing_enabled?() and socket.assigns.surface == :on_connect_page and
+      socket.assigns.popup != true
   end
 
   # --------------------------------------------------------------------

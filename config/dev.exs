@@ -208,6 +208,8 @@ config :qlarius, :dev_proxy_signup,
 #     (/widgets/arqade/…).
 # Production flags still default off in config.exs until staging
 # promotion.
+config :qlarius, :task_first_routing, true
+
 config :qlarius, :auth_sheet,
   on_qlink_page: true,
   on_qlinkin_bio: true,

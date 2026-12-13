@@ -144,7 +144,7 @@ defmodule QlariusWeb.QaiLinkController do
   end
 
   def connect(conn, _params) do
-    render_handoff(conn, "/connect", %{
+    render_handoff(conn, "/connect?return_to=/text/qai", %{
       title: "Sign in or Create Account — Qadabra",
       description: "Set up or sign in to your Qadabra account in under 2 minutes.",
       image: "/images/og/connect.png"

@@ -12,6 +12,7 @@ defmodule QlariusWeb.ConnectLive do
   """
   use QlariusWeb, :live_view
 
+  alias Qlarius.Accounts.SignupIntent
   alias Qlarius.Qlink.Urls
   alias Qlarius.Referrals.Context, as: ReferralContext
 
@@ -27,6 +28,12 @@ defmodule QlariusWeb.ConnectLive do
         ReferralContext.from_url(Map.get(session, "referral_code")) ||
         ReferralContext.none()
 
+    signup_intent =
+      session
+      |> Map.get(SignupIntent.session_key())
+      |> SignupIntent.from_session()
+      |> SignupIntent.fill_return_to(session["user_return_to"] || session[:user_return_to])
+
     socket =
       socket
       |> assign(:page_title, "Connect")
@@ -34,6 +41,7 @@ defmodule QlariusWeb.ConnectLive do
       |> assign(:popup?, popup?)
       |> assign(:show_auth_sheet, true)
       |> assign(:auth_referral_context, referral_context)
+      |> assign(:signup_intent, signup_intent)
 
     {:ok, socket}
   end
@@ -75,6 +83,7 @@ defmodule QlariusWeb.ConnectLive do
         show={@show_auth_sheet}
         surface={:on_connect_page}
         referral_context={@auth_referral_context}
+        signup_intent={@signup_intent}
         client_ip={assigns[:user_ip] || "0.0.0.0"}
         user_agent={@user_agent}
         connect_brand={:qadabra}
