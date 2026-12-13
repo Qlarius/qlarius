@@ -56,12 +56,50 @@ defmodule Qlarius.Jobs.UpdateAgeTagsWorkerTest do
     end
   end
 
-  defp create_mefile_with_age_tag(dob, age_trait) do
-    {:ok, %{user: user, me_file: me_file}} =
+  defp create_user(opts \\ []) do
+    {:ok, %{user: user}} =
       Accounts.register_new_user(%{
-        alias: "bday-#{System.unique_integer([:positive])}",
-        date_of_birth: dob
+        alias: "owner-#{System.unique_integer([:positive])}",
+        date_of_birth: ~D[1980-04-01]
       })
+
+    case Keyword.get(opts, :timezone) do
+      nil ->
+        user
+
+      timezone ->
+        {:ok, user} = Accounts.update_user(user, %{timezone: timezone})
+        user
+    end
+  end
+
+  defp create_mefile_with_age_tag(dob, age_trait, opts \\ []) do
+    attrs = %{
+      alias: "bday-#{System.unique_integer([:positive])}",
+      date_of_birth: dob
+    }
+
+    attrs =
+      case Keyword.get(opts, :true_user_id) do
+        nil -> attrs
+        true_user_id -> Map.put(attrs, :true_user_id, true_user_id)
+      end
+
+    {:ok, %{user: user, me_file: me_file}} = Accounts.register_new_user(attrs)
+
+    case Keyword.get(opts, :timezone) do
+      nil ->
+        :ok
+
+      timezone ->
+        {:ok, _} = Accounts.update_user(user, %{timezone: timezone})
+    end
+
+    if raw_timezone = Keyword.get(opts, :raw_timezone) do
+      user
+      |> Ecto.Changeset.change(%{timezone: raw_timezone})
+      |> Repo.update!()
+    end
 
     %MeFileTag{}
     |> MeFileTag.changeset(%{
@@ -74,6 +112,10 @@ defmodule Qlarius.Jobs.UpdateAgeTagsWorkerTest do
     |> Repo.insert!()
 
     me_file
+  end
+
+  defp run_scheduled(utc_now) do
+    perform_job(UpdateAgeTagsWorker, %{"scheduled" => true, "utc_now" => utc_now})
   end
 
   defp age_tag_value(me_file_id) do
@@ -129,7 +171,8 @@ defmodule Qlarius.Jobs.UpdateAgeTagsWorkerTest do
     assert age_tag_value(missed_mf.id) == "21"
 
     # Re-running is idempotent (0 updates).
-    assert {:ok, 0} = MeFiles.update_age_tags_for_birthdate(~D[2026-07-15], reference_date: ~D[2026-07-15])
+    assert {:ok, 0} =
+             MeFiles.update_age_tags_for_birthdate(~D[2026-07-15], reference_date: ~D[2026-07-15])
   end
 
   test "updates Feb 29 birthdays on March 1 in non-leap years", %{ages: ages} do
@@ -142,5 +185,167 @@ defmodule Qlarius.Jobs.UpdateAgeTagsWorkerTest do
     assert updated >= 1
     assert age_tag_value(leap_mf.id) == "21"
     assert_enqueued(worker: SyncMeFileToTargetPopulationsWorker, args: %{me_file_id: leap_mf.id})
+  end
+
+  test "age tags flip just after each user's local birthday midnight", %{ages: ages} do
+    eastern = create_mefile_with_age_tag(~D[2005-01-15], ages[20], timezone: "America/New_York")
+    hawaii = create_mefile_with_age_tag(~D[2005-01-15], ages[20], timezone: "America/Honolulu")
+    unset = create_mefile_with_age_tag(~D[2005-01-15], ages[20])
+
+    unknown =
+      create_mefile_with_age_tag(~D[2005-01-15], ages[20], raw_timezone: "Europe/London")
+
+    # 23:05 EST Jan 14, 21:05 PST Jan 14, 19:05 HST Jan 14.
+    assert :ok = run_scheduled("2026-01-15T04:05:00Z")
+    assert age_tag_value(eastern.id) == "20"
+    assert age_tag_value(hawaii.id) == "20"
+    assert age_tag_value(unset.id) == "20"
+    assert age_tag_value(unknown.id) == "20"
+
+    # 00:05 EST. Pacific and Hawaii are still on Jan 14.
+    assert :ok = run_scheduled("2026-01-15T05:05:00Z")
+    assert age_tag_value(eastern.id) == "21"
+    assert age_tag_value(hawaii.id) == "20"
+    assert age_tag_value(unset.id) == "20"
+    assert age_tag_value(unknown.id) == "20"
+
+    # 00:05 PST, which is 22:05 HST on Jan 14. The old job flipped everyone here.
+    assert :ok = run_scheduled("2026-01-15T08:05:00Z")
+    assert age_tag_value(eastern.id) == "21"
+    assert age_tag_value(unset.id) == "21"
+    assert age_tag_value(unknown.id) == "21"
+    assert age_tag_value(hawaii.id) == "20"
+
+    # 00:05 HST.
+    assert :ok = run_scheduled("2026-01-15T10:05:00Z")
+    assert age_tag_value(hawaii.id) == "21"
+  end
+
+  test "catch-up repairs a missed eastern birthday and does not apply a future one", %{
+    ages: ages
+  } do
+    missed = create_mefile_with_age_tag(~D[2005-01-13], ages[20], timezone: "America/New_York")
+    future = create_mefile_with_age_tag(~D[2005-01-16], ages[20], timezone: "America/New_York")
+
+    assert :ok = run_scheduled("2026-01-15T05:05:00Z")
+    assert age_tag_value(missed.id) == "21"
+    assert age_tag_value(future.id) == "20"
+  end
+
+  test "a proxy persona flips on the true user's midnight", %{ages: ages} do
+    eastern = create_user(timezone: "America/New_York")
+    hawaii = create_user(timezone: "America/Honolulu")
+
+    persona =
+      create_mefile_with_age_tag(~D[2005-01-15], ages[20],
+        true_user_id: eastern.id,
+        timezone: "America/Honolulu"
+      )
+
+    Repo.update_all(
+      from(up in Qlarius.Accounts.UserProxy, where: up.proxy_user_id == ^persona.user_id),
+      set: [active: true]
+    )
+
+    # Newer inactive link must not steal the clock from the active Eastern user.
+    {:ok, _} = Accounts.create_proxy_user(hawaii.id, persona.user_id)
+
+    own_hawaii =
+      create_mefile_with_age_tag(~D[2005-01-15], ages[20], timezone: "America/Honolulu")
+
+    assert :ok = run_scheduled("2026-01-15T04:05:00Z")
+    assert age_tag_value(persona.id) == "20"
+
+    # 00:05 EST, still the evening of Jan 14 in Hawaii.
+    assert :ok = run_scheduled("2026-01-15T05:05:00Z")
+    assert age_tag_value(persona.id) == "21"
+    assert age_tag_value(own_hawaii.id) == "20"
+  end
+
+  test "a proxy persona whose true user has no zone uses Pacific", %{ages: ages} do
+    true_user = create_user()
+
+    persona =
+      create_mefile_with_age_tag(~D[2005-01-15], ages[20],
+        true_user_id: true_user.id,
+        timezone: "America/Honolulu"
+      )
+
+    # 00:05 PST is 22:05 HST on Jan 14. Pacific flips; the persona's Hawaii zone would not.
+    assert :ok = run_scheduled("2026-01-15T08:05:00Z")
+    assert age_tag_value(persona.id) == "21"
+  end
+
+  test "eastern midnight follows the DST changeover", %{ages: ages} do
+    spring = create_mefile_with_age_tag(~D[2005-03-08], ages[20], timezone: "America/New_York")
+
+    # March 8 2026 springs forward at 02:00, so midnight is still EST (UTC-5).
+    assert :ok = run_scheduled("2026-03-08T04:05:00Z")
+    assert age_tag_value(spring.id) == "20"
+
+    assert :ok = run_scheduled("2026-03-08T05:05:00Z")
+    assert age_tag_value(spring.id) == "21"
+
+    day_after = create_mefile_with_age_tag(~D[2005-03-09], ages[20], timezone: "America/New_York")
+
+    # March 9 is EDT (UTC-4). 05:05 UTC is 01:05, not midnight.
+    assert :ok = run_scheduled("2026-03-09T05:05:00Z")
+    assert age_tag_value(day_after.id) == "20"
+
+    assert :ok = run_scheduled("2026-03-09T04:05:00Z")
+    assert age_tag_value(day_after.id) == "21"
+
+    fall = create_mefile_with_age_tag(~D[2005-11-02], ages[20], timezone: "America/New_York")
+
+    # Nov 1 2026 falls back at 02:00, so Nov 2 midnight is EST (UTC-5).
+    assert :ok = run_scheduled("2026-11-02T04:05:00Z")
+    assert age_tag_value(fall.id) == "20"
+
+    assert :ok = run_scheduled("2026-11-02T05:05:00Z")
+    assert age_tag_value(fall.id) == "21"
+  end
+
+  test "Arizona stays on standard time when Mountain is on daylight time", %{ages: ages} do
+    denver = create_mefile_with_age_tag(~D[2005-07-15], ages[20], timezone: "America/Denver")
+    arizona = create_mefile_with_age_tag(~D[2005-07-15], ages[20], timezone: "America/Phoenix")
+
+    # 00:05 MDT, 23:05 MST the previous day.
+    assert :ok = run_scheduled("2026-07-15T06:05:00Z")
+    assert age_tag_value(denver.id) == "21"
+    assert age_tag_value(arizona.id) == "20"
+
+    assert :ok = run_scheduled("2026-07-15T07:05:00Z")
+    assert age_tag_value(arizona.id) == "21"
+  end
+
+  test "zones that share an offset flip together", %{ages: ages} do
+    eastern = create_mefile_with_age_tag(~D[2005-07-15], ages[20], timezone: "America/New_York")
+
+    puerto_rico =
+      create_mefile_with_age_tag(~D[2005-07-15], ages[20], timezone: "America/Puerto_Rico")
+
+    central = create_mefile_with_age_tag(~D[2005-07-15], ages[20], timezone: "America/Chicago")
+
+    assert :ok = run_scheduled("2026-07-15T04:05:00Z")
+    assert age_tag_value(eastern.id) == "21"
+    assert age_tag_value(puerto_rico.id) == "21"
+    assert age_tag_value(central.id) == "20"
+  end
+
+  test "date and range args still update every MeFile for a manual backfill", %{ages: ages} do
+    by_date = create_mefile_with_age_tag(~D[2005-06-01], ages[20], timezone: "America/Honolulu")
+
+    assert :ok = perform_job(UpdateAgeTagsWorker, %{"date" => "2026-06-01"})
+    assert age_tag_value(by_date.id) == "21"
+
+    by_range = create_mefile_with_age_tag(~D[2005-06-02], ages[20], timezone: "America/Honolulu")
+
+    assert :ok =
+             perform_job(UpdateAgeTagsWorker, %{
+               "start_date" => "2026-06-02",
+               "end_date" => "2026-06-02"
+             })
+
+    assert age_tag_value(by_range.id) == "21"
   end
 end

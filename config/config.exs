@@ -21,9 +21,9 @@ config :qlarius, Oban,
     {Oban.Plugins.Cron,
      crontab: [
        {"*/5 * * * *", Qlarius.Jobs.ActivatePendingOffersWorker},
-       # Runs at 00:05 America/Los_Angeles year-round (07:05 UTC in PDT, 08:05 UTC in PST).
-       # UpdateAgeTagsWorker checks the Pacific hour so only the midnight slot executes.
-       {"5 7,8 * * *", Qlarius.Jobs.UpdateAgeTagsWorker, args: %{"scheduled" => true}},
+       # Minute 5 of every UTC hour. UpdateAgeTagsWorker updates only MeFiles whose
+       # age-tag clock is in local hour 0 (the true user's zone, or Pacific if unset).
+       {"5 * * * *", Qlarius.Jobs.UpdateAgeTagsWorker, args: %{"scheduled" => true}},
        {"0 2 * * *", Qlarius.Jobs.CleanupInvalidOffersWorker},
        {"0 * * * *", Qlarius.Jobs.BackfillMissingSnapshotsWorker},
        {"4 * * * *", Qlarius.Jobs.SendHourlyAdNotificationsWorker},

@@ -1,30 +1,37 @@
 defmodule Qlarius.Jobs.UpdateAgeTagsWorker do
   @moduledoc """
-  Updates MeFile age tags (Trait parent 93) after midnight Pacific time
-  (`America/Los_Angeles`) so an age tag never flips before a user's birthday in
-  any mainland US time zone.
+  Updates MeFile age tags (Trait parent 93) just after midnight in the time
+  zone that owns the MeFile.
 
-  Because `Oban.Plugins.Cron` runs in UTC, the cron entry fires at both `07:05`
-  and `08:05` UTC with `args: %{"scheduled" => true}` and this worker executes
-  only during hour `0` in `America/Los_Angeles` (00:05 PDT in summer, 00:05 PST
-  in winter), automatically tracking DST.
+  The clock is the true user's `users.timezone` when the MeFile belongs to a
+  proxy persona, and the MeFile user's own zone otherwise. Nil and unknown
+  zones use Pacific (`America/Los_Angeles`). Notification workers are
+  unchanged: they still read a stored zone and fall back to Eastern.
 
-  Scheduled runs sweep the past 7 Pacific dates so any missed day catches up
-  automatically; `MeFiles.update_age_tags_for_birthdate/2` skips MeFiles whose
-  age tag already matches their current age.
+  Oban cron runs in UTC, so this job is scheduled every hour at minute 5. A
+  run updates only the zones whose local hour is 0, which follows DST, and
+  sweeps that local date plus the previous 6 days.
+  `MeFiles.update_age_tags_for_birthdate/2` skips a tag that already matches,
+  so a missed hour or day is repaired on a later midnight and a tag never
+  moves to the older age before that local birthday.
+
+  `%{"date" => "YYYY-MM-DD"}` and
+  `%{"start_date" => ..., "end_date" => ...}` still update every matching
+  MeFile for a manual backfill and do not consult the clock. A job with no
+  args does the same hour-0 sweep as the cron, at the current time.
   """
 
   use Oban.Worker, queue: :default, max_attempts: 3
 
+  alias Qlarius.Timezones
   alias Qlarius.YouData.MeFiles
 
-  @pacific_tz "America/Los_Angeles"
   @catchup_days 6
 
-  def pacific_timezone, do: @pacific_tz
+  def pacific_timezone, do: Timezones.pacific()
 
   def pacific_now(utc_now \\ DateTime.utc_now()) do
-    DateTime.shift_zone!(utc_now, @pacific_tz)
+    DateTime.shift_zone!(utc_now, Timezones.clock_zone(Timezones.pacific()))
   end
 
   def pacific_today(utc_now \\ DateTime.utc_now()) do
@@ -51,34 +58,52 @@ defmodule Qlarius.Jobs.UpdateAgeTagsWorker do
     :ok
   end
 
-  def perform(%Oban.Job{args: %{"scheduled" => true} = args}) do
-    utc_now =
-      case Map.get(args, "utc_now") do
-        iso when is_binary(iso) ->
-          {:ok, dt, _offset} = DateTime.from_iso8601(iso)
-          dt
-
-        _ ->
-          DateTime.utc_now()
-      end
-
-    now = pacific_now(utc_now)
-
-    if now.hour == 0 do
-      today = DateTime.to_date(now)
-      start_date = Date.add(today, -@catchup_days)
-
-      Enum.each(Date.range(start_date, today), fn date ->
-        MeFiles.update_age_tags_for_birthdate(date, reference_date: today)
-      end)
-    end
-
+  def perform(%Oban.Job{args: %{"scheduled" => true}} = job) do
+    sweep_local_midnights(utc_now_from_args(job.args))
     :ok
   end
 
-  def perform(_job) do
-    today = pacific_today()
-    MeFiles.update_age_tags_for_birthdate(today, reference_date: today)
+  def perform(%Oban.Job{} = job) do
+    sweep_local_midnights(utc_now_from_args(job.args))
     :ok
+  end
+
+  defp sweep_local_midnights(utc_now) do
+    utc_now
+    |> zones_at_local_hour(0)
+    |> Enum.group_by(fn zone ->
+      utc_now |> DateTime.shift_zone!(Timezones.clock_zone(zone)) |> DateTime.to_date()
+    end)
+    |> Enum.each(fn {today, zones} ->
+      user_ids = MeFiles.user_ids_for_age_tag_zones(zones)
+
+      if user_ids != [] do
+        start_date = Date.add(today, -@catchup_days)
+
+        Enum.each(Date.range(start_date, today), fn date ->
+          MeFiles.update_age_tags_for_birthdate(date,
+            reference_date: today,
+            user_ids: user_ids
+          )
+        end)
+      end
+    end)
+  end
+
+  defp zones_at_local_hour(utc_now, hour) do
+    Enum.filter(Timezones.iana_names(), fn zone ->
+      DateTime.shift_zone!(utc_now, Timezones.clock_zone(zone)).hour == hour
+    end)
+  end
+
+  defp utc_now_from_args(args) do
+    case Map.get(args, "utc_now") do
+      iso when is_binary(iso) ->
+        {:ok, utc_now, _offset} = DateTime.from_iso8601(iso)
+        utc_now
+
+      _ ->
+        DateTime.utc_now()
+    end
   end
 end
