@@ -2,6 +2,7 @@ defmodule Qlarius.YouData.TraitManager do
   import Ecto.Query, warn: false
 
   alias Qlarius.Repo
+  alias Qlarius.YouData.TraitAudit
   alias Qlarius.YouData.Traits.{Trait, TraitCategory}
   alias Qlarius.YouData.Surveys.{SurveyQuestion, SurveyAnswer}
 
@@ -151,44 +152,59 @@ defmodule Qlarius.YouData.TraitManager do
       |> Map.put("added_by", scope.true_user.id)
       |> Map.put("modified_by", scope.true_user.id)
 
-    case %Trait{}
-         |> Trait.changeset(attrs)
-         |> Repo.insert() do
-      {:ok, trait} ->
-        Qlarius.YouData.TraitAudit.record_changes(%Trait{}, trait, attrs)
-
-        case maybe_ensure_skipped_child(scope, trait, opts) do
-          {:ok, inserted} -> {:ok, %{trait | inserted_children: List.wrap(inserted)}}
-          error -> error
-        end
-
-      error ->
-        error
-    end
+    save_parent(scope, %Trait{}, attrs, opts)
   end
 
   def update_parent_trait(scope, %Trait{} = before, attrs, opts \\ []) do
     attrs = Map.put(attrs, "modified_by", scope.true_user.id)
+    save_parent(scope, before, attrs, opts)
+  end
 
-    case before
-         |> Trait.changeset(attrs)
-         |> Repo.update() do
-      {:ok, trait} ->
-        Qlarius.YouData.TraitAudit.record_changes(before, trait, attrs)
-        sync_child_categories(scope, before, trait)
+  defp save_parent(scope, before, attrs, opts) do
+    save = fn ->
+      changeset = before |> Trait.changeset(attrs) |> check_current_score()
 
-        case maybe_ensure_skipped_child(scope, trait, opts) do
-          {:ok, inserted} -> {:ok, %{trait | inserted_children: List.wrap(inserted)}}
-          error -> error
-        end
+      with {:ok, trait} <- Repo.insert_or_update(changeset),
+           :ok <- TraitAudit.record_changes(before, trait, attrs),
+           :ok <- sync_child_categories(scope, before, trait),
+           {:ok, inserted} <- maybe_ensure_skipped_child(scope, trait, opts) do
+        {:ok, %{trait | inserted_children: List.wrap(inserted)}}
+      end
+    end
 
-      error ->
-        error
+    # Keep the audit entry atomic with the write. Bulk edits and design packs
+    # already own their transaction and collect validation errors themselves.
+    if Repo.in_transaction?(), do: save.(), else: Repo.transact(save)
+  end
+
+  # A LiveView may have been open since before another admin edited the score.
+  # Lock the prior value until the score and its audit entry are both written.
+  defp check_current_score(
+         %{valid?: true, data: %{id: id} = before, changes: %{sensitivity_score: _}} = changeset
+       )
+       when not is_nil(id) do
+    current =
+      Repo.one!(
+        from t in Trait, where: t.id == ^id, select: t.sensitivity_score, lock: "FOR UPDATE"
+      )
+
+    if current == before.sensitivity_score do
+      changeset
+    else
+      Ecto.Changeset.add_error(
+        changeset,
+        :sensitivity_score,
+        "has changed; reload the trait before editing"
+      )
     end
   end
 
+  defp check_current_score(changeset), do: changeset
+
   # Children keep the category they were created with unless this copies the
   # parent's new category onto them. MeFile grouping also prefers the parent.
+  defp sync_child_categories(_scope, %{id: nil}, _parent), do: :ok
+
   defp sync_child_categories(_scope, %{trait_category_id: id}, %{trait_category_id: id}),
     do: :ok
 
@@ -502,6 +518,19 @@ defmodule Qlarius.YouData.TraitManager do
     Repo.all(query)
   end
 
+  def with_sensitivity_scores(_scope, []), do: []
+
+  def with_sensitivity_scores(_scope, results) do
+    ids = Enum.map(results, & &1.trait_id)
+
+    scores =
+      from(t in Trait, where: t.id in ^ids, select: {t.id, t.sensitivity_score})
+      |> Repo.all()
+      |> Map.new()
+
+    Enum.map(results, &Map.put(&1, :sensitivity_score, scores[&1.trait_id]))
+  end
+
   def create_trait_category(scope, attrs) do
     attrs =
       if attrs["display_order"] in [nil, ""] do
@@ -546,10 +575,6 @@ defmodule Qlarius.YouData.TraitManager do
       order =
         if is_integer(attrs["display_order"]), do: attrs["display_order"], else: max_order + 1
 
-      if skipped_tag?(attrs["is_skipped_tag"]) do
-        clear_other_skip_flags(scope, parent.id, nil)
-      end
-
       child_attrs =
         %{
           "trait_name" => attrs["trait_name"],
@@ -565,17 +590,18 @@ defmodule Qlarius.YouData.TraitManager do
           "modified_by" => scope.true_user.id
         }
         |> put_present_meta(attrs)
-        |> then(fn child_attrs ->
-          if Map.has_key?(attrs, "search_terms"),
-            do: Map.put(child_attrs, "search_terms", attrs["search_terms"]),
-            else: child_attrs
-        end)
+        |> Map.merge(Map.take(attrs, ["search_terms", "sensitivity_score"]))
 
-      %Trait{}
-      |> Trait.changeset(child_attrs)
+      changeset = Trait.changeset(%Trait{}, child_attrs)
+
+      if changeset.valid? && child_attrs["is_skipped_tag"] do
+        clear_other_skip_flags(scope, parent.id, nil)
+      end
+
+      changeset
       |> Repo.insert()
       |> tap(fn
-        {:ok, child} -> Qlarius.YouData.TraitAudit.record_changes(%Trait{}, child, child_attrs)
+        {:ok, child} -> TraitAudit.record_changes(%Trait{}, child, child_attrs)
         _ -> :ok
       end)
     end
@@ -691,7 +717,7 @@ defmodule Qlarius.YouData.TraitManager do
 
         case trait |> Trait.changeset(attrs) |> Repo.update() do
           {:ok, updated} ->
-            Qlarius.YouData.TraitAudit.record_changes(trait, updated, attrs)
+            TraitAudit.record_changes(trait, updated, attrs)
             updated
 
           {:error, changeset} ->

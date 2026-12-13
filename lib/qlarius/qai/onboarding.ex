@@ -34,7 +34,6 @@ defmodule Qlarius.Qai.Onboarding do
   alias Qlarius.Sponster.{Offer, Offers}
   alias Qlarius.System, as: QSystem
   alias Qlarius.YouData.MeFiles.{MeFile, MeFileTag}
-  alias Qlarius.YouData.Surveys
   alias Qlarius.YouData.Traits.Trait
 
   @ordered_steps ~w(initial_ads essentials post_essentials_ads tag_goal_25 notifications referrals install_app)
@@ -623,11 +622,7 @@ defmodule Qlarius.Qai.Onboarding do
 
     case survey_id do
       id when is_integer(id) ->
-        parent_ids =
-          id
-          |> Surveys.parent_traits_for_survey_ordered()
-          |> Enum.map(&elem(&1, 0))
-          |> Enum.uniq()
+        parent_ids = id |> TagPriorities.essentials_trait_order() |> Map.keys()
 
         total = length(parent_ids)
 
@@ -675,8 +670,10 @@ defmodule Qlarius.Qai.Onboarding do
     from(mt in MeFileTag,
       join: t in Trait,
       on: t.id == mt.trait_id,
-      where: mt.me_file_id == ^me_file_id,
-      select: count(fragment("COALESCE(?, ?)", t.parent_trait_id, t.id), :distinct)
+      join: parent in Trait,
+      on: parent.id == coalesce(t.parent_trait_id, t.id),
+      where: mt.me_file_id == ^me_file_id and parent.sensitivity_score < 2,
+      select: count(parent.id, :distinct)
     )
     |> Repo.one() || 0
   end

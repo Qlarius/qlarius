@@ -210,10 +210,10 @@ defmodule Qlarius.MeCP.Tools do
         %{
           "preamble" => String.trim(MeCP.do_not_retain_preamble()),
           "form" => args["form"],
-          "trait" => args["trait"] || args["trait_id"],
+          "trait" => elem(question, 1),
           "answer" => encode_answer(answer)
         }
-        |> maybe_add_missing_data_hint(args, answer)
+        |> maybe_add_missing_data_hint(answer)
 
       tool_text(Jason.encode!(envelope))
     else
@@ -226,22 +226,20 @@ defmodule Qlarius.MeCP.Tools do
       {:ok, matches} ->
         envelope = %{
           "preamble" => String.trim(MeCP.do_not_retain_preamble()),
-          "query" => args["query"],
-          "matches" =>
-            Enum.map(matches, fn m ->
-              %{
-                "trait_id" => m.trait_id,
-                "trait" => m.trait,
-                "category" => m.category,
-                "has_data" => m.has_data
-              }
-            end),
-          "guidance" =>
-            "Matches with has_data false are gaps in the MeFile; the top gap has " <>
-              "been noted for the owner in the From Recent Chats survey in their " <>
-              "MeFile Builder. If it fits the conversation, gently let them know " <>
-              "it is waiting there."
+          "matches" => matches
         }
+
+        envelope =
+          if Enum.any?(matches, &(&1.has_data == false)) do
+            Map.put(
+              envelope,
+              "guidance",
+              "Matches with has_data false are gaps in the MeFile. If it fits the " <>
+                "conversation, let the owner know they can add tags in the MeFile Builder."
+            )
+          else
+            envelope
+          end
 
         tool_text(Jason.encode!(envelope))
 
@@ -349,9 +347,9 @@ defmodule Qlarius.MeCP.Tools do
   # An empty answer means the trait exists in the taxonomy but the owner has
   # no tags there: turn the miss into a gentle enrichment nudge the assistant
   # can relay (build plan: every unanswerable question is a capture prompt).
-  defp maybe_add_missing_data_hint(envelope, args, answer) when answer in [false, [], nil] do
+  defp maybe_add_missing_data_hint(envelope, answer) when answer in [false, [], nil] do
     subject =
-      case args["trait"] do
+      case envelope["trait"] do
         name when is_binary(name) and name != "" -> "'#{name}'"
         _ -> "this topic"
       end
@@ -365,7 +363,7 @@ defmodule Qlarius.MeCP.Tools do
     )
   end
 
-  defp maybe_add_missing_data_hint(envelope, _args, _answer), do: envelope
+  defp maybe_add_missing_data_hint(envelope, _answer), do: envelope
 
   defp encode_answer(values) when is_list(values) do
     Enum.map(values, fn %{value: v, confirmed: c} -> %{"value" => v, "confirmed" => c} end)

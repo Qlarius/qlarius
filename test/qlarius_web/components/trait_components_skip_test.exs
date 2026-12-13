@@ -15,11 +15,11 @@ defmodule QlariusWeb.Components.TraitComponentsSkipTest do
     assert html =~ ~s(phx-click="skip_parent_trait")
     assert html =~ ~s(phx-value-id="42")
     assert html =~ ~s(class="mefile-skip self-center")
-    assert html =~ ">Skip<"
+    assert html =~ ~r/>\s*Skip\s*<\/button>/
     refute html =~ "btn-ghost"
   end
 
-  test "blank trait tags place Skip with the shared pill class" do
+  test "blank cards keep the inline Skip button without a sensitivity indicator" do
     html =
       render_component(&TraitComponents.trait_tag/1,
         parent_trait_id: 7,
@@ -31,6 +31,7 @@ defmodule QlariusWeb.Components.TraitComponentsSkipTest do
 
     assert html =~ ~s(phx-click="skip_parent_trait")
     assert html =~ ~s(class="mefile-skip ml-auto")
-    assert html =~ ">Skip<"
+    assert html =~ ~r/>\s*Skip\s*<\/button>/
+    refute html =~ "data-sensitivity-score"
   end
 end

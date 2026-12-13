@@ -10,10 +10,12 @@ defmodule Qlarius.MeCP.Grants do
 
   import Ecto.Query
 
+  alias Qlarius.Accounts
   alias Qlarius.MeCP.AccessLog
   alias Qlarius.MeCP.Capsules.Scope
   alias Qlarius.MeCP.Grants.Grant
   alias Qlarius.Repo
+  alias Qlarius.YouData.Traits.Trait
 
   def get_grant!(id), do: Repo.get!(Grant, id)
 
@@ -54,14 +56,100 @@ defmodule Qlarius.MeCP.Grants do
   def list_grants_for_owner(user_id, me_file_id) do
     Repo.all(
       from g in Grant,
-        where: g.user_id == ^user_id or (is_nil(g.user_id) and g.me_file_id == ^me_file_id),
+        join: file in assoc(g, :me_file),
+        where: coalesce(g.user_id, file.user_id) == ^user_id,
+        where: not is_nil(g.user_id) or g.me_file_id == ^me_file_id,
         order_by: [desc: g.inserted_at],
         preload: [:mecp_client]
     )
   end
 
-  @doc "The grant's scope as a `Capsules.Scope`."
-  def scope(%Grant{} = grant), do: Scope.from_grant(grant.scope)
+  def set_include_very_personal(
+        %Accounts.Scope{true_user: %{id: owner_id}},
+        grant_id,
+        enabled
+      )
+      when is_integer(owner_id) and is_integer(grant_id) and is_boolean(enabled) do
+    Repo.transaction(fn ->
+      grant =
+        Repo.one(
+          from g in Grant,
+            join: file in assoc(g, :me_file),
+            where: g.id == ^grant_id and coalesce(g.user_id, file.user_id) == ^owner_id,
+            lock: fragment("FOR UPDATE OF ?", g)
+        )
+
+      case grant && check(grant, :vault) do
+        nil -> Repo.rollback(:not_found)
+        {:error, reason} -> Repo.rollback(reason)
+        :ok when grant.include_very_personal == enabled -> grant
+        :ok -> update_sensitivity!(grant, owner_id, enabled)
+      end
+    end)
+  end
+
+  def set_include_very_personal(_, _, _), do: {:error, :not_found}
+
+  defp update_sensitivity!(grant, owner_id, enabled) do
+    updated = grant |> Ecto.Changeset.change(include_very_personal: enabled) |> Repo.update!()
+
+    AccessLog.record!(
+      updated,
+      "sensitivity_change",
+      AccessLog.digest({:include_very_personal, grant.id, enabled}),
+      %{"actor_user_id" => owner_id, "include_very_personal" => enabled}
+    )
+
+    updated
+  end
+
+  # A long-lived chat can hold an old grant. Reload its settings for every read.
+  def authorize(%Grant{id: id}, kind, now) when is_integer(id) do
+    with %Grant{} = current <- Repo.get(Grant, id),
+         :ok <- check_access(current, kind, now) do
+      scope = Scope.from_grant(current.scope)
+      {:ok, current, %{scope | include_very_personal: current.include_very_personal}}
+    else
+      nil -> {:error, :revoked}
+      {:error, _} = error -> error
+    end
+  end
+
+  def authorize(%Grant{}, _kind, _now), do: {:error, :revoked}
+
+  defp check_access(grant, :suggestion, now), do: check(grant, :vault, now)
+
+  defp check_access(grant, kind, now) do
+    with :ok <- check(grant, kind, now), do: check_budget(grant, now)
+  end
+
+  @doc "The current grant scope, closed if the grant no longer permits reads."
+  def scope(%Grant{} = grant) do
+    case authorize(grant, :rerank, DateTime.utc_now()) do
+      {:ok, _, scope} -> scope
+      {:error, _} -> Scope.new(trait_ids: [])
+    end
+  end
+
+  def scope(nil), do: Scope.all()
+
+  def allowed_trait_ids(grant_or_scope, ids \\ :all)
+
+  def allowed_trait_ids(%Scope{} = scope, ids) do
+    parents =
+      from t in Trait,
+        where: is_nil(t.parent_trait_id),
+        select: map(t, [:id, :parent_trait_id, :trait_category_id, :sensitivity_score])
+
+    query = if ids == :all, do: parents, else: where(parents, [t], t.id in ^ids)
+
+    for trait <- Repo.all(query),
+        Scope.allows_trait?(scope, trait),
+        into: MapSet.new(),
+        do: trait.id
+  end
+
+  def allowed_trait_ids(grant, ids), do: allowed_trait_ids(scope(grant), ids)
 
   @doc """
   Issues (or rotates) the grant-bound MCP bearer token. Returns

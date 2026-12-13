@@ -75,23 +75,30 @@ paths:
           schema: {type: boolean}
       responses:
         "200":
-          description: Active parents unless include_inactive is set
+          description: Parents with sensitivity_score, active only unless include_inactive is set
   /api/admin/traits/{id}:
     get:
       summary: Parent detail including inactive children, tag counts, and survey texts
       responses:
         "200":
-          description: Parent detail
+          description: Parent detail including sensitivity_score
     patch:
       summary: Update a parent trait, or update a child trait by id
       description: >
         If {id} is a parent id, updates the parent fields.
         If {id} is a child id, updates the child fields, including is_exclusive.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sensitivity_score: {$ref: '#/components/schemas/SensitivityScore'}
       responses:
         "200":
           description: Updated parent detail (for parents) or updated child detail (for children)
         "422":
-          description: Protected parent, invalid input_type, or multiple tags without force
+          description: Protected parent, invalid input_type or sensitivity_score, or multiple tags without force
   /api/admin/traits/design_packs:
     post:
       summary: Create or reform a parent with children and survey copy
@@ -124,6 +131,7 @@ paths:
                     display_order: {type: integer}
                     is_active: {type: boolean}
                     has_search_filter: {type: boolean}
+                    sensitivity_score: {$ref: '#/components/schemas/SensitivityScore'}
                     meta_1: {type: string, nullable: true}
                     meta_2: {type: string, nullable: true}
                     meta_3: {type: string, nullable: true}
@@ -226,8 +234,14 @@ paths:
         "200":
           description: >
             Categories, parents, and active children. Each parent includes
-            active_survey_ids, the surveys with active true that present
+            sensitivity_score and active_survey_ids, the surveys with active true that present
             that parent's question.
+  /api/admin/traits_catalog_with_relationships:
+    get:
+      summary: Active catalog with sibling conflicts
+      responses:
+        "200":
+          description: Same as traits_catalog, with sensitivity_score and exclusive_child_ids on each parent
   /api/admin/surveys:
     get:
       summary: List surveys with question membership order
@@ -270,6 +284,14 @@ paths:
         "200":
           description: Updated answer
 components:
+  schemas:
+    SensitivityScore:
+      type: integer
+      enum: [0, 1, 2]
+      description: >
+        Parent only. How private a tag may feel, not how it is protected.
+        0 Everyday (default), 1 Personal, 2 Very personal.
+        Omit to preserve the current score. Send 0 to reset it.
   securitySchemes:
     bearerAuth:
       type: http

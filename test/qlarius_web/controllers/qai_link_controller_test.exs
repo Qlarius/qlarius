@@ -61,6 +61,27 @@ defmodule QlariusWeb.QaiLinkControllerTest do
   end
 
   describe "GET /go/trait/:id" do
+    test "sensitive topic previews keep the Builder destination without naming the topic",
+         %{trait: trait} do
+      for score <- [1, 2] do
+        Repo.update!(Ecto.Changeset.change(trait, sensitivity_score: score))
+
+        conn =
+          build_conn()
+          |> put_req_header("user-agent", @imessage_ua)
+          |> get(~p"/go/trait/#{trait.id}")
+
+        refute html_response(conn, 200) =~ trait.trait_name
+
+        assert_public_og_handoff(
+          conn,
+          "/me_file_builder?trait_id=#{trait.id}",
+          "MeFile Builder — Qadabra",
+          "/images/og/mefile.png"
+        )
+      end
+    end
+
     test "serves cookie-free 200 OG card with instant JS redirect for both Safari and crawler UAs",
          %{trait: trait} do
       for ua <- [@browser_ua, @imessage_ua] do

@@ -33,6 +33,120 @@ defmodule QlariusWeb.Api.Admin.TraitControllerTest do
 
   defp authed(token), do: build_conn() |> put_req_header("authorization", "Bearer #{token}")
 
+  test "parent sensitivity is returned by list, detail, search, and both catalogs", ctx do
+    path = ~p"/api/admin/traits/#{ctx.crafts.id}"
+
+    assert %{"sensitivity_score" => 2} =
+             ctx.token
+             |> authed()
+             |> patch(path, %{"sensitivity_score" => 2})
+             |> json_response(200)
+
+    assert %{"sensitivity_score" => 2} =
+             ctx.token |> authed() |> get(path) |> json_response(200)
+
+    list = ctx.token |> authed() |> get(~p"/api/admin/traits") |> json_response(200)
+    assert Enum.find(list["traits"], &(&1["id"] == ctx.crafts.id))["sensitivity_score"] == 2
+
+    search =
+      ctx.token |> authed() |> get(~p"/api/admin/trait_search?q=pottery") |> json_response(200)
+
+    hit = Enum.find(search["results"], &(&1["trait_id"] == ctx.crafts.id))
+    assert hit["sensitivity_score"] == 2
+    assert hit["score"] > 2
+
+    for catalog <- [
+          ~p"/api/admin/traits_catalog",
+          ~p"/api/admin/traits_catalog_with_relationships"
+        ] do
+      body = ctx.token |> authed() |> get(catalog) |> json_response(200)
+
+      parent =
+        body["trait_categories"]
+        |> Enum.flat_map(& &1["parent_traits"])
+        |> Enum.find(&(&1["id"] == ctx.crafts.id))
+
+      assert parent["sensitivity_score"] == 2
+      refute Enum.any?(parent["children"], &Map.has_key?(&1, "sensitivity_score"))
+    end
+  end
+
+  test "PATCH audits actual sensitivity changes, including zero, and preserves omitted scores",
+       ctx do
+    for {attrs, score} <- [
+          {%{"sensitivity_score" => 1}, 1},
+          {%{"meta_1" => "unchanged sensitivity"}, 1},
+          {%{"sensitivity_score" => 1}, 1},
+          {%{"sensitivity_score" => 0}, 0}
+        ] do
+      assert %{"sensitivity_score" => ^score} =
+               ctx.token
+               |> authed()
+               |> patch(~p"/api/admin/traits/#{ctx.crafts.id}", attrs)
+               |> json_response(200)
+    end
+
+    body =
+      ctx.token
+      |> authed()
+      |> get(~p"/api/admin/audit_log?trait_id=#{ctx.crafts.id}")
+      |> json_response(200)
+
+    assert [
+             %{
+               "token_label" => "test",
+               "before" => %{"sensitivity_score" => 1},
+               "after" => %{"sensitivity_score" => 0}
+             },
+             %{
+               "token_label" => "test",
+               "before" => %{"sensitivity_score" => 0},
+               "after" => %{"sensitivity_score" => 1}
+             }
+           ] = Enum.filter(body["entries"], &(&1["action"] == "sensitivity_score"))
+  end
+
+  test "invalid parent scores and nonzero child scores return field errors", ctx do
+    for {path, value} <- [
+          {~p"/api/admin/traits/#{ctx.crafts.id}", nil},
+          {~p"/api/admin/traits/#{ctx.crafts.id}", 3},
+          {~p"/api/admin/traits/#{ctx.pottery.id}", 1},
+          {~p"/api/admin/traits/#{ctx.crafts.id}/children/#{ctx.pottery.id}", 2}
+        ] do
+      assert %{"errors" => %{"sensitivity_score" => [_ | _]}} =
+               ctx.token
+               |> authed()
+               |> patch(path, %{"sensitivity_score" => value})
+               |> json_response(422)
+    end
+
+    assert Repo.reload!(ctx.crafts).sensitivity_score == 0
+    assert Repo.reload!(ctx.pottery).sensitivity_score == 0
+  end
+
+  test "a design pack can preview a score without committing it or its audit entry", ctx do
+    params = %{
+      "mode" => "reform",
+      "parent" => %{"id" => ctx.crafts.id, "sensitivity_score" => 2},
+      "survey_question" => %{"text" => "Which crafts interest you?"},
+      "children" => [%{"id" => ctx.pottery.id, "trait_name" => "Pottery"}]
+    }
+
+    for dry_run <- [true, false] do
+      assert %{"sensitivity_score" => 2} =
+               ctx.token
+               |> authed()
+               |> post(~p"/api/admin/traits/design_packs", Map.put(params, "dry_run", dry_run))
+               |> json_response(200)
+
+      assert Repo.reload!(ctx.crafts).sensitivity_score == if(dry_run, do: 0, else: 2)
+      entries = Qlarius.YouData.TraitAudit.list(ctx.crafts.id)
+
+      assert Enum.count(entries, &(&1.action == "sensitivity_score")) ==
+               if(dry_run, do: 0, else: 1)
+    end
+  end
+
   test "search terms are written and read on parents and children", ctx do
     body =
       ctx.token

@@ -24,6 +24,7 @@ defmodule Qlarius.Qai do
   alias Qlarius.Qai.Messaging.Connection
   alias Qlarius.Qai.Onboarding
   alias Qlarius.Qai.TagIntegrity
+  alias Qlarius.Qai.TagPolicy
   alias Qlarius.Qai.TagPriorities
   alias Qlarius.Qai.WalletTools
   alias Qlarius.Repo
@@ -163,8 +164,69 @@ defmodule Qlarius.Qai do
         end
 
       name, input ->
-        envelope = Qlarius.MeCP.Tools.call(grant, name, input)
-        {Qlarius.MeCP.Tools.result_text(envelope), Qlarius.MeCP.Tools.error?(envelope)}
+        mecp_tool(grant, name, input, :relative)
+    end
+  end
+
+  def mecp_tool(grant, "suggest_tag", input, style) do
+    cond do
+      TagPolicy.skip_only?(input["values"]) ->
+        {"Skipped without saving a tag.", false}
+
+      parent = TagPolicy.effective_parent(input) ->
+        case TagPolicy.check(MeCP.effective_me_file_id(grant), parent) do
+          :ok -> call_mecp(grant, "suggest_tag", Map.put(input, "trait_id", parent.id))
+          {:builder, id} -> {TagPolicy.handoff(id, style), :handoff}
+        end
+
+      true ->
+        call_mecp(grant, "suggest_tag", input)
+    end
+  end
+
+  def mecp_tool(grant, name, input, style) when name in ["ask_me", "search_traits"] do
+    ref = if name == "search_traits", do: %{"trait" => input["query"]}, else: input
+    me_file_id = MeCP.effective_me_file_id(grant)
+    parent = TagPolicy.effective_parent(ref)
+
+    cond do
+      parent && TagPolicy.check(me_file_id, parent) != :ok ->
+        {TagPolicy.handoff(parent.id, style), :handoff}
+
+      id = name == "search_traits" && TagPolicy.search_handoff(me_file_id, grant, input["query"]) ->
+        {TagPolicy.handoff(id, style), :handoff}
+
+      true ->
+        call_mecp(grant, name, input)
+    end
+  end
+
+  def mecp_tool(grant, name, input, _style), do: call_mecp(grant, name, input)
+
+  defp call_mecp(grant, name, input) do
+    if qai_grant?(grant) do
+      envelope = MeCP.Tools.call(grant, name, input)
+      {MeCP.Tools.result_text(envelope), MeCP.Tools.error?(envelope)}
+    else
+      {"MeFile data is unavailable here.", true}
+    end
+  end
+
+  # Only Qai's own connection can expand its context. The gateway reloads
+  # that connection's current settings, even for an already-open chat.
+  defp qai_grant?(grant) do
+    Repo.exists?(
+      from g in Grants.Grant,
+        join: c in assoc(g, :mecp_client),
+        where: g.id == ^grant.id and c.client_type == "qai" and c.name == @client_name
+    )
+  end
+
+  defp request_capsule(grant, opts) do
+    if qai_grant?(grant) do
+      MeCP.request_capsule(grant, Keyword.put(opts, :title, "MeFile capsule"))
+    else
+      {:error, :out_of_scope}
     end
   end
 
@@ -254,7 +316,7 @@ defmodule Qlarius.Qai do
   def system_prompt(grant, opts \\ []) do
     guides_section = Guides.format_prompt_section()
 
-    case MeCP.request_capsule(grant, Keyword.put(opts, :title, "MeFile capsule")) do
+    case request_capsule(grant, opts) do
       {:ok, rendered} ->
         integrity_section = format_integrity_warnings_prompt(grant, :relative)
         priorities_section = format_high_value_tags_prompt(grant, :relative)
@@ -370,7 +432,17 @@ defmodule Qlarius.Qai do
     {connection_opt, opts} = Keyword.pop(opts, :connection, :lookup)
     {true_user_opt, capsule_opts} = Keyword.pop(opts, :true_user)
     guides_section = Guides.format_prompt_section()
-    pending_section = format_pending_proposal_prompt(pending_proposal)
+
+    pending_section =
+      case Messaging.Tools.validate_pending(
+             MeCP.effective_me_file_id(grant),
+             grant,
+             pending_proposal
+           ) do
+        {:ok, proposal} -> format_pending_proposal_prompt(proposal)
+        _ -> nil
+      end
+
     proactive_section = format_proactive_pings_prompt(grant, connection_opt)
     onboarding_section = format_onboarding_prompt(grant, connection_opt, true_user_opt)
     connectors_section = format_external_connectors_prompt(grant, :absolute)
@@ -378,7 +450,7 @@ defmodule Qlarius.Qai do
     integrity_section = format_integrity_warnings_prompt(grant, :absolute)
     priorities_section = format_high_value_tags_prompt(grant, :absolute)
 
-    case MeCP.request_capsule(grant, Keyword.put(capsule_opts, :title, "MeFile capsule")) do
+    case request_capsule(grant, capsule_opts) do
       {:ok, rendered} ->
         {:ok,
          [
@@ -587,8 +659,6 @@ defmodule Qlarius.Qai do
            "trait_name" => trait_name
          } = proposal
        ) do
-    summary = proposal["summary"] || "Flagged tag conflict"
-
     url_note =
       if is_binary(proposal["builder_url"]),
         do: "\nIn-app edit link: #{proposal["builder_url"]}",
@@ -596,7 +666,7 @@ defmodule Qlarius.Qai do
 
     """
     PENDING INTEGRITY CONFIRMATION (CONFLICT):
-    Trait: #{trait_name} — #{summary}#{url_note}
+    Trait: #{trait_name} — Flagged tag conflict#{url_note}
     - If the user confirms both tags are accurate ("Confirm", "Yes", "Keep both"), call confirm_tag(confirm: true).
     - If they want to change a tag, call get_trait_options and propose_tag with the corrected values.
     - If they decline or want to skip ("No", "Later"), call confirm_tag(confirm: false).

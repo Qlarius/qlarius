@@ -27,6 +27,7 @@ defmodule QlariusWeb.Api.Admin.TraitController do
             id: trait.id,
             trait_name: trait.trait_name,
             input_type: trait.input_type,
+            sensitivity_score: trait.sensitivity_score,
             is_active: trait.is_active,
             display_order: trait.display_order,
             trait_category_id: trait.trait_category_id,
@@ -60,7 +61,9 @@ defmodule QlariusWeb.Api.Admin.TraitController do
             {:error, :empty_query} -> []
           end
 
-        json(conn, %{results: results})
+        json(conn, %{
+          results: TraitManager.with_sensitivity_scores(conn.assigns.current_scope, results)
+        })
 
       :error ->
         conn
@@ -289,7 +292,7 @@ defmodule QlariusWeb.Api.Admin.TraitController do
       "trait_name" => String.trim(name),
       "display_order" => integer(child["display_order"])
     }
-    |> put_meta(child)
+    |> TraitDesign.put_metadata(child)
     |> put_skip_flag(child)
     |> put_exclusive(child)
     |> put_search_terms(child)
@@ -347,7 +350,7 @@ defmodule QlariusWeb.Api.Admin.TraitController do
     |> Map.take(["trait_name", "input_type", "trait_category_id", "display_order", "is_active"])
     |> Enum.reject(fn {_k, v} -> v == nil end)
     |> Map.new()
-    |> put_meta(params)
+    |> TraitDesign.put_metadata(params)
     |> put_search_filter(params)
     |> put_search_terms(params)
     |> put_quality(params)
@@ -435,7 +438,7 @@ defmodule QlariusWeb.Api.Admin.TraitController do
     |> Map.take(["trait_name", "display_order", "is_active", "is_skipped_tag"])
     |> Enum.reject(fn {_k, v} -> v == nil end)
     |> Map.new()
-    |> put_meta(params)
+    |> TraitDesign.put_metadata(params)
     |> put_search_terms(params)
     |> put_exclusive(params)
     |> put_sent_count_rules(params)
@@ -461,27 +464,6 @@ defmodule QlariusWeb.Api.Admin.TraitController do
       attrs
     end
   end
-
-  defp put_meta(attrs, params) do
-    Enum.reduce(["meta_1", "meta_2", "meta_3"], attrs, fn key, acc ->
-      if Map.has_key?(params, key) do
-        Map.put(acc, key, meta_value(params[key]))
-      else
-        acc
-      end
-    end)
-  end
-
-  defp meta_value(nil), do: nil
-
-  defp meta_value(value) when is_binary(value) do
-    case String.trim(value) do
-      "" -> nil
-      trimmed -> trimmed
-    end
-  end
-
-  defp meta_value(_), do: nil
 
   defp truthy?(value), do: value in [true, "true", "1", 1]
 

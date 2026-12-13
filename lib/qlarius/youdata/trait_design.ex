@@ -162,7 +162,7 @@ defmodule Qlarius.YouData.TraitDesign do
         "display_order" => integer(params["display_order"]),
         "is_active" => active_flag(params, true)
       }
-      |> put_meta(params)
+      |> put_metadata(params)
       |> put_search_filter(params)
       |> put_search_terms(params)
       |> put_skip_controls(params),
@@ -205,7 +205,7 @@ defmodule Qlarius.YouData.TraitDesign do
       scope,
       parent,
       attrs
-      |> put_meta(params)
+      |> put_metadata(params)
       |> put_search_filter(params)
       |> put_search_terms(params)
       |> put_skip_controls(params),
@@ -241,7 +241,7 @@ defmodule Qlarius.YouData.TraitDesign do
               TraitManager.create_child_trait(
                 scope,
                 parent,
-                put_meta(
+                put_metadata(
                   %{
                     "trait_name" => string(name),
                     "display_order" => integer(params["display_order"]),
@@ -273,7 +273,7 @@ defmodule Qlarius.YouData.TraitDesign do
                   scope,
                   child,
                   attrs
-                  |> put_meta(params)
+                  |> put_metadata(params)
                   |> put_skip_flag(params)
                   |> put_exclusive(params)
                   |> put_search_terms(params)
@@ -428,6 +428,7 @@ defmodule Qlarius.YouData.TraitDesign do
       id: parent.id,
       trait_name: parent.trait_name,
       input_type: parent.input_type,
+      sensitivity_score: parent.sensitivity_score,
       is_active: parent.is_active,
       display_order: parent.display_order,
       trait_category_id: parent.trait_category_id,
@@ -533,7 +534,10 @@ defmodule Qlarius.YouData.TraitDesign do
     end
   end
 
-  defp put_meta(attrs, params) do
+  def put_metadata(attrs, params) do
+    # Preserve explicit nulls and child submissions for changeset validation.
+    attrs = Map.merge(attrs, Map.take(params, ["sensitivity_score"]))
+
     Enum.reduce(["meta_1", "meta_2", "meta_3"], attrs, fn key, acc ->
       if Map.has_key?(params, key) do
         Map.put(acc, key, meta_value(params[key]))

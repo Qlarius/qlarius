@@ -6,12 +6,14 @@ defmodule QlariusWeb.MeFileLive do
   alias Qlarius.YouData.MeFiles
   alias Qlarius.YouData.QualityConfirmations
   alias Qlarius.YouData.TagQuality
+  alias QlariusWeb.Live.Helpers.TagSensitivity
   alias QlariusWeb.Live.Helpers.ZipCodeLookup
 
   import QlariusWeb.MeFileHTML
   import QlariusWeb.PWAHelpers
 
   on_mount {QlariusWeb.DetectMobile, :detect_mobile}
+  on_mount {TagSensitivity, :request_metadata}
 
   @impl true
   def render(assigns) do
@@ -24,6 +26,7 @@ defmodule QlariusWeb.MeFileLive do
             me_file_id={@current_scope.user.me_file.id}
             selected_ids={@selected_child_trait_ids || []}
             show_modal={@show_modal}
+            show_sensitivity_notice={@show_sensitivity_notice}
             show_delete_confirm={@show_delete_confirm}
             show_skip_conflict={@show_skip_conflict}
             show_empty_selection={@show_empty_selection}
@@ -132,6 +135,7 @@ defmodule QlariusWeb.MeFileLive do
       |> assign(:show_delete_confirm, false)
       |> assign(:show_skip_conflict, false)
       |> assign(:show_empty_selection, false)
+      |> TagSensitivity.check_editor()
       |> ZipCodeLookup.initialize_zip_lookup_assigns()
       |> push_event("scroll-tag-list-to-top", %{})
 
@@ -175,7 +179,11 @@ defmodule QlariusWeb.MeFileLive do
   end
 
   def handle_event("begin_tag_edit", _params, socket) do
-    {:noreply, assign(socket, :tag_modal_mode, "edit")}
+    {:noreply, socket |> assign(:tag_modal_mode, "edit") |> TagSensitivity.check_editor()}
+  end
+
+  def handle_event("start_tagging", _params, socket) do
+    {:noreply, TagSensitivity.start_tagging(socket, "me_file")}
   end
 
   def handle_event("confirm_tag_accuracy", _params, socket) do
@@ -426,6 +434,7 @@ defmodule QlariusWeb.MeFileLive do
       |> assign(:trait_in_edit_values, [])
       |> assign(:selected_child_trait_ids, [])
       |> assign(:show_modal, false)
+      |> assign(:show_sensitivity_notice, false)
       |> assign(:show_delete_confirm, false)
       |> assign(:show_skip_conflict, false)
       |> assign(:show_empty_selection, false)
@@ -525,7 +534,7 @@ defmodule QlariusWeb.MeFileLive do
           %{}
       end
 
-    :ok =
+    result =
       MeFiles.create_replace_mefile_tags(
         socket.assigns.current_scope.user.me_file.id,
         trait_id,
@@ -534,29 +543,38 @@ defmodule QlariusWeb.MeFileLive do
         id_to_name_map
       )
 
+    {:noreply, after_tag_save(socket, result, trait_id, child_trait_ids)}
+  end
+
+  defp after_tag_save(socket, {:error, :sensitivity_notice_required}, trait_id, selected_ids) do
+    TagSensitivity.blocked_save(socket, trait_id, selected_ids)
+  end
+
+  defp after_tag_save(socket, {:error, _reason}, _trait_id, _selected_ids) do
+    put_flash(socket, :error, "Could not save these tags. Please try again.")
+  end
+
+  defp after_tag_save(socket, :ok, trait_id, _selected_ids) do
     me_file_id = socket.assigns.current_scope.user.me_file.id
     updated_parent_tuple = MeFiles.parent_trait_with_tags_for_mefile(me_file_id, trait_id)
 
-    socket =
-      socket
-      |> update(:me_file_tag_map_by_category_trait_tag, fn cat_map ->
-        Enum.map(cat_map, fn {category, parent_traits} ->
-          {category,
-           Enum.map(parent_traits, fn
-             {id, _name, _order, _tags} when id == trait_id -> updated_parent_tuple
-             other -> other
-           end)}
-        end)
+    socket
+    |> update(:me_file_tag_map_by_category_trait_tag, fn cat_map ->
+      Enum.map(cat_map, fn {category, parent_traits} ->
+        {category,
+         Enum.map(parent_traits, fn
+           {id, _name, _order, _tags} when id == trait_id -> updated_parent_tuple
+           other -> other
+         end)}
       end)
-      |> assign(:selected_child_trait_ids, Enum.map(elem(updated_parent_tuple, 3), &elem(&1, 0)))
-      |> assign(:show_modal, false)
-      |> assign(:show_delete_confirm, false)
-      |> assign(:show_skip_conflict, false)
-      |> assign_tag_quality()
-      |> assign_filtered_tag_display()
-      |> push_event("animate_trait", %{trait_id: trait_id, delay_ms: 250, value: "update_pulse"})
-
-    {:noreply, socket}
+    end)
+    |> assign(:selected_child_trait_ids, Enum.map(elem(updated_parent_tuple, 3), &elem(&1, 0)))
+    |> assign(:show_modal, false)
+    |> assign(:show_delete_confirm, false)
+    |> assign(:show_skip_conflict, false)
+    |> assign_tag_quality()
+    |> assign_filtered_tag_display()
+    |> push_event("animate_trait", %{trait_id: trait_id, delay_ms: 250, value: "update_pulse"})
   end
 
   defp skip_unanswered_parent(socket, parent_id) do
@@ -579,7 +597,7 @@ defmodule QlariusWeb.MeFileLive do
         socket
 
       true ->
-        :ok =
+        result =
           MeFiles.create_replace_mefile_tags(
             me_file_id,
             parent_id,
@@ -587,25 +605,7 @@ defmodule QlariusWeb.MeFileLive do
             socket.assigns.current_scope.user.id
           )
 
-        updated_parent_tuple = MeFiles.parent_trait_with_tags_for_mefile(me_file_id, parent_id)
-
-        socket
-        |> update(:me_file_tag_map_by_category_trait_tag, fn cat_map ->
-          Enum.map(cat_map, fn {category, parent_traits} ->
-            {category,
-             Enum.map(parent_traits, fn
-               {id, _name, _order, _tags} when id == parent_id -> updated_parent_tuple
-               other -> other
-             end)}
-          end)
-        end)
-        |> assign_tag_quality()
-        |> assign_filtered_tag_display()
-        |> push_event("animate_trait", %{
-          trait_id: parent_id,
-          delay_ms: 250,
-          value: "update_pulse"
-        })
+        after_tag_save(socket, result, parent_id, [skip.id])
     end
   end
 

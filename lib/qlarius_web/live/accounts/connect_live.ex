@@ -16,7 +16,7 @@ defmodule QlariusWeb.ConnectLive do
   alias Qlarius.Referrals.Context, as: ReferralContext
 
   on_mount {QlariusWeb.DetectMobile, :detect_mobile}
-  on_mount {QlariusWeb.GetUserIP, :assign_ip}
+  on_mount {QlariusWeb.Live.Helpers.TagSensitivity, :request_metadata}
 
   def mount(params, session, socket) do
     return_to = Urls.sanitize_return_to(Map.get(params, "return_to"))
@@ -76,6 +76,7 @@ defmodule QlariusWeb.ConnectLive do
         surface={:on_connect_page}
         referral_context={@auth_referral_context}
         client_ip={assigns[:user_ip] || "0.0.0.0"}
+        user_agent={@user_agent}
         connect_brand={:qadabra}
         popup={@popup?}
         on_cancel={JS.push("close_auth_sheet")}

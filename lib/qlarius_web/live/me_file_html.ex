@@ -5,6 +5,8 @@ defmodule QlariusWeb.MeFileHTML do
   alias Qlarius.YouData.TraitSearch
   alias QlariusWeb.Components.Targeting
 
+  import QlariusWeb.SensitivityComponents
+
   embed_templates "me_file_html/*"
 
   def quality_entry(_quality, nil), do: nil
@@ -156,7 +158,7 @@ defmodule QlariusWeb.MeFileHTML do
     quality
     |> conflict_reasons()
     |> Enum.group_by(& &1.tag.parent_id)
-    |> Enum.map(fn {_id, reasons} ->
+    |> Enum.map(fn {id, reasons} ->
       tags = Enum.map(reasons, & &1.tag)
 
       values =
@@ -178,7 +180,7 @@ defmodule QlariusWeb.MeFileHTML do
         |> Enum.uniq_by(& &1.relationship_id)
 
       %{
-        parent_id: hd(tags).parent_id,
+        parent_id: id,
         parent: hd(tags).parent,
         value: Enum.join(values, " · "),
         reasons: texts,
@@ -281,6 +283,7 @@ defmodule QlariusWeb.MeFileHTML do
   attr :me_file_id, :integer, required: true
   attr :selected_ids, :list, default: []
   attr :show_modal, :boolean, default: false
+  attr :show_sensitivity_notice, :boolean, default: false
   attr :show_delete_confirm, :boolean, default: false
   attr :show_skip_conflict, :boolean, default: false
   attr :show_empty_selection, :boolean, default: false
@@ -315,7 +318,8 @@ defmodule QlariusWeb.MeFileHTML do
         @dual_pane && "modal-dual-pane",
         @show_modal && "modal-open"
       ]}
-      aria-hidden={not @show_modal}
+      aria-hidden={not @show_modal or @show_sensitivity_notice}
+      inert={not @show_modal or @show_sensitivity_notice}
     >
       <div class="modal-backdrop tag-edit-modal__backdrop">
         <button type="button" phx-click="close_modal" aria-label="Close modal">
@@ -352,6 +356,11 @@ defmodule QlariusWeb.MeFileHTML do
               </span>
             </div>
           </div>
+          <.sensitivity_editor
+            :if={@show_modal && @trait_in_edit}
+            id={"tag-sensitivity-guide-#{@trait_in_edit.id}"}
+            score={@trait_in_edit.sensitivity_score}
+          />
           <div
             :if={@mode == "review" && @trait_in_edit && conflict_reasons(@quality) != []}
             class="tag-review-conflicts"
@@ -457,9 +466,9 @@ defmodule QlariusWeb.MeFileHTML do
           <%!-- Question section --%>
           <div
             :if={@chat_note || @mode == "edit"}
-            class="p-4 bg-base-100 text-base-content/70 shrink-0 border-b border-base-300/40 dark:border-base-content/10"
+            class="px-4 pb-4 bg-base-100 text-base-content/70 shrink-0 border-b border-base-300/40 dark:border-base-content/10"
           >
-            <p :if={@mode == "edit" && @trait_in_edit.survey_question} class="text-lg mb-3">
+            <p :if={@mode == "edit" && @trait_in_edit.survey_question} class="text-lg">
               {Phoenix.HTML.raw(@trait_in_edit.survey_question.text)}
             </p>
             <p :if={@chat_note} class="tag-edit-chat-note">
@@ -773,6 +782,50 @@ defmodule QlariusWeb.MeFileHTML do
         <% end %>
       </div>
       <%!-- <pre :if={@trait_in_edit} class="py-4 overflow-auto max-h-96 whitespace-pre-wrap bg-base-200 rounded-lg p-4">{inspect(@trait_in_edit, pretty: true, width: 60)}</pre> --%>
+    </div>
+    <div
+      :if={@show_modal && @show_sensitivity_notice}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="sensitivity-notice-title"
+      phx-window-keydown="close_modal"
+      phx-key="Escape"
+      class="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm"
+    >
+      <.focus_wrap
+        id="sensitivity-notice-panel"
+        class="w-full max-w-md max-h-full overflow-y-auto overscroll-contain rounded-3xl bg-base-100 p-5 shadow-xl sm:p-7"
+      >
+        <div class="mb-3 flex items-center justify-between gap-2">
+          <p class="break-words text-sm font-medium">{@trait_in_edit.trait_name}</p>
+          <button
+            type="button"
+            phx-click="close_modal"
+            aria-label="Close editor"
+            class="btn btn-circle btn-ghost"
+          >
+            <.icon name="hero-x-mark" class="size-5" />
+          </button>
+        </div>
+        <.sensitivity_notice />
+        <div
+          :if={@skip_child}
+          id="sensitivity-notice-actions"
+          class="mt-4 border-t border-base-content/10 pt-3 text-center"
+        >
+          <p :if={@current_values != []} class="text-sm text-base-content/70">
+            Choosing “{@skip_child.trait_name}” replaces your current answer.
+          </p>
+          <button
+            type="button"
+            phx-click="skip_trait"
+            phx-disable-with={@skip_child.trait_name}
+            class="btn btn-ghost min-h-11 rounded-full"
+          >
+            {@skip_child.trait_name}
+          </button>
+        </div>
+      </.focus_wrap>
     </div>
     """
   end
@@ -1119,14 +1172,9 @@ defmodule QlariusWeb.MeFileHTML do
   attr :loading, :boolean, default: false
 
   def tags_display(assigns) do
-    assigns =
-      assign(
-        assigns,
-        :skip_child_ids,
-        assigns.tag_display_map
-        |> Enum.flat_map(fn {_category, parent_traits} -> parent_traits end)
-        |> skip_child_ids_for()
-      )
+    parents = Enum.flat_map(assigns.tag_display_map, fn {_category, parents} -> parents end)
+
+    assigns = assign(assigns, :skip_child_ids, skip_child_ids_for(parents))
 
     ~H"""
     <div
@@ -1180,8 +1228,7 @@ defmodule QlariusWeb.MeFileHTML do
   end
 
   @list_skeleton_sections [
-    {"w-28", "w-12",
-     [{"w-24", "w-36"}, {"w-36", "w-52"}, {"w-28", "w-44"}, {"w-32", "w-28"}]},
+    {"w-28", "w-12", [{"w-24", "w-36"}, {"w-36", "w-52"}, {"w-28", "w-44"}, {"w-32", "w-28"}]},
     {"w-36", "w-12", [{"w-40", "w-48"}, {"w-24", "w-32"}, {"w-32", "w-40"}]},
     {"w-24", "w-10", [{"w-28", "w-44"}, {"w-36", "w-32"}]}
   ]

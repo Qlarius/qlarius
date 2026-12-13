@@ -955,12 +955,17 @@ defmodule QlariusWeb.Admin.TraitManagerLive do
   defp relationship_sides(%{child_traits: children}) when is_list(children), do: children
   defp relationship_sides(_), do: []
 
+  defp sensitivity_label(0), do: "0 — Everyday"
+  defp sensitivity_label(1), do: "1 — Personal"
+  defp sensitivity_label(2), do: "2 — Very personal"
+
   defp parent_trait_summary(parent_trait) do
     category =
       if parent_trait.trait_category, do: parent_trait.trait_category.name, else: "None"
 
     [
       "Category: #{category}",
+      "Sensitivity: #{sensitivity_label(parent_trait.sensitivity_score)}",
       parent_trait.has_search_filter && "Search filter on",
       parent_trait.search_terms != [] && "Also: #{Enum.join(parent_trait.search_terms, ", ")}"
     ]
@@ -1040,6 +1045,18 @@ defmodule QlariusWeb.Admin.TraitManagerLive do
         </div>
 
         <.search_terms_input form={@form} />
+
+        <.input
+          field={@form[:sensitivity_score]}
+          type="select"
+          label="Sensitivity"
+          options={for score <- 0..2, do: {sensitivity_label(score), score}}
+          aria-describedby="trait-sensitivity-hint"
+          required
+        />
+        <p id="trait-sensitivity-hint" class="text-xs text-base-content/70">
+          How private a tag may feel to someone. This does not change how the tag is protected.
+        </p>
 
         <.input field={@form[:skip_exempt]} type="checkbox" label="Skip exempt" />
         <p class="text-xs text-base-content/60">

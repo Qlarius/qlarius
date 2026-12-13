@@ -125,6 +125,43 @@ defmodule Qlarius.Qai.RouterTest do
   end
 
   describe "tool loop" do
+    test "a Builder handoff ends the turn without replaying the tool input" do
+      test_pid = self()
+
+      Req.Test.stub(Anthropic, fn conn ->
+        send(test_pid, :model_request)
+
+        Req.Test.json(conn, %{
+          "model" => "m",
+          "stop_reason" => "tool_use",
+          "usage" => %{"input_tokens" => 10},
+          "content" => [
+            %{
+              "type" => "tool_use",
+              "id" => "t1",
+              "name" => "propose_tag",
+              "input" => %{"trait" => "Private Topic", "values" => ["Private Answer"]}
+            }
+          ]
+        })
+      end)
+
+      handler = fn "propose_tag", _ ->
+        {"MeFile Builder\nhttps://qadabra.app/go/trait/12", :handoff}
+      end
+
+      assert {:ok, result} =
+               Router.complete_conversation([%{role: "user", content: "please update"}],
+                 tool_handler: handler
+               )
+
+      assert result.content =~ "/go/trait/12"
+      assert result.blocks == []
+      assert result.usage["input_tokens"] == 10
+      assert_received :model_request
+      refute_received :model_request
+    end
+
     test "executes the handler on tool_use and continues the turn" do
       test_pid = self()
 

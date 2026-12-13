@@ -38,7 +38,9 @@ defmodule QlariusWeb.MeCPOAuthHTML do
             <fieldset>
               <span class="label-text font-medium">Categories it can see</span>
               <p class="text-xs text-base-content/60 pb-2">
-                Leave all unchecked to share your full MeFile.
+                Leave all unchecked to allow all categories. Only 0 Everyday and 1 Personal
+                tags are included. You can enable 2 Very personal for this connection
+                later in AI Connectors.
               </p>
               <div class="flex flex-col gap-1 max-h-48 overflow-y-auto">
                 <label :for={cat <- @categories} class="flex items-center gap-2 cursor-pointer">

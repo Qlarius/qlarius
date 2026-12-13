@@ -132,6 +132,7 @@ defmodule Qlarius.Tiqit.ContentAudiences do
       |> Repo.all()
 
     condition_counts = condition_counts_for(Enum.map(rows, & &1.band_id))
+    visible_parents = visible_snapshot_parents(rows)
 
     Enum.reduce(rows, empty_matches(), fn row, acc ->
       match = %{
@@ -140,7 +141,7 @@ defmodule Qlarius.Tiqit.ContentAudiences do
         tier: row.tier || 0,
         population_count: row.population_count || 0,
         condition_count: Map.get(condition_counts, row.band_id, 0),
-        snapshot: row.snapshot
+        snapshot: display_snapshot(row.snapshot, visible_parents)
       }
 
       case {row.mode, level_of(row)} do
@@ -155,6 +156,35 @@ defmodule Qlarius.Tiqit.ContentAudiences do
       end
     end)
   end
+
+  # Discovery's "Why you?" panel also runs in publisher embeds. Use current
+  # scores, not the score when the match was computed. Ranking stays internal.
+  defp visible_snapshot_parents(rows) do
+    ids =
+      for %{snapshot: %{"tags" => tags}} <- rows,
+          is_list(tags),
+          [id, _, _, _] <- tags,
+          is_integer(id),
+          uniq: true,
+          do: id
+
+    if ids == [] do
+      MapSet.new()
+    else
+      from(t in Trait,
+        where: t.id in ^ids and is_nil(t.parent_trait_id) and t.sensitivity_score < 2,
+        select: t.id
+      )
+      |> Repo.all()
+      |> MapSet.new()
+    end
+  end
+
+  defp display_snapshot(%{"tags" => tags}, parents) when is_list(tags) do
+    %{"tags" => for([id, _, _, _] = tag <- tags, MapSet.member?(parents, id), do: tag)}
+  end
+
+  defp display_snapshot(_, _), do: nil
 
   @doc """
   Every gate attachment, user-independent. Unpopulated targets are included

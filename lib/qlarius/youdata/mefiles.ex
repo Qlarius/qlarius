@@ -1,5 +1,6 @@
 defmodule Qlarius.YouData.MeFiles do
   import Ecto.Query
+  alias Qlarius.Accounts.Acknowledgements
   alias Qlarius.Accounts.{User, UserProxy}
   alias Qlarius.Repo
   alias Qlarius.Timezones
@@ -307,46 +308,7 @@ defmodule Qlarius.YouData.MeFiles do
 
   def create_replace_mefile_tags(me_file_id, parent_trait_id, child_trait_ids, user_id)
       when is_list(child_trait_ids) do
-    result =
-      Repo.transaction(fn ->
-        from(mt in MeFileTag,
-          join: t in Trait,
-          on: mt.trait_id == t.id,
-          where: mt.me_file_id == ^me_file_id and t.parent_trait_id == ^parent_trait_id
-        )
-        |> Repo.delete_all()
-
-        child_trait_ids = normalize_child_ids(child_trait_ids)
-
-        trait_names =
-          Repo.all(
-            from t in Trait,
-              where: t.id in ^child_trait_ids,
-              select: {t.id, t.trait_name}
-          )
-          |> Map.new()
-
-        Enum.each(child_trait_ids, fn child_id ->
-          %MeFileTag{}
-          |> MeFileTag.changeset(%{
-            me_file_id: me_file_id,
-            trait_id: child_id,
-            tag_value: Map.get(trait_names, child_id),
-            added_by: user_id,
-            modified_by: user_id
-          })
-          |> Repo.insert!()
-        end)
-      end)
-
-    case result do
-      {:ok, _} ->
-        QualityConfirmations.clear_for_parent(me_file_id, parent_trait_id)
-        finish_tag_save(me_file_id, parent_trait_id)
-
-      {:error, _} ->
-        :ok
-    end
+    create_replace_mefile_tags(me_file_id, parent_trait_id, child_trait_ids, user_id, %{})
   end
 
   def create_replace_mefile_tags(
@@ -357,8 +319,28 @@ defmodule Qlarius.YouData.MeFiles do
         id_to_name_map
       )
       when is_list(child_trait_ids) and is_map(id_to_name_map) do
+    child_trait_ids = child_trait_ids |> normalize_child_ids() |> Enum.uniq()
+
     result =
       Repo.transaction(fn ->
+        # Resolve the actual parents and skip flags before touching existing tags.
+        answers =
+          Repo.all(
+            from t in Trait,
+              join: parent in assoc(t, :parent_trait),
+              where: t.id in ^child_trait_ids and parent.id == ^parent_trait_id,
+              select: {t.id, t.trait_name, t.is_skipped_tag, parent.sensitivity_score},
+              lock: "FOR SHARE"
+          )
+
+        if length(answers) != length(child_trait_ids), do: Repo.rollback(:invalid_trait_answer)
+
+        sensitive? = Enum.any?(answers, fn {_, _, skip, score} -> score > 0 and skip != true end)
+
+        if sensitive? and not Acknowledgements.notice_seen?(me_file_id) do
+          Repo.rollback(:sensitivity_notice_required)
+        end
+
         from(mt in MeFileTag,
           join: t in Trait,
           on: mt.trait_id == t.id,
@@ -366,15 +348,7 @@ defmodule Qlarius.YouData.MeFiles do
         )
         |> Repo.delete_all()
 
-        child_trait_ids = normalize_child_ids(child_trait_ids)
-
-        trait_names =
-          Repo.all(
-            from t in Trait,
-              where: t.id in ^child_trait_ids,
-              select: {t.id, t.trait_name}
-          )
-          |> Map.new()
+        trait_names = Map.new(answers, fn {id, name, _, _} -> {id, name} end)
 
         Enum.each(child_trait_ids, fn child_id ->
           %MeFileTag{}
@@ -394,8 +368,8 @@ defmodule Qlarius.YouData.MeFiles do
         QualityConfirmations.clear_for_parent(me_file_id, parent_trait_id)
         finish_tag_save(me_file_id, parent_trait_id)
 
-      {:error, _} ->
-        :ok
+      {:error, _} = error ->
+        error
     end
   end
 

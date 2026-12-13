@@ -34,7 +34,8 @@ defmodule QlariusWeb.QaiLinkController do
 
         meta =
           case Repo.get(Trait, id) do
-            %Trait{trait_name: name} when is_binary(name) and name != "" ->
+            %Trait{parent_trait_id: nil, sensitivity_score: 0, trait_name: name}
+            when is_binary(name) and name != "" ->
               %{
                 title: "#{name} — MeFile Builder",
                 description: "Tap to update your #{name} tags in Qadabra.",

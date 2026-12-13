@@ -65,18 +65,16 @@ defmodule Qlarius.MeCP.Oracle do
   @spec ask(Grant.t(), question(), keyword()) :: {:ok, term()} | {:error, atom()}
   def ask(%Grant{} = grant, question, opts \\ []) do
     now = Keyword.get(opts, :now, DateTime.utc_now())
-    scope = Grants.scope(grant)
 
-    with :ok <- Grants.check(grant, :oracle, now),
-         :ok <- Grants.check_budget(grant, now),
+    with {:ok, grant, scope} <- Grants.authorize(grant, :oracle, now),
          {:ok, trait_id} <- question_trait_id(question),
-         {:ok, trait_ref} <-
+         {:ok, trait} <-
            trait_id |> effective_trait_ref() |> note_unknown(grant, trait_id, now),
-         :ok <- check_scope(scope, trait_ref) do
+         :ok <- check_scope(scope, trait) do
       me_file_id = Qlarius.MeCP.effective_me_file_id(grant)
 
       with {:ok, answer} <-
-             answer(build_capsule(me_file_id, scope), retarget(question, trait_ref)) do
+             answer(build_capsule(me_file_id, scope), put_elem(question, 1, trait.id)) do
         AccessLog.record!(
           grant,
           "oracle",
@@ -89,7 +87,7 @@ defmodule Qlarius.MeCP.Oracle do
         # An empty answer is a confirmed gap the assistant explicitly needed:
         # queue an observed suggestion (best-effort, never fails the read).
         if answer in [false, [], nil] do
-          Suggestions.observe_gap(grant, trait_ref.trait_id, now: now)
+          Suggestions.observe_gap(grant, trait.id, now: now)
         end
 
         {:ok, answer}
@@ -118,23 +116,21 @@ defmodule Qlarius.MeCP.Oracle do
           {:ok, [map()]} | {:error, atom()}
   def search_traits(%Grant{} = grant, query, opts \\ []) when is_binary(query) do
     now = Keyword.get(opts, :now, DateTime.utc_now())
-    scope = Grants.scope(grant)
 
-    with :ok <- Grants.check(grant, :oracle, now),
-         :ok <- Grants.check_budget(grant, now),
+    with {:ok, grant, scope} <- Grants.authorize(grant, :oracle, now),
          {:ok, tokens} <- TraitSearch.tokenize(query) do
       me_file_id = Qlarius.MeCP.effective_me_file_id(grant)
       ranked = TraitSearch.rank(tokens)
+      allowed = Grants.allowed_trait_ids(scope, Enum.map(ranked, & &1.trait_id))
 
-      # Coverage is judged on the whole taxonomy, not the grant's scope: a
-      # subject outside this grant's categories is still covered.
-      note_search_gap(grant, query, ranked, now)
+      # Never turn a withheld match into a gap or a suggestion.
+      if ranked == [] or MapSet.member?(allowed, hd(ranked).trait_id) do
+        note_search_gap(grant, query, ranked, now)
+      end
 
       scoped =
         ranked
-        |> Enum.filter(
-          &Scope.allows?(scope, %{trait_id: &1.trait_id, category_key: &1.category_id})
-        )
+        |> Enum.filter(&MapSet.member?(allowed, &1.trait_id))
         |> Enum.take(@search_result_limit)
 
       matches = mark_has_data(scoped, me_file_id)
@@ -272,9 +268,7 @@ defmodule Qlarius.MeCP.Oracle do
 
   defp to_effective_ref(nil), do: {:error, :unknown_trait}
 
-  defp to_effective_ref(%Trait{parent_trait_id: nil} = trait),
-    do:
-      {:ok, %{trait_id: trait.id, category_key: trait.trait_category_id, name: trait.trait_name}}
+  defp to_effective_ref(%Trait{parent_trait_id: nil} = trait), do: {:ok, trait}
 
   defp to_effective_ref(%Trait{parent_trait_id: parent_id}),
     do: Trait |> Repo.get!(parent_id) |> to_effective_ref()
@@ -300,12 +294,12 @@ defmodule Qlarius.MeCP.Oracle do
     for match <- matches do
       match
       |> Map.put(:has_data, MapSet.member?(with_data, match.trait_id))
-      |> Map.drop([:score, :category_id, :matched_values, :matches, :tag_count])
+      |> Map.take([:trait_id, :trait, :category, :has_data])
     end
   end
 
-  defp check_scope(%Scope{} = scope, trait_ref) do
-    if Scope.allows?(scope, trait_ref), do: :ok, else: {:error, :out_of_scope}
+  defp check_scope(%Scope{} = scope, trait) do
+    if Scope.allows_trait?(scope, trait), do: :ok, else: {:error, :out_of_scope}
   end
 
   defp build_capsule(me_file_id, %Scope{} = scope) when is_integer(me_file_id) do
@@ -313,12 +307,6 @@ defmodule Qlarius.MeCP.Oracle do
     |> Qlarius.MeCP.load_me_file()
     |> Capsules.build(scope)
   end
-
-  # Rewrites the question to target the effective trait id.
-  defp retarget({:has_trait, _}, %{trait_id: id}), do: {:has_trait, id}
-  defp retarget({:trait_values, _}, %{trait_id: id}), do: {:trait_values, id}
-  defp retarget({:value_in, _, values}, %{trait_id: id}), do: {:value_in, id, values}
-  defp retarget({:bucket, _, buckets}, %{trait_id: id}), do: {:bucket, id, buckets}
 
   defp find_values(%Capsule{categories: categories}, trait_id) do
     Enum.find_value(categories, [], fn category ->

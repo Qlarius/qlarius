@@ -214,8 +214,8 @@ defmodule QlariusWeb.MeFileTagExportPanel do
         </h2>
         <p class="text-sm text-base-content/70 mb-4">
           A JSON copy of this MeFile's tags, grouped the same way MeCP reads them
-          (category, trait, values). It does not include your mobile number or other
-          account details.
+          (category, trait, values). Very personal tags, your mobile number and other
+          account details are left out.
         </p>
         <div class="alert alert-info mb-4">
           <.icon name="hero-information-circle" class="w-5 h-5" />
