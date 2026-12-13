@@ -115,6 +115,12 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
         assert has_element?(view, "#{guide}-content", text)
       end
 
+      assert has_element?(
+               view,
+               "#{guide}-content img[alt='YouData'][src='/images/YouData_logo_color_horiz.svg']"
+             )
+
+      assert has_element?(view, "#{guide}-content", "#meismine")
       refute has_element?(view, "#{guide} [phx-click=start_tagging]")
       refute has_element?(view, "#sensitivity-notice")
       render_click(view, "start_tagging")

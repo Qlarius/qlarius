@@ -62,6 +62,10 @@ defmodule QlariusWeb.SensitivityComponents do
                 <h4 class="text-base font-semibold">{@notice.title}</h4>
                 <p :for={paragraph <- @notice.body}>{paragraph}</p>
                 <p class="font-medium text-base-content/70">{@notice.footer}</p>
+                <div class="flex flex-wrap items-center justify-between gap-2 border-t border-base-content/10 pt-3">
+                  <img src="/images/YouData_logo_color_horiz.svg" alt="YouData" class="h-6 w-auto" />
+                  <span class="font-semibold text-youdata-700 dark:text-youdata-300">#meismine</span>
+                </div>
               </div>
             </:content>
           </.popover>
