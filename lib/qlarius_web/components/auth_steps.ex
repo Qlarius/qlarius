@@ -45,7 +45,37 @@ defmodule QlariusWeb.Components.AuthSteps do
   import QlariusWeb.Components.CustomComponentsMobile, only: [date_input: 1]
   import QlariusWeb.Components.QaiConnectCard, only: [qai_connect_card: 1]
 
+  alias Qlarius.Accounts
+  alias Qlarius.Accounts.Acknowledgements
   alias Qlarius.Qai.Messaging
+  alias QlariusWeb.SensitivityComponents
+
+  def init_notices(socket) do
+    assign(socket, signup_scores: Accounts.signup_sensitivity_scores(), notice_seen_at: nil)
+  end
+
+  def notice_pending?(assigns) do
+    is_nil(assigns.notice_seen_at) and
+      Enum.any?(assigns.signup_scores, fn {_, score} -> score > 0 end)
+  end
+
+  def start_tagging(socket) do
+    if notice_pending?(socket.assigns) do
+      assign(socket, :notice_seen_at, DateTime.utc_now())
+    else
+      socket
+    end
+  end
+
+  def signup_acknowledgements(assigns, screen) do
+    %{
+      terms_agreed: assigns.legal_confirmation_checked,
+      screen: to_string(screen),
+      notice_seen_at: assigns.notice_seen_at,
+      ip: assigns[:client_ip] || assigns[:user_ip],
+      user_agent: assigns[:user_agent]
+    }
+  end
 
   @doc """
   Step line for the sign-up (`Alias` / `Data` / `Confirm`) shared by
@@ -386,6 +416,8 @@ defmodule QlariusWeb.Components.AuthSteps do
 
   # --- data_step (was step_three) ------------------------------------------
 
+  attr :signup_scores, :map, required: true
+  attr :notice_seen_at, :any, required: true
   attr :sex_trait_id, :integer, default: nil
   attr :sex_options, :list, required: true
   attr :birthdate_year, :string, required: true
@@ -402,7 +434,12 @@ defmodule QlariusWeb.Components.AuthSteps do
 
   def data_step(assigns) do
     ~H"""
-    <div class="space-y-5">
+    <SensitivityComponents.sensitivity_notice
+      :if={notice_pending?(assigns)}
+      id="signup-sensitivity-notice"
+      target={@target}
+    />
+    <div :if={!notice_pending?(assigns)} class="space-y-5">
       <h2 class="auth-title">Basic data</h2>
 
       <div class="w-full">
@@ -556,7 +593,7 @@ defmodule QlariusWeb.Components.AuthSteps do
             phx-target={@target}
           />
           <%!-- No-format keeps the link text tight, so the underline stops at the words --%>
-          <span phx-no-format>I agree to the <a href="https://qadabra.co/app/privacy" target="_blank" rel="noopener noreferrer" class="font-semibold text-widget-800 underline decoration-widget-400 underline-offset-2 hover:text-widget-900">Privacy Policy</a> and <a href="https://qadabra.co/app/terms" target="_blank" rel="noopener noreferrer" class="font-semibold text-widget-800 underline decoration-widget-400 underline-offset-2 hover:text-widget-900">Terms of Service</a>.</span>
+          <span phx-no-format>I agree to the <a href={Acknowledgements.privacy_policy().url} data-version={Acknowledgements.privacy_policy().version} target="_blank" rel="noopener noreferrer" class="font-semibold text-widget-800 underline decoration-widget-400 underline-offset-2 hover:text-widget-900">Privacy Policy</a> and <a href={Acknowledgements.terms().url} data-version={Acknowledgements.terms().version} target="_blank" rel="noopener noreferrer" class="font-semibold text-widget-800 underline decoration-widget-400 underline-offset-2 hover:text-widget-900">Terms of Service</a>.</span>
         </label>
       </div>
     </div>

@@ -12,6 +12,7 @@ defmodule QlariusWeb.ProxyUsersLive do
 
   on_mount {QlariusWeb.UserAuth, :ensure_admin}
   on_mount {QlariusWeb.DetectMobile, :detect_mobile}
+  on_mount {QlariusWeb.Live.Helpers.TagSensitivity, :request_metadata}
 
   # Commented out unused import - Layouts functions not used in this LiveView
   # import Layouts,
@@ -170,6 +171,8 @@ defmodule QlariusWeb.ProxyUsersLive do
         id="proxy-user-sheet"
         show={@show_add_modal}
         admin={@current_scope.true_user}
+        client_ip={@user_ip}
+        user_agent={@user_agent}
         on_cancel={JS.push("close_add_modal")}
       />
     </div>

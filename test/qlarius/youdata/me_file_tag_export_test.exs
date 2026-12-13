@@ -7,6 +7,16 @@ defmodule Qlarius.YouData.MeFileTagExportTest do
 
   @mobile "+1 (555) 123-4567"
 
+  test "portable JSON omits Very personal answers and their parent" do
+    file = me_file()
+    [first | rest] = file.me_file_tags
+    private = put_in(first.trait.sensitivity_score, 2)
+    json = MeFileTagExport.to_json(%{file | me_file_tags: [private | rest]})
+    assert json =~ "60614"
+    refute json =~ "Favorite Color"
+    refute json =~ "Blue"
+  end
+
   test "json is the taxonomy and leaves out account identifiers" do
     json =
       me_file()

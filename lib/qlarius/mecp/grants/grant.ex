@@ -30,6 +30,8 @@ defmodule Qlarius.MeCP.Grants.Grant do
   schema "mecp_grants" do
     field :scope, :map, default: %{}
     field :tier, :integer, default: 0
+    # Only the owner setting can change this, never grant creation or scope JSON.
+    field :include_very_personal, :boolean, default: false
     field :budget, :map, default: %{}
     field :expires_at, :utc_datetime
     field :revoked_at, :utc_datetime

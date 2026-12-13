@@ -6,7 +6,7 @@ defmodule QlariusWeb.QaiLive do
   same consent shape connectors use, revocable from AI Connectors). Chats are
   fleeting by default with a preserve toggle, stream token by token, and can
   be stopped or regenerated. The MeFile capsule is fetched through the MeCP
-  gateway once per session (and again on regenerate), so every read is logged
+  gateway on each turn, so every read is logged
   and budgeted like any other counterparty's.
 
   Streaming runs in a linked Task; deltas arrive as `{:qai_delta, text}`
@@ -19,7 +19,7 @@ defmodule QlariusWeb.QaiLive do
   alias Qlarius.Qai
   alias Qlarius.Qai.Messaging
   alias Qlarius.Qai.Messaging.{Connection, Tools}
-  alias Qlarius.Qai.{RateLimiter, Router, Session, Sessions}
+  alias Qlarius.Qai.{RateLimiter, Router, Session, Sessions, TagPolicy}
   alias Qlarius.YouData.Traits
 
   @max_web_transcript_messages 24
@@ -49,7 +49,6 @@ defmodule QlariusWeb.QaiLive do
       |> assign(:stream, nil)
       |> assign(:title_task, nil)
       |> assign(:last_titled_turn_count, 0)
-      |> assign(:system_prompt, nil)
       |> assign(:degraded, false)
       |> assign(:show_history, false)
       |> assign(:composer_error, nil)
@@ -129,9 +128,6 @@ defmodule QlariusWeb.QaiLive do
 
       {:noreply,
        socket
-       # Regenerate refetches the capsule (design: once per session start and
-       # on regenerate), so corrections made in the Builder take effect here.
-       |> assign(:system_prompt, nil)
        |> reload_messages()
        |> start_stream()}
     else
@@ -147,7 +143,6 @@ defmodule QlariusWeb.QaiLive do
      |> assign(:session, nil)
      |> assign(:messages, [])
      |> assign(:last_titled_turn_count, 0)
-     |> assign(:system_prompt, nil)
      |> assign(:degraded, false)
      |> assign(:show_history, false)}
   end
@@ -163,7 +158,6 @@ defmodule QlariusWeb.QaiLive do
           |> stop_stream()
           |> maybe_generate_title(:leave)
           |> assign(:session, session)
-          |> assign(:system_prompt, nil)
           |> assign(:degraded, false)
           |> assign(:show_history, false)
           |> reload_messages()
@@ -188,7 +182,6 @@ defmodule QlariusWeb.QaiLive do
      |> assign(:messages_session, session)
      |> assign(:session, session)
      |> assign(:last_titled_turn_count, 0)
-     |> assign(:system_prompt, nil)
      |> assign(:degraded, false)
      |> assign(:show_history, false)
      |> reload_messages()}
@@ -249,7 +242,6 @@ defmodule QlariusWeb.QaiLive do
         |> stop_stream()
         |> assign(:session, nil)
         |> assign(:messages, [])
-        |> assign(:system_prompt, nil)
       else
         socket
       end
@@ -350,10 +342,21 @@ defmodule QlariusWeb.QaiLive do
   defp start_stream(socket) do
     session = socket.assigns.session
 
-    if Session.messages_channel?(session) do
-      start_messages_channel_turn(socket)
-    else
-      start_web_stream(socket)
+    case List.last(socket.assigns.messages) do
+      %{role: "user", metadata: %{"builder_trait_id" => id}} ->
+        style = if Session.messages_channel?(session), do: :absolute, else: :relative
+
+        complete_instant_messages_reply(socket, TagPolicy.handoff(id, style), %{
+          "kind" => "builder_handoff"
+        })
+
+      %{metadata: %{"stale_topic_policy" => true}} ->
+        assign(socket, :composer_error, "Please send a new message to continue.")
+
+      _ ->
+        if Session.messages_channel?(session),
+          do: start_messages_channel_turn(socket),
+          else: start_web_stream(socket)
     end
   end
 
@@ -374,6 +377,9 @@ defmodule QlariusWeb.QaiLive do
           Tools.confirms_pending_proposal?(connection.pending_tag_proposal, latest_user_message) ->
         reply =
           case Tools.commit_pending_tag_proposal(active_user, mf, grant, connection) do
+            {:builder, id} ->
+              TagPolicy.handoff(id)
+
             {:ok, result} ->
               Tools.format_fast_confirmation_reply(result, mf.id)
 
@@ -389,6 +395,9 @@ defmodule QlariusWeb.QaiLive do
       had_pending? and Tools.later_confirmation?(latest_user_message) ->
         reply =
           case Tools.defer_pending_tag_proposal(mf, grant, connection) do
+            {:builder, id} ->
+              TagPolicy.handoff(id)
+
             {:ok, %{trait_name: trait_name, names: names}} ->
               Tools.later_reply(trait_name, names)
 
@@ -446,6 +455,7 @@ defmodule QlariusWeb.QaiLive do
 
       :ok ->
         session = socket.assigns.session
+        context = TagPolicy.reply_context(grant)
 
         {system, degraded?} =
           case Qai.messages_system_prompt(grant,
@@ -458,6 +468,7 @@ defmodule QlariusWeb.QaiLive do
 
         transcript =
           socket.assigns.messages
+          |> TagPolicy.for_model(context)
           |> Enum.filter(fn msg ->
             msg.content != "" and (msg.metadata || %{})["kind"] != "command"
           end)
@@ -467,7 +478,10 @@ defmodule QlariusWeb.QaiLive do
         tier = Messaging.messages_tier()
 
         {:ok, draft} =
-          Sessions.add_message(session, "assistant", "", model: Router.model_for(tier))
+          Sessions.add_message(session, "assistant", "",
+            model: Router.model_for(tier),
+            metadata: context
+          )
 
         lv = self()
         true_user = socket.assigns.current_scope.true_user || active_user
@@ -500,7 +514,12 @@ defmodule QlariusWeb.QaiLive do
 
         socket
         |> assign(:degraded, degraded?)
-        |> assign(:stream, %{task: task, parts: [], draft: draft})
+        |> assign(:stream, %{
+          task: task,
+          parts: [],
+          draft: draft,
+          topics: TagPolicy.private_topics()
+        })
     end
   end
 
@@ -510,20 +529,32 @@ defmodule QlariusWeb.QaiLive do
         assign(socket, :composer_error, rate_limit_error_message(reason))
 
       :ok ->
-        socket = ensure_system_prompt(socket)
+        # A trait may have been reclassified since the previous turn.
+        context = TagPolicy.reply_context(socket.assigns.grant)
+
+        {system, degraded?} =
+          case Qai.system_prompt(socket.assigns.grant) do
+            {:ok, prompt} -> {prompt, false}
+            {:degraded, prompt, _reason} -> {prompt, true}
+          end
+
+        socket = assign(socket, :degraded, degraded?)
         session = socket.assigns.session
 
         transcript =
           socket.assigns.messages
+          |> TagPolicy.for_model(context)
           |> Enum.filter(&(&1.content != ""))
           |> Enum.take(-@max_web_transcript_messages)
           |> Enum.map(&%{role: &1.role, content: &1.content})
 
         {:ok, draft} =
-          Sessions.add_message(session, "assistant", "", model: Router.model_for(:frontier))
+          Sessions.add_message(session, "assistant", "",
+            model: Router.model_for(:frontier),
+            metadata: context
+          )
 
         lv = self()
-        system = socket.assigns.system_prompt
         grant = socket.assigns.grant
 
         task =
@@ -548,7 +579,12 @@ defmodule QlariusWeb.QaiLive do
             )
           end)
 
-        assign(socket, :stream, %{task: task, parts: [], draft: draft})
+        assign(socket, :stream, %{
+          task: task,
+          parts: [],
+          draft: draft,
+          topics: TagPolicy.private_topics()
+        })
     end
   end
 
@@ -569,6 +605,11 @@ defmodule QlariusWeb.QaiLive do
 
     case result do
       {:ok, %{content: content} = completed} ->
+        style =
+          if Session.messages_channel?(socket.assigns.session), do: :absolute, else: :relative
+
+        content = TagPolicy.protect_reply(content, style)
+
         {:ok, _} =
           Sessions.finalize_message(draft, content,
             usage: completed.usage,
@@ -606,21 +647,8 @@ defmodule QlariusWeb.QaiLive do
   defp finalize_partial(draft, ""), do: Qlarius.Repo.delete(draft)
 
   defp finalize_partial(draft, partial),
-    do: Sessions.finalize_message(draft, partial, stopped: true)
-
-  defp ensure_system_prompt(%{assigns: %{system_prompt: prompt}} = socket)
-       when is_binary(prompt),
-       do: socket
-
-  defp ensure_system_prompt(socket) do
-    case Qai.system_prompt(socket.assigns.grant) do
-      {:ok, prompt} ->
-        socket |> assign(:system_prompt, prompt) |> assign(:degraded, false)
-
-      {:degraded, prompt, _reason} ->
-        socket |> assign(:system_prompt, prompt) |> assign(:degraded, true)
-    end
-  end
+    do:
+      Sessions.finalize_message(draft, TagPolicy.protect_reply(partial, :relative), stopped: true)
 
   defp maybe_mirror_to_messages(socket, content) do
     session = socket.assigns.session
@@ -650,11 +678,15 @@ defmodule QlariusWeb.QaiLive do
 
   defp maybe_generate_title(socket, trigger) do
     session = socket.assigns.session
-    messages = socket.assigns.messages
+    messages = socket.assigns.messages |> TagPolicy.protect_messages() |> TagPolicy.for_model()
     user_turns = user_turn_count(messages)
     last_titled = socket.assigns.last_titled_turn_count || 0
 
     if should_refresh_title?(session, user_turns, last_titled, trigger) do
+      current_title =
+        if length(messages) == length(socket.assigns.messages),
+          do: TagPolicy.protect_title(session).title
+
       transcript =
         messages
         |> Enum.filter(&(&1.role in ["user", "assistant"] and &1.content != ""))
@@ -664,7 +696,7 @@ defmodule QlariusWeb.QaiLive do
         Task.async(fn ->
           Router.generate_title(transcript,
             session_id: session.id,
-            current_title: session.title
+            current_title: current_title
           )
         end)
 
@@ -722,6 +754,7 @@ defmodule QlariusWeb.QaiLive do
           socket
 
         target_session ->
+          title = if TagPolicy.mentioned_topic(title), do: "Qai chat", else: title
           {:ok, updated} = Sessions.set_title(target_session, title)
 
           socket =
@@ -762,8 +795,13 @@ defmodule QlariusWeb.QaiLive do
 
   defp reload_messages(socket) do
     case socket.assigns.session do
-      nil -> assign(socket, :messages, [])
-      session -> assign(socket, :messages, Sessions.list_messages(session.id))
+      nil ->
+        assign(socket, :messages, [])
+
+      session ->
+        socket
+        |> assign(:session, TagPolicy.protect_title(session))
+        |> assign(:messages, Sessions.list_messages(session.id))
     end
   end
 
@@ -891,7 +929,10 @@ defmodule QlariusWeb.QaiLive do
   defp label_for_internal_url("/text/qai", _query), do: "Connect Qai Messages"
   defp label_for_internal_url(_path, _query), do: "Open in Qadabra"
 
-  defp streaming_text(%{parts: parts}), do: parts |> Enum.reverse() |> IO.iodata_to_binary()
+  defp streaming_text(%{parts: parts, topics: topics}) do
+    text = parts |> Enum.reverse() |> IO.iodata_to_binary()
+    if TagPolicy.mentioned_topic(text, topics), do: "", else: text
+  end
 
   defp session_label(%Session{title: title}) when is_binary(title) and title != "", do: title
   defp session_label(_), do: "New chat"
@@ -1015,7 +1056,9 @@ defmodule QlariusWeb.QaiLive do
         <section>
           <h3 class="detail-section-label">What Qai can see</h3>
           <.surface_panel>
-            <p class="qai-optin__hint">Leave all unchecked to share your full MeFile.</p>
+            <p class="qai-optin__hint">
+              Leave all unchecked to include all categories. Very personal tags are off by default.
+            </p>
             <div class="qai-cats">
               <label :for={cat <- @categories} class="qai-cat">
                 <input type="checkbox" name="category_ids[]" value={cat.id} class="sr-only" />

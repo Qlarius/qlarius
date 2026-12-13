@@ -497,6 +497,7 @@ defmodule Qlarius.YouData.Traits do
           %{
             id: parent.id,
             name: parent.trait_name,
+            sensitivity_score: parent.sensitivity_score,
             display_order: parent.display_order,
             trait_group_names: Map.get(trait_group_names_by_parent, parent.id, ""),
             children: children

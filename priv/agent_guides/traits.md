@@ -16,6 +16,22 @@ question, and one survey answer per child.
 - `GET /api/admin/traits_catalog_with_relationships` is the same catalog plus
   `exclusive_child_ids` on each parent. Use it only when those links matter.
 
+## Parent sensitivity
+
+`sensitivity_score` describes how private a tag may feel to someone. It is
+not a measure of protection and does not change who can see the tag.
+
+- `0` Everyday (default)
+- `1` Personal
+- `2` Very personal
+
+Read the score on each parent in the list, detail, and both catalogs.
+`GET /api/admin/trait_search` also returns it separately from the ranking `score`.
+Use `PATCH /api/admin/traits/:id` with the **parent** id and a JSON body such
+as `{"sensitivity_score": 2}`. Send `{"sensitivity_score": 0}` to reset it.
+Omit the key to leave it unchanged; `null` is invalid. In a design pack put
+the score on `parent`, never on individual children.
+
 ## Write with a design pack
 
 `POST /api/admin/traits/design_packs` creates or reforms a parent, its
@@ -365,9 +381,10 @@ subject (`trait_id`), `direction=to` the rows where they are the object
 (`related_trait_id`). Direction is only meaningful for `requires` and
 `excludes`.
 
-`GET /api/admin/audit_log?trait_id=` is read-only. Each row has the admin
-token label, the time, and the before and after values for relationship,
-rule, and search-term changes.
+`GET /api/admin/audit_log?trait_id=` is read-only. Each row has the actor
+label, the time, and the before and after values for relationship, rule,
+sensitivity, and search-term changes. The `sensitivity_score` action records
+actual changes, including resets to zero.
 
 ## Nudges
 

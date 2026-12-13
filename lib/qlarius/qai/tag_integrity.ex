@@ -7,11 +7,12 @@ defmodule Qlarius.Qai.TagIntegrity do
 
   import Ecto.Query
 
+  alias Qlarius.Qai.TagPolicy
   alias Qlarius.MeCP.Capsules.Scope
   alias Qlarius.Repo
   alias Qlarius.YouData.MeFiles.MeFileTag
   alias Qlarius.YouData.TagQuality
-  alias Qlarius.YouData.Traits.Trait
+  alias Qlarius.YouData.Traits.{Trait, TraitRelationship}
 
   @actionable_checks [:expired, :stale, :count, :conflict, :exclusive, :requires]
 
@@ -60,22 +61,34 @@ defmodule Qlarius.Qai.TagIntegrity do
     if candidate_entries == [] do
       []
     else
-      parent_ids = Enum.map(candidate_entries, &elem(&1, 0))
-      parents = load_parents(parent_ids)
+      parent_ids =
+        Enum.flat_map(candidate_entries, fn {id, reasons} ->
+          [id | for(%{tag: %{parent_id: other}} <- reasons, do: other)]
+        end)
+
+      max_score = TagPolicy.proactive_max_score(me_file_id)
+
+      parents =
+        parent_ids
+        |> load_parents(max_score)
+        |> Map.filter(fn {_id, parent} ->
+          Scope.allows?(scope, %{category_key: parent.trait_category_id, trait_id: parent.id})
+        end)
+
+      hidden_requires = hidden_requires_sources(candidate_entries, max_score)
 
       scoped_entries =
-        Enum.filter(candidate_entries, fn {parent_id, _reasons} ->
-          case Map.get(parents, parent_id) do
-            nil ->
-              false
+        for {id, reasons} <- candidate_entries, Map.has_key?(parents, id) do
+          visible =
+            Enum.filter(reasons, fn
+              %{check: :conflict, tag: %{parent_id: other}} -> Map.has_key?(parents, other)
+              %{check: :conflict} -> false
+              %{check: :requires} -> id not in hidden_requires
+              _ -> true
+            end)
 
-            parent ->
-              Scope.allows?(scope, %{
-                category_key: parent.trait_category_id,
-                trait_id: parent.id
-              })
-          end
-        end)
+          {id, visible}
+        end
 
       scoped_ids = Enum.map(scoped_entries, &elem(&1, 0))
       current_values_by_parent = load_current_values(me_file_id, scoped_ids)
@@ -320,12 +333,11 @@ defmodule Qlarius.Qai.TagIntegrity do
     {status_rank, check_rank, String.downcase(w.trait_name)}
   end
 
-  defp load_parents([]), do: %{}
-
-  defp load_parents(parent_ids) do
+  defp load_parents(parent_ids, max_score) do
     Repo.all(
       from t in Trait,
-        where: t.id in ^parent_ids,
+        where:
+          t.id in ^parent_ids and is_nil(t.parent_trait_id) and t.sensitivity_score <= ^max_score,
         select: %{
           id: t.id,
           trait_name: t.trait_name,
@@ -336,6 +348,30 @@ defmodule Qlarius.Qai.TagIntegrity do
         }
     )
     |> Map.new(&{&1.id, &1})
+  end
+
+  # A requires reason is free text with no target id. Suppress the source's
+  # requires notes if any target could name a Builder-only topic or value.
+  defp hidden_requires_sources(entries, max_score) do
+    ids = for {id, reasons} <- entries, Enum.any?(reasons, &(&1.check == :requires)), do: id
+
+    if ids == [] do
+      []
+    else
+      Repo.all(
+        from r in TraitRelationship,
+          join: t in Trait,
+          on: t.id == r.trait_id,
+          join: other in Trait,
+          on: other.id == r.related_trait_id,
+          join: parent in Trait,
+          on: parent.id == coalesce(other.parent_trait_id, other.id),
+          where:
+            r.kind == "requires" and coalesce(t.parent_trait_id, t.id) in ^ids and
+              parent.sensitivity_score > ^max_score,
+          select: coalesce(t.parent_trait_id, t.id)
+      )
+    end
   end
 
   defp load_current_values(_me_file_id, []), do: %{}

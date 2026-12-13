@@ -28,6 +28,7 @@ defmodule QlariusWeb.MeCPConnectorsPanel do
      |> assign_new(:show_form, fn -> false end)
      |> assign_new(:new_token, fn -> nil end)
      |> assign_new(:form_error, fn -> nil end)
+     |> assign_new(:setting_error, fn -> nil end)
      |> assign_grants()}
   end
 
@@ -74,6 +75,31 @@ defmodule QlariusWeb.MeCPConnectorsPanel do
             {:noreply, assign(socket, :form_error, "Could not create the connector.")}
         end
     end
+  end
+
+  @impl true
+  def handle_event("set_very_personal", params, socket) do
+    socket =
+      with %{"grant-id" => id, "enabled" => enabled}
+           when enabled in ["true", "false"] <- params,
+           %{id: grant_id} <- Enum.find(socket.assigns.grants, &(to_string(&1.id) == id)),
+           {:ok, _} <-
+             Grants.set_include_very_personal(
+               socket.assigns.current_scope,
+               grant_id,
+               enabled == "true"
+             ) do
+        assign(socket, :setting_error, nil)
+      else
+        _ ->
+          assign(
+            socket,
+            :setting_error,
+            "Could not update this connector. Check its access status."
+          )
+      end
+
+    {:noreply, assign_grants(socket)}
   end
 
   @impl true
@@ -152,8 +178,14 @@ defmodule QlariusWeb.MeCPConnectorsPanel do
 
         Enum.join(names, ", ")
 
+      %{"category_ids" => []} ->
+        "No categories"
+
+      %{"trait_ids" => ids} when is_list(ids) ->
+        "Selected traits"
+
       _ ->
-        "Full MeFile"
+        "All categories"
     end
   end
 
@@ -168,7 +200,8 @@ defmodule QlariusWeb.MeCPConnectorsPanel do
     <div class="pb-8 w-full max-w-2xl mx-auto flex flex-col gap-4" id={@id}>
       <p class="text-sm text-base-content/60">
         Give an AI assistant scoped access to your MeFile. You choose what it
-        can see and can revoke access any time.
+        can see and can revoke access any time. Very personal tags are off by
+        default. Turning them on applies only to that connector, within its existing scope.
       </p>
 
       <div :if={@new_token} class="card bg-base-200 border border-success">
@@ -201,11 +234,18 @@ defmodule QlariusWeb.MeCPConnectorsPanel do
         <p>No connectors yet.</p>
       </div>
 
-      <div :for={grant <- @grants} class="card bg-base-100 border border-base-300">
+      <p :if={@setting_error} role="alert" class="text-sm text-error">{@setting_error}</p>
+
+      <div
+        :for={grant <- @grants}
+        id={"connector-#{grant.id}"}
+        class="card bg-base-100 border border-base-300"
+      >
         <div class="card-body py-4 gap-2">
+          <% status = grant_status(grant) %>
           <div class="flex items-center justify-between">
             <h3 class="font-semibold text-lg">{grant.mecp_client.name}</h3>
-            <% {label, badge} = status_badge(grant_status(grant)) %>
+            <% {label, badge} = status_badge(status) %>
             <span class={"badge rounded #{badge}"}>{label}</span>
           </div>
 
@@ -217,9 +257,46 @@ defmodule QlariusWeb.MeCPConnectorsPanel do
             <div>
               <span class="font-medium">Budget:</span> {budget_summary(grant.budget)}
             </div>
+            <div aria-live="polite" id={"visible-levels-#{grant.id}"}>
+              <span class="font-medium">Visible tag levels:</span>
+              <%= if status == :active and grant.tier > 0 do %>
+                0 Everyday · 1 Personal{if grant.include_very_personal, do: " · 2 Very personal"}
+              <% else %>
+                None
+              <% end %>
+            </div>
           </div>
 
-          <div :if={grant_status(grant) == :active} class="card-actions justify-end pt-1">
+          <button
+            :if={status == :active and grant.tier > 0}
+            id={"include-very-personal-#{grant.id}"}
+            type="button"
+            role="switch"
+            aria-checked={to_string(grant.include_very_personal)}
+            aria-label={"Include Very personal tags for #{grant.mecp_client.name}"}
+            aria-describedby={"visible-levels-#{grant.id}"}
+            phx-click="set_very_personal"
+            phx-target={@myself}
+            phx-value-grant-id={grant.id}
+            phx-value-enabled={to_string(!grant.include_very_personal)}
+            class="flex items-center justify-between gap-3 py-2 text-left text-sm font-medium cursor-pointer"
+          >
+            Include Very personal tags
+            <span
+              aria-hidden="true"
+              class={[
+                "inline-flex h-6 w-11 shrink-0 rounded-full p-1 transition-colors",
+                if(grant.include_very_personal, do: "bg-primary", else: "bg-base-content/40")
+              ]}
+            >
+              <span class={[
+                "size-4 rounded-full bg-white transition-transform",
+                grant.include_very_personal && "translate-x-5"
+              ]} />
+            </span>
+          </button>
+
+          <div :if={status == :active} class="card-actions justify-end pt-1">
             <button
               class="btn btn-xs btn-ghost rounded-full"
               phx-click="rotate_token"
@@ -283,7 +360,8 @@ defmodule QlariusWeb.MeCPConnectorsPanel do
           <fieldset>
             <span class="label-text font-medium">Categories it can see</span>
             <p class="text-xs text-base-content/60 pb-2">
-              Leave all unchecked to share your full MeFile.
+              Leave all unchecked to allow all categories. New connectors can use
+              0 Everyday and 1 Personal tags only.
             </p>
             <div class="flex flex-col gap-1 max-h-48 overflow-y-auto">
               <label :for={cat <- @categories} class="flex items-center gap-2 cursor-pointer">

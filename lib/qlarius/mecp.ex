@@ -64,24 +64,45 @@ defmodule Qlarius.MeCP do
   """
   @spec request_capsule(Grant.t(), keyword()) :: {:ok, String.t()} | {:error, atom()}
   def request_capsule(%Grant{} = grant, opts \\ []) do
+    read_capsule(grant, :capsule, opts)
+  end
+
+  @doc "A connection's structured export is a capsule read with the same scope, budget and log."
+  def request_export(%Grant{} = grant, opts \\ []) do
+    read_capsule(grant, :export, opts)
+  end
+
+  defp read_capsule(grant, format, opts) do
     now = Keyword.get(opts, :now, DateTime.utc_now())
 
-    with :ok <- Grants.check(grant, :capsule, now),
-         :ok <- Grants.check_budget(grant, now) do
+    with {:ok, grant, scope} <- Grants.authorize(grant, :capsule, now) do
       me_file_id = effective_me_file_id(grant)
-      capsule = Capsules.build(load_me_file(me_file_id), Grants.scope(grant))
-      rendered = Capsules.render(capsule, Keyword.take(opts, [:title]))
+      me_file = load_me_file(me_file_id)
+      capsule = Capsules.build(me_file, scope)
+
+      {result, shape} =
+        case format do
+          :capsule ->
+            text = Capsules.render(capsule, Keyword.take(opts, [:title]))
+            {text, capsule_shape(capsule, text)}
+
+          :export ->
+            document = Qlarius.MeCP.Export.from_capsule(capsule, me_file.created_at, now)
+
+            {document,
+             Map.put(capsule_shape(capsule, Jason.encode!(document)), "format", "export")}
+        end
 
       AccessLog.record!(
         grant,
         "capsule",
-        AccessLog.digest({:capsule, grant.scope}),
-        capsule |> capsule_shape(rendered) |> Map.put("me_file_id", me_file_id),
+        AccessLog.digest({format, grant.scope}),
+        Map.put(shape, "me_file_id", me_file_id),
         occurred_at: now,
         terms_agreement_id: Keyword.get(opts, :terms_agreement_id)
       )
 
-      {:ok, rendered}
+      {:ok, result}
     end
   end
 

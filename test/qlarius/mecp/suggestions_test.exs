@@ -90,7 +90,7 @@ defmodule Qlarius.MeCP.SuggestionsTest do
 
     test "suggesting costs no disclosure budget" do
       ctx = seed_with_gap!()
-      capped = %{ctx.grant | budget: %{"period" => "day", "max" => 0}}
+      capped = Repo.update!(change(ctx.grant, budget: %{"period" => "day", "max" => 0}))
 
       assert {:ok, _} = Suggestions.create_suggestion(capped, ctx.gap.id, %{})
     end
@@ -120,7 +120,7 @@ defmodule Qlarius.MeCP.SuggestionsTest do
 
     test "scope containment and revoked grants refuse" do
       ctx = seed_with_gap!()
-      scoped = %{ctx.grant | scope: %{"category_ids" => [ctx.demo.id]}}
+      scoped = Repo.update!(change(ctx.grant, scope: %{"category_ids" => [ctx.demo.id]}))
 
       assert {:error, :out_of_scope} = Suggestions.create_suggestion(scoped, ctx.gap.id, %{})
 

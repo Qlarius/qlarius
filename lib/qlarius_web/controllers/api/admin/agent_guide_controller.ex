@@ -195,6 +195,12 @@ defmodule QlariusWeb.Api.Admin.AgentGuideController do
       purpose: "Create or reform a parent trait with children and survey"
     },
     %{
+      method: "PATCH",
+      path: "/api/admin/traits/:id",
+      purpose:
+        "Update a trait. Parent sensitivity_score: 0 Everyday, 1 Personal, 2 Very personal. Describes how private a tag may feel, not its protection."
+    },
+    %{
       method: "GET",
       path: "/api/admin/traits_catalog",
       purpose: "Active traits for planning targeting. No conflict links"
@@ -263,7 +269,7 @@ defmodule QlariusWeb.Api.Admin.AgentGuideController do
     %{
       method: "GET",
       path: "/api/admin/audit_log?trait_id=",
-      purpose: "Read-only log of relationship, rule, and search-term changes"
+      purpose: "Read-only log of relationship, rule, sensitivity, and search-term changes"
     },
     %{
       method: "GET",

@@ -33,8 +33,7 @@ defmodule Qlarius.MeCP.Capsules do
   Compiles a MeFile into a rendered capsule string for the given scope.
 
   Equivalent to `render(build(me_file, scope), opts)`. `scope` defaults to the
-  full (unrestricted) scope; pass a `Scope` struct to restrict by category and/or
-  trait ids.
+  all categories and traits except Very personal tags.
   """
   @spec compile(MeFile.t(), Scope.t(), keyword()) :: String.t()
   def compile(%MeFile{} = me_file, %Scope{} = scope \\ Scope.all(), opts \\ []) do
@@ -54,9 +53,8 @@ defmodule Qlarius.MeCP.Capsules do
   def build(%MeFile{} = me_file, %Scope{} = scope \\ Scope.all()) do
     categories =
       me_file.me_file_tags
-      |> Enum.map(&resolve_tag/1)
+      |> Enum.map(&resolve_tag(&1, scope))
       |> Enum.reject(&is_nil/1)
-      |> Enum.filter(fn resolved -> Scope.allows?(scope, resolved) end)
       |> Enum.group_by(& &1.category_key)
       |> Enum.map(&build_category/1)
       |> Enum.sort_by(&category_sort_key/1)
@@ -98,7 +96,7 @@ defmodule Qlarius.MeCP.Capsules do
   # trait, the parent is the effective trait and the child's name is the value;
   # otherwise the trait itself is effective and `tag_value` is the value. The
   # effective trait carries the category.
-  defp resolve_tag(tag) do
+  defp resolve_tag(tag, scope) do
     trait = loaded(tag.trait)
 
     {effective_trait, raw_value} =
@@ -107,7 +105,9 @@ defmodule Qlarius.MeCP.Capsules do
         %{} = parent -> {parent, trait.trait_name}
       end
 
-    with %{} <- effective_trait,
+    # A child with a missing parent preload is not a standalone trait. Never
+    # fall back to its own score or tag_value when the parent is unavailable.
+    with true <- Scope.allows_trait?(scope, effective_trait),
          text when is_binary(text) <- normalize_value(raw_value) do
       category = loaded(effective_trait.trait_category)
       {cat_id, cat_name, cat_order} = category_fields(category)

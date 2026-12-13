@@ -9,19 +9,19 @@ defmodule Qlarius.MeCP.Capsules.Scope do
 
   Semantics are **intersection**: a tag is in scope only if its effective trait's
   category is allowed *and* its effective trait is allowed. `Scope.all/0` allows
-  everything; restricting one axis while leaving the other `:all` scopes by that
-  axis alone.
+  all categories and traits, but still excludes Very personal tags. Only the
+  separate owner setting on the grant can lift that restriction.
 
   This maps onto a `mecp_grants.scope` jsonb of the shape
   `%{"category_ids" => [...], "trait_ids" => [...]}`.
   """
 
   @type ids :: :all | [integer()]
-  @type t :: %__MODULE__{category_ids: ids(), trait_ids: ids()}
+  @type t :: %__MODULE__{category_ids: ids(), trait_ids: ids(), include_very_personal: boolean()}
 
-  defstruct category_ids: :all, trait_ids: :all
+  defstruct category_ids: :all, trait_ids: :all, include_very_personal: false
 
-  @doc "The unrestricted scope (everything allowed)."
+  @doc "All categories and traits, with default sensitivity restrictions."
   @spec all() :: t()
   def all, do: %__MODULE__{category_ids: :all, trait_ids: :all}
 
@@ -53,8 +53,21 @@ defmodule Qlarius.MeCP.Capsules.Scope do
     }
   end
 
+  def allows_trait?(%__MODULE__{} = scope, %{
+        id: id,
+        parent_trait_id: nil,
+        trait_category_id: category_id,
+        sensitivity_score: score
+      }) do
+    (score in [0, 1] or (score == 2 and scope.include_very_personal == true)) and
+      allows?(scope, %{category_key: category_id, trait_id: id})
+  end
+
+  def allows_trait?(%__MODULE__{}, _), do: false
+
   @doc """
-  Whether a resolved tag (`%{category_key: id, trait_id: id}`) is within scope.
+  Checks only the category and trait allowlists. Use `allows_trait?/2` on
+  effective parent traits for disclosures, including sensitivity.
 
   Extra keys, such as a trait name, are ignored. A non-integer id is out of
   scope unless that axis is `:all`.

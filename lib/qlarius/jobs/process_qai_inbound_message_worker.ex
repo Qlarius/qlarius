@@ -32,7 +32,7 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
   alias Qlarius.Qai
   alias Qlarius.Qai.Messaging
   alias Qlarius.Qai.Messaging.{Connection, Tools}
-  alias Qlarius.Qai.{Message, Onboarding, RateLimiter, Router, Sessions}
+  alias Qlarius.Qai.{Message, Onboarding, RateLimiter, Router, Sessions, TagPolicy}
   alias Qlarius.Repo
   alias Qlarius.YouData.MeFiles.MeFile
 
@@ -802,8 +802,19 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
                   metadata: %{"kind" => "tag_declined_fast_path"}
                 )
 
+              id = TagPolicy.mentioned_topic(content) ->
+                deliver_assistant_reply(
+                  true_user,
+                  active_user,
+                  connection,
+                  session,
+                  from_number,
+                  TagPolicy.handoff(id),
+                  metadata: %{"kind" => "builder_handoff"}
+                )
+
               not had_pending_proposal? and
-                  (connection.onboarding_state || %{})["status"] == "in_progress" and
+                (connection.onboarding_state || %{})["status"] == "in_progress" and
                   Onboarding.onboarding_bailout?(content) ->
                 {:ok, connection, reply} = Onboarding.defer_onboarding(connection, now)
 
@@ -857,6 +868,9 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
        ) do
     reply_text =
       case Tools.commit_pending_tag_proposal(active_user, me_file, grant, connection) do
+        {:builder, id} ->
+          TagPolicy.handoff(id)
+
         {:ok, result} ->
           Tools.format_fast_confirmation_reply(result, me_file.id)
 
@@ -889,6 +903,9 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
        ) do
     reply_text =
       case Tools.defer_pending_tag_proposal(me_file, grant, connection) do
+        {:builder, id} ->
+          TagPolicy.handoff(id)
+
         {:ok, %{trait_name: trait_name, names: names}} ->
           Tools.later_reply(trait_name, names)
 
@@ -949,9 +966,12 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
             _ = Messaging.send_typing_indicator(from_number)
           end)
 
+        context = TagPolicy.reply_context(grant)
+
         transcript =
           session.id
           |> Sessions.list_recent_messages(16)
+          |> TagPolicy.for_model(context)
           |> Enum.filter(fn msg ->
             msg.content != "" and (msg.metadata || %{})["kind"] != "command"
           end)
@@ -1002,7 +1022,8 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
         {reply_text, model, usage} =
           case reply_result do
             {:ok, %{content: text} = meta} when is_binary(text) and text != "" ->
-              {String.trim(text), meta[:model], meta[:usage] || %{}}
+              {TagPolicy.protect_reply(String.trim(text), :absolute), meta[:model],
+               meta[:usage] || %{}}
 
             {:error, :wall_clock_timeout} ->
               Logger.warning("QaiMessages turn hit wall-clock cap me_file_id=#{me_file.id}")
@@ -1030,6 +1051,7 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
           session,
           from_number,
           reply_text,
+          metadata: context,
           model: model,
           usage: usage
         )

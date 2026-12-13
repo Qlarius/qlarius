@@ -165,6 +165,39 @@ defmodule QlariusWeb.MeCPControllerTest do
   end
 
   describe "tools/call get_capsule" do
+    test "an existing bearer cannot override sensitivity or infer a reclassified tag", %{
+      conn: conn
+    } do
+      ctx = seed_with_token!(%{tier: 3, scope: %{}})
+      Repo.update!(Ecto.Changeset.change(ctx.pets, sensitivity_score: 2))
+      args = %{"include_very_personal" => true}
+      capsule = call_tool(conn, ctx.token, "get_capsule", args)
+      assert [%{"text" => text}] = capsule["result"]["content"]
+      assert text =~ "Renter"
+      refute text =~ "Pets"
+      refute text =~ "Dog"
+
+      for {name, input} <- [
+            {"ask_me", %{"form" => "has_trait", "trait" => "Pets"}},
+            {"suggest_tag", %{"trait_id" => ctx.pets.id, "reason" => "Check for pets"}}
+          ] do
+        assert %{
+                 "result" => %{
+                   "isError" => true,
+                   "content" => [%{"text" => "refused: out_of_scope"}]
+                 }
+               } =
+                 call_tool(build_conn(), ctx.token, name, Map.merge(args, input))
+      end
+
+      search = call_tool(build_conn(), ctx.token, "search_traits", %{"query" => "pets"})
+      assert [%{"text" => text}] = search["result"]["content"]
+      assert Jason.decode!(text)["matches"] == []
+      refute text =~ "pets"
+      refute text =~ "has_data"
+      refute text =~ "guidance"
+    end
+
     test "returns the scoped capsule with the do-not-retain preamble", %{conn: conn} do
       ctx = seed_with_token!(%{tier: 3, scope: %{}})
 

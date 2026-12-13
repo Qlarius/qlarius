@@ -445,6 +445,13 @@ defmodule Qlarius.Tiqit.ContentAudiencesTest do
       assert [{_, "Interests", _, children}] = why.parent_traits
       assert Enum.any?(children, fn tuple -> elem(tuple, 1) == "Music" end)
       refute why.label =~ "parent_trait"
+
+      # A stored match must not disclose a newly Very personal trait in an embed.
+      ctx.parent |> change(sensitivity_score: 2) |> Repo.update!()
+      hidden = ContentAudiences.why_you(ctx.scope, ctx.piece)
+      assert hidden.parent_traits == []
+      assert is_nil(hidden.label)
+      assert hidden.source_copy == why.source_copy
     end
   end
 end

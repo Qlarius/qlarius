@@ -162,7 +162,7 @@ defmodule QlariusWeb.Dev.QaiMessagesSimulatorLive do
             <span>Unanswered alerts: {@connection.consecutive_unanswered_alerts}</span>
             <span :if={@connection.vcard_sent_at}>vCard sent</span>
             <span :if={@connection.pending_tag_proposal} class="badge badge-warning badge-sm">
-              Pending tag: {@connection.pending_tag_proposal["trait_name"]}
+              Pending tag
             </span>
           </div>
 
