@@ -45,7 +45,20 @@ defmodule Qlarius.YouData.TagQuality do
             parent_rows
           )
           |> maybe(&freshness_reason/3, parent, parent_rows, today)
-          |> maybe(&exclusive_mix_reason/1, parent_rows)
+          |> maybe(
+            fn rows ->
+              unless exclusive_covered_by_conflict?(
+                       parent_id,
+                       rows,
+                       relationships,
+                       presence,
+                       child_owner
+                     ) do
+                exclusive_mix_reason(rows)
+              end
+            end,
+            parent_rows
+          )
           |> Kernel.++(
             consistency_reasons(
               parent_id,
@@ -239,22 +252,46 @@ defmodule Qlarius.YouData.TagQuality do
   end
 
   defp count_limit_text(:yellow, limit) do
-    "Some marketers might have low confidence in this data if they think there are too many tag values. " <>
-      count_limit_advice(limit)
+    "Too many values can lower marketer confidence. Try keeping it to #{limit} or fewer."
   end
 
   defp count_limit_text(:red, limit) do
-    "Most marketers will be skeptical of this many tag values as truthful. " <>
-      count_limit_advice(limit)
+    "Too many values can make marketers skeptical. Try keeping it to #{limit} or fewer."
   end
 
-  defp count_limit_advice(limit) when is_integer(limit) do
-    "Consider prioritizing to #{limit} or fewer tag values. If all the current values are truly accurate, you can \"Confirm\" as is."
+  defp exclusive_covered_by_conflict?(parent_id, rows, relationships, presence, child_owner) do
+    exclusive_ids =
+      for row <- rows, row.exclusive?, into: MapSet.new(), do: row.trait_id
+
+    if MapSet.size(exclusive_ids) == 0 do
+      false
+    else
+      Enum.any?(relationships, fn rel ->
+        rel.kind == "conflicts" and
+          present?(rel.trait_id, presence) and
+          present?(rel.related_trait_id, presence) and
+          owner(rel.trait_id, child_owner) == parent_id and
+          owner(rel.related_trait_id, child_owner) == parent_id and
+          (MapSet.member?(exclusive_ids, rel.trait_id) or
+             MapSet.member?(exclusive_ids, rel.related_trait_id))
+      end)
+    end
   end
 
   defp exclusive_mix_reason(rows) do
-    if Enum.any?(rows, & &1.exclusive?) and Enum.any?(rows, &(not &1.exclusive?)) do
-      reason(:yellow, :exclusive, "exclusive answer combined with other answers")
+    {exclusive, others} = Enum.split_with(rows, & &1.exclusive?)
+
+    if exclusive != [] and others != [] do
+      text =
+        case exclusive do
+          [%{name: name}] when is_binary(name) and name != "" ->
+            ~s("#{name}" shouldn't be combined with other answers.)
+
+          _ ->
+            "Exclusive answer combined with other answers."
+        end
+
+      reason(:yellow, :exclusive, text)
     end
   end
 

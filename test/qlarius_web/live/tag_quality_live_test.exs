@@ -227,11 +227,13 @@ defmodule QlariusWeb.TagQualityLiveTest do
     assert html =~ "Never"
 
     assert html =~
-             "class=\"tag-conflicts__reason\">&quot;Never&quot; (Frequency) combined with Formats does not make sense.</span>"
+             "&quot;Never&quot; (Frequency) combined with Formats does not make sense."
 
     assert html =~ sentence
+    assert html =~ confirm_hint()
     refute html =~ conflict_advice(:yellow)
     assert length(String.split(html, sentence)) == 2
+    assert length(String.split(html, confirm_hint())) == 2
     assert length(String.split(html, "tag-conflicts__reason")) == 3
     assert has_element?(view, "button", "Confirm")
     refute html =~ ~s(name="child_trait_ids[])
@@ -338,10 +340,13 @@ defmodule QlariusWeb.TagQualityLiveTest do
 
     assert html =~ "Review tag"
     assert html =~ "Weight goals are mutually exclusive"
-    assert html =~ "Consider prioritizing to 4 or fewer tag values."
+    assert html =~ "Try keeping it to 4 or fewer."
     assert html =~ sentence
+    assert html =~ confirm_hint()
     refute html =~ conflict_advice(:yellow)
     assert length(String.split(html, sentence)) == 2
+    # Single shared confirm hint even when both conflict and count warnings are present.
+    assert length(String.split(html, confirm_hint())) == 2
 
     doc = Floki.parse_document!(html)
     assert Floki.find(doc, ".tag-review-conflicts .trait-tag") == []
@@ -451,7 +456,8 @@ defmodule QlariusWeb.TagQualityLiveTest do
     html = render(view)
 
     assert html =~ "Review tag"
-    assert html =~ "you can"
+    assert html =~ "Try keeping it to 1 or fewer."
+    assert html =~ confirm_hint()
     assert tag_signal?(html, "yellow")
     refute warning_signal?(html, "yellow")
 
@@ -460,7 +466,8 @@ defmodule QlariusWeb.TagQualityLiveTest do
     html = render(view)
 
     assert html =~ "Confirmed as accurate"
-    assert html =~ "you can &quot;Confirm&quot; as is."
+    assert html =~ "Try keeping it to 1 or fewer."
+    assert html =~ confirm_hint()
     assert tag_signal?(html, "green")
     assert warning_signal?(html, "yellow")
     refute warning_signal?(html, "red")
@@ -475,7 +482,7 @@ defmodule QlariusWeb.TagQualityLiveTest do
   end
 
   test "requires warnings do not include the conflict advice", ctx do
-    sentence = conflict_advice_tail()
+    sentence = confirm_hint()
 
     category = insert_category!("Health")
 
@@ -543,17 +550,18 @@ defmodule QlariusWeb.TagQualityLiveTest do
   end
 
   defp conflict_advice(:red) do
-    "Most marketers will be skeptical of tags that conflict like this. " <> conflict_advice_tail()
+    "Conflicting tags can make marketers skeptical."
   end
 
   defp conflict_advice(:yellow) do
-    "Some marketers might have low confidence when tags conflict like this. " <>
-      conflict_advice_tail()
+    "Unusual tag combinations can lower marketer confidence."
   end
 
-  defp conflict_advice_tail do
-    "Edit the tag if one of these changed. If both are still accurate, you can &quot;Confirm&quot; as is."
+  defp confirm_hint do
+    "Edit to update, or Confirm if still accurate."
   end
+
+  defp conflict_advice_tail, do: confirm_hint()
 
   defp warning_signal?(html, tone) do
     html |> Floki.parse_document!() |> Floki.find(".tag-quality .trait-signal--#{tone}") != []

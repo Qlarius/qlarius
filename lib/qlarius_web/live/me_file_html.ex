@@ -142,16 +142,48 @@ defmodule QlariusWeb.MeFileHTML do
   end
 
   defp conflict_advice_for("red") do
-    "Most marketers will be skeptical of tags that conflict like this. " <> conflict_advice_tail()
+    "Conflicting tags can make marketers skeptical."
   end
 
   defp conflict_advice_for(_tone) do
-    "Some marketers might have low confidence when tags conflict like this. " <>
-      conflict_advice_tail()
+    "Unusual tag combinations can lower marketer confidence."
   end
 
-  defp conflict_advice_tail do
-    "Edit the tag if one of these changed. If both are still accurate, you can \"Confirm\" as is."
+  defp confirm_hint do
+    "Edit to update, or Confirm if still accurate."
+  end
+
+  defp conflict_label("red"), do: "Conflict"
+  defp conflict_label(_tone), do: "Unusual combination"
+
+  defp quality_reason_label(%{check: :count, confirmable: true}), do: "Too many values"
+  defp quality_reason_label(%{check: :count}), do: "Fewer values"
+  defp quality_reason_label(%{check: :exclusive}), do: "Exclusive answer"
+  defp quality_reason_label(%{check: :expired}), do: "Out of date"
+  defp quality_reason_label(%{check: :stale}), do: "Needs refresh"
+  defp quality_reason_label(%{check: :requires}), do: "Related tag"
+  defp quality_reason_label(%{check: check}) when check in [:unripe, :ripen], do: "Ripening"
+  defp quality_reason_label(%{check: :confirmed}), do: "Confirmed"
+  defp quality_reason_label(_), do: "Note"
+
+  defp quality_reason_tone(%{check: :confirmed}), do: "green"
+  defp quality_reason_tone(%{status: :red}), do: "red"
+  defp quality_reason_tone(%{status: :yellow}), do: "yellow"
+  defp quality_reason_tone(_), do: "green"
+
+  defp notice_icon_name(%{check: check}) when check in [:unripe, :ripen], do: "hero-clock-mini"
+  defp notice_icon_name(%{check: :confirmed}), do: "hero-check-circle-mini"
+  defp notice_icon_name(%{status: :red}), do: "hero-exclamation-circle-mini"
+  defp notice_icon_name(%{status: :yellow}), do: "hero-exclamation-triangle-mini"
+  defp notice_icon_name(_), do: "hero-information-circle-mini"
+
+  defp conflict_icon_name("red"), do: "hero-exclamation-circle-mini"
+  defp conflict_icon_name(_tone), do: "hero-exclamation-triangle-mini"
+
+  defp show_same_tag_conflict_value?(tag, trait_in_edit) do
+    tag.parent_id == trait_in_edit.id and
+      tag.value != "" and
+      not Enum.any?(tag.reasons, &String.contains?(&1, tag.value))
   end
 
   defp conflict_tags(quality) do
@@ -363,35 +395,43 @@ defmodule QlariusWeb.MeFileHTML do
           />
           <div
             :if={@mode == "review" && @trait_in_edit && conflict_reasons(@quality) != []}
-            class="tag-review-conflicts"
+            class={["tag-review-conflicts tag-notice", "tag-notice--#{conflict_tone(@quality)}"]}
           >
-            <div :for={tag <- conflict_tags(@quality)} class="w-full">
-              <p
-                :if={tag.parent_id != @trait_in_edit.id}
-                class="text-sm font-medium text-base-content"
-              >
-                {tag.parent}{if(tag.value != "", do: ": " <> tag.value, else: "")}
-              </p>
-              <p
-                :if={tag.parent_id == @trait_in_edit.id && tag.value != ""}
-                class="text-sm text-base-content/70"
-              >
-                {tag.value}
-              </p>
-              <span :for={text <- tag.reasons} class="tag-conflicts__reason">{text}</span>
+            <div class="tag-notice__head">
+              <.icon
+                name={conflict_icon_name(conflict_tone(@quality))}
+                class="tag-notice__icon h-4 w-4 shrink-0"
+              />
+              <span class="tag-notice__label">{conflict_label(conflict_tone(@quality))}</span>
             </div>
-            <span class="tag-conflicts__reason">{conflict_advice(@quality)}</span>
+            <div class="tag-notice__entries">
+              <div :for={tag <- conflict_tags(@quality)} class="tag-notice__entry">
+                <span :if={tag.parent_id != @trait_in_edit.id} class="tag-notice__chip">
+                  {tag.parent}{if(tag.value != "", do: ": " <> tag.value, else: "")}
+                </span>
+                <span
+                  :if={show_same_tag_conflict_value?(tag, @trait_in_edit)}
+                  class="tag-notice__chip"
+                >
+                  {tag.value}
+                </span>
+                <span :for={text <- tag.reasons} class="tag-conflicts__reason tag-notice__body">
+                  {text}
+                </span>
+              </div>
+            </div>
+            <span class="tag-conflicts__reason tag-notice__meta">{conflict_advice(@quality)}</span>
           </div>
           <div
             :if={@mode != "review" && @trait_in_edit && conflict_reasons(@quality) != []}
-            class="tag-conflicts"
+            class={["tag-conflicts", "tag-conflicts--#{conflict_tone(@quality)}"]}
           >
             <span
               class={"trait-signal trait-signal--inline trait-signal--#{conflict_tone(@quality)}"}
               aria-hidden="true"
             >
             </span>
-            <span>Conflicting tags detected</span>
+            <span class="font-medium">Conflicting tags detected</span>
             <.popover
               id={"tag-conflicts-#{@trait_in_edit.id}"}
               placement="bottom-start"
@@ -403,7 +443,7 @@ defmodule QlariusWeb.MeFileHTML do
               </:trigger>
               <:content>
                 <div class="tag-conflicts__tags">
-                  <div :for={tag <- conflict_tags(@quality)}>
+                  <div :for={tag <- conflict_tags(@quality)} class="w-full">
                     <div class="trait-tag">
                       <span class="trait-tag__name">{tag.parent}</span>
                       <span :if={tag.value != ""} class="trait-tag__values">{tag.value}</span>
@@ -421,34 +461,41 @@ defmodule QlariusWeb.MeFileHTML do
             <li
               :for={reason <- other_quality_reasons(@quality)}
               class={[
-                "tag-quality__item",
+                "tag-quality__item tag-notice",
+                "tag-notice--#{quality_reason_tone(reason)}",
                 confirmed_warning_tone(reason) && "tag-quality__item--warned"
               ]}
             >
-              <div :if={confirmed_warning_tone(reason)} class="tag-quality__concern-line">
+              <div class="tag-notice__head">
                 <span
+                  :if={confirmed_warning_tone(reason)}
                   class={"trait-signal trait-signal--inline trait-signal--#{confirmed_warning_tone(reason)}"}
                   aria-hidden="true"
                 >
                 </span>
-                <span class="tag-quality__text">{reason.text}</span>
+                <.icon
+                  :if={!confirmed_warning_tone(reason)}
+                  name={notice_icon_name(reason)}
+                  class="tag-notice__icon h-4 w-4 shrink-0"
+                />
+                <span class="tag-notice__label">{quality_reason_label(reason)}</span>
               </div>
-              <span :if={!confirmed_warning_tone(reason)} class="tag-quality__text">
-                {reason.text}
-              </span>
-              <span :if={reason.check == :confirmed} class="tag-quality__confirmed">
-                Confirmed as accurate {confirmed_on(Map.get(reason, :confirmed_at), @timezone)}.
-              </span>
-              <button
-                :if={@mode == "review" && reason.check == :confirmed}
-                type="button"
-                class="tag-quality__remove"
-                phx-click="withdraw_quality"
-                phx-value-kind={reason.withdraw_kind}
-                phx-value-id={withdraw_ids(reason, @trait_in_edit)}
-              >
-                Remove confirmation
-              </button>
+              <span class="tag-quality__text tag-notice__body">{reason.text}</span>
+              <div :if={reason.check == :confirmed} class="tag-notice__actions">
+                <span class="tag-quality__confirmed">
+                  Confirmed as accurate {confirmed_on(Map.get(reason, :confirmed_at), @timezone)}.
+                </span>
+                <button
+                  :if={@mode == "review"}
+                  type="button"
+                  class="tag-quality__remove"
+                  phx-click="withdraw_quality"
+                  phx-value-kind={reason.withdraw_kind}
+                  phx-value-id={withdraw_ids(reason, @trait_in_edit)}
+                >
+                  Remove confirmation
+                </button>
+              </div>
             </li>
             <li :if={confirmed_conflict_advice(@quality)} class="tag-quality__concern-row">
               <span
@@ -459,6 +506,9 @@ defmodule QlariusWeb.MeFileHTML do
               <span class="tag-quality__concern">{confirmed_conflict_advice(@quality)}</span>
             </li>
           </ul>
+          <p :if={@mode == "review" && confirm_action?(@quality)} class="tag-notice-hint">
+            {confirm_hint()}
+          </p>
         </div>
 
         <%!-- Expandable content area --%>

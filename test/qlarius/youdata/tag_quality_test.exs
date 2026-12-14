@@ -34,10 +34,10 @@ defmodule Qlarius.YouData.TagQualityTest do
     assert reason(tagged(parent, Enum.take(children, 1)), :count).text == "Fewer than usual"
 
     assert reason(tagged(parent, Enum.take(children, 4)), :count).text ==
-             "Some marketers might have low confidence in this data if they think there are too many tag values. Consider prioritizing to 3 or fewer tag values. If all the current values are truly accurate, you can \"Confirm\" as is."
+             "Too many values can lower marketer confidence. Try keeping it to 3 or fewer."
 
     assert reason(tagged(parent, children), :count).text ==
-             "Most marketers will be skeptical of this many tag values as truthful. Consider prioritizing to 3 or fewer tag values. If all the current values are truly accurate, you can \"Confirm\" as is."
+             "Too many values can make marketers skeptical. Try keeping it to 3 or fewer."
 
     skipped = tagged(parent, [skip])
     assert status(skipped) == :skipped
@@ -58,7 +58,7 @@ defmodule Qlarius.YouData.TagQualityTest do
     max_children = [child!(maximum, "A"), child!(maximum, "B")]
 
     assert reason(tagged(maximum, max_children), :count).text ==
-             "Some marketers might have low confidence in this data if they think there are too many tag values. Consider prioritizing to 1 or fewer tag values. If all the current values are truly accurate, you can \"Confirm\" as is."
+             "Too many values can lower marketer confidence. Try keeping it to 1 or fewer."
 
     hard = parent!(category, "Hard", %{hard_max_tags: 1})
     hard_one = child!(hard, "Only")
@@ -66,7 +66,7 @@ defmodule Qlarius.YouData.TagQualityTest do
     assert status(tagged(hard, [hard_one])) == :green
 
     assert reason(tagged(hard, [hard_one, hard_two]), :count).text ==
-             "Most marketers will be skeptical of this many tag values as truthful. Consider prioritizing to 1 or fewer tag values. If all the current values are truly accurate, you can \"Confirm\" as is."
+             "Too many values can make marketers skeptical. Try keeping it to 1 or fewer."
   end
 
   test "freshness bands, including a null expiry and a null unripe threshold", %{
@@ -329,7 +329,7 @@ defmodule Qlarius.YouData.TagQualityTest do
     assert confirmed.status == :green
 
     assert reason(confirmed, :confirmed).text ==
-             "Some marketers might have low confidence in this data if they think there are too many tag values. Consider prioritizing to 1 or fewer tag values. If all the current values are truly accurate, you can \"Confirm\" as is."
+             "Too many values can lower marketer confidence. Try keeping it to 1 or fewer."
 
     assert reason(confirmed, :confirmed).concern_status == :yellow
     assert reason(confirmed, :confirmed).withdraw_kind == "count"
@@ -426,7 +426,38 @@ defmodule Qlarius.YouData.TagQualityTest do
     entry = tagged(parent, [none, vegan])
 
     assert status(entry) == :yellow
-    assert reason(entry, :exclusive).text == "exclusive answer combined with other answers"
+
+    assert reason(entry, :exclusive).text ==
+             ~s("None of these" shouldn't be combined with other answers.)
+  end
+
+  test "a same-tag conflict on an exclusive answer suppresses the duplicate exclusive warning", %{
+    category: category
+  } do
+    parent = parent!(category, "Body Art Plans", %{})
+    first_tattoo = child!(parent, "First tattoo")
+    none = child!(parent, "None", %{is_exclusive: true})
+
+    {:ok, link} =
+      TraitRelationships.create(%{
+        "trait_id" => none.id,
+        "related_trait_id" => first_tattoo.id,
+        "kind" => "conflicts",
+        "note" => "\"None\" can't be combined with other answers to this question."
+      })
+
+    me_file = me_file!([first_tattoo, none])
+    entry = TagQuality.for_me_file(me_file.id, @now)[parent.id]
+
+    assert status(entry) == :red
+    assert reason(entry, :conflict).text =~ "\"None\" combined with other answers"
+    refute reason(entry, :exclusive)
+
+    # Confirming the conflict turns the tag green rather than leaving a duplicate yellow check.
+    assert QualityConfirmations.confirm(me_file.id, "conflict", link.id) == :ok
+    confirmed = TagQuality.for_me_file(me_file.id, @now)[parent.id]
+    assert status(confirmed) == :green
+    refute reason(confirmed, :exclusive)
   end
 
   defp parent!(category, name, attrs) do
