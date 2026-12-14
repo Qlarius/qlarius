@@ -113,6 +113,7 @@ defmodule QlariusWeb.SponsterRecipientSurface do
     |> assign(:intro_onboard_active, IntroOnboard.active?(socket.assigns[:current_scope]))
     |> assign(:intro_onboard_paused, false)
     |> assign(:surface_resume, nil)
+    |> assign(:surface_resume_ticket, nil)
     |> assign(:surface_fallback, nil)
     |> assign(:surface_resume_applied, false)
   end
@@ -160,8 +161,12 @@ defmodule QlariusWeb.SponsterRecipientSurface do
   defp ads_positive?(_, _), do: false
 
   def apply_session_resume(socket, session) when is_map(session) do
-    resume = session["qadabra_resume"] || session[:qadabra_resume]
-    assign(socket, :surface_resume, if(is_binary(resume), do: resume))
+    ticket = session["qadabra_resume"] || session[:qadabra_resume]
+    resume = Qlarius.Accounts.SurfaceDraft.peek_resume(ticket)
+
+    socket
+    |> assign(:surface_resume_ticket, if(is_binary(resume), do: ticket))
+    |> assign(:surface_resume, resume)
   end
 
   def apply_session_resume(socket, _), do: socket
@@ -172,14 +177,23 @@ defmodule QlariusWeb.SponsterRecipientSurface do
     else
       case Qlarius.Accounts.SurfaceDraft.decode(socket.assigns[:surface_resume]) do
         {:tip, recipient_id, amount} ->
-          socket
-          |> assign(:surface_resume_applied, true)
-          |> restore_tip(recipient_id, amount)
-
-        {:drawer, recipient_id} ->
-          if socket.assigns[:offers_loaded?] do
+          if match?(%{id: ^recipient_id}, socket.assigns[:recipient]) and
+               claim_resume_ticket?(socket) do
             socket
             |> assign(:surface_resume_applied, true)
+            |> assign(:surface_resume_ticket, nil)
+            |> restore_tip(recipient_id, amount)
+          else
+            socket
+          end
+
+        {:drawer, recipient_id} ->
+          if socket.assigns[:offers_loaded?] and
+               match?(%{id: ^recipient_id}, socket.assigns[:recipient]) and
+               claim_resume_ticket?(socket) do
+            socket
+            |> assign(:surface_resume_applied, true)
+            |> assign(:surface_resume_ticket, nil)
             |> restore_drawer(recipient_id)
           else
             socket
@@ -188,6 +202,21 @@ defmodule QlariusWeb.SponsterRecipientSurface do
         _ ->
           socket
       end
+    end
+  end
+
+  defp claim_resume_ticket?(socket) do
+    ticket = socket.assigns[:surface_resume_ticket]
+
+    cond do
+      not is_binary(ticket) ->
+        false
+
+      Phoenix.LiveView.connected?(socket) ->
+        match?({:ok, _}, Qlarius.Accounts.SurfaceDraft.consume_resume(ticket))
+
+      true ->
+        is_binary(Qlarius.Accounts.SurfaceDraft.peek_resume(ticket))
     end
   end
 
@@ -407,6 +436,8 @@ defmodule QlariusWeb.SponsterRecipientSurface do
       |> assign(:show_sponster_drawer, false)
       |> assign(:show_split_reminder, false)
       |> assign(:sponster_disclaimer_dock_visible, false)
+      |> assign(:surface_resume, nil)
+      |> assign(:surface_resume_ticket, nil)
       |> bump_sponster_disclaimer_dock_gen()
       |> request_offers_refresh()
     else
@@ -420,6 +451,8 @@ defmodule QlariusWeb.SponsterRecipientSurface do
     |> assign(:show_split_drawer, false)
     |> assign(:show_split_reminder, false)
     |> assign(:sponster_disclaimer_dock_visible, false)
+    |> assign(:surface_resume, nil)
+    |> assign(:surface_resume_ticket, nil)
     |> bump_sponster_disclaimer_dock_gen()
     |> request_offers_refresh()
   end

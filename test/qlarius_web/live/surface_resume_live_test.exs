@@ -39,7 +39,7 @@ defmodule QlariusWeb.SurfaceResumeLiveTest do
     conn =
       conn
       |> log_in_user(user)
-      |> put_session(:qadabra_resume, "tip:#{recipient.id}:1.00")
+      |> put_session(:qadabra_resume, SurfaceDraft.stash_resume("tip:#{recipient.id}:1.00"))
 
     {:ok, _view, html} = live(conn, "/widgets/insta_tip?split_code=#{recipient.split_code}")
 
@@ -48,6 +48,12 @@ defmodule QlariusWeb.SurfaceResumeLiveTest do
     refute html =~ "InstaTip sent"
 
     refute Repo.exists?(from e in LedgerEvent, where: e.requested_by_user_id == ^user.id)
+
+    # Refreshing with the same session cookie must not re-open Confirm tip.
+    {:ok, _refreshed_view, refreshed_html} =
+      live(conn, "/widgets/insta_tip?split_code=#{recipient.split_code}")
+
+    refute refreshed_html =~ "Confirm tip"
   end
 
   test "a saved ad drawer with no ads stays on the publisher page", %{conn: conn} do
@@ -77,7 +83,7 @@ defmodule QlariusWeb.SurfaceResumeLiveTest do
     conn =
       conn
       |> log_in_user(user)
-      |> put_session(:qadabra_resume, "drawer:#{recipient.id}")
+      |> put_session(:qadabra_resume, SurfaceDraft.stash_resume("drawer:#{recipient.id}"))
 
     {:ok, view, _html} = live(conn, "/widgets/ads_ext/#{recipient.split_code}")
     html = wait_for(view, "No ads are ready")
@@ -86,7 +92,9 @@ defmodule QlariusWeb.SurfaceResumeLiveTest do
     refute html =~ "Confirm tip"
   end
 
-  test "a saved ad drawer with live offers reopens without collecting", %{conn: conn} do
+  test "a saved ad drawer with live offers reopens once and does not reopen on refresh", %{
+    conn: conn
+  } do
     {:ok, %{user: user, me_file: me_file}} =
       Accounts.register_new_user(%{
         alias: "offers-drawer-#{System.unique_integer([:positive])}",
@@ -115,7 +123,7 @@ defmodule QlariusWeb.SurfaceResumeLiveTest do
     conn =
       conn
       |> log_in_user(user)
-      |> put_session(:qadabra_resume, "drawer:#{recipient.id}")
+      |> put_session(:qadabra_resume, SurfaceDraft.stash_resume("drawer:#{recipient.id}"))
 
     {:ok, view, _html} = live(conn, "/widgets/ads_ext/#{recipient.split_code}")
 
@@ -124,6 +132,47 @@ defmodule QlariusWeb.SurfaceResumeLiveTest do
     html = render(view)
     refute html =~ "No ads are ready"
     refute html =~ "Confirm tip"
+
+    # Refreshing the page with the same session cookie must keep the drawer closed.
+    {:ok, refreshed_view, _html} = live(conn, "/widgets/ads_ext/#{recipient.split_code}")
+    assert wait_assign(refreshed_view, :offers_loaded?, true)
+    refute :sys.get_state(refreshed_view.pid).socket.assigns[:show_sponster_drawer]
+  end
+
+  test "a stale unticketed qadabra_resume cookie does not auto-open the ad drawer", %{conn: conn} do
+    {:ok, %{user: user, me_file: me_file}} =
+      Accounts.register_new_user(%{
+        alias: "stale-drawer-#{System.unique_integer([:positive])}",
+        date_of_birth: ~D[1990-01-01]
+      })
+
+    {:ok, %{user: creator}} =
+      Accounts.register_new_user(%{
+        alias: "stale-creator-#{System.unique_integer([:positive])}",
+        date_of_birth: ~D[1990-01-01]
+      })
+
+    recipient =
+      %Recipient{}
+      |> Recipient.changeset(%{
+        user_id: creator.id,
+        name: "Stale Recipient",
+        site_url: "https://example.com",
+        recipient_type_id: 1,
+        split_code: Ecto.UUID.generate()
+      })
+      |> Repo.insert!()
+
+    insert_live_offer!(me_file, "1.25")
+
+    conn =
+      conn
+      |> log_in_user(user)
+      |> put_session(:qadabra_resume, "drawer:#{recipient.id}")
+
+    {:ok, view, _html} = live(conn, "/widgets/ads_ext/#{recipient.split_code}")
+    assert wait_assign(view, :offers_loaded?, true)
+    refute :sys.get_state(view.pid).socket.assigns[:show_sponster_drawer]
   end
 
   test "a share link opens granted access without payment and keeps an unrelated brand out", %{

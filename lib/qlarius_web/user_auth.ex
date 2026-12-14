@@ -83,11 +83,9 @@ defmodule QlariusWeb.UserAuth do
 
     conn = establish_user_session(conn, user, remember_me_params)
 
-    case Keyword.get(opts, :resume) do
-      nil -> conn
-      "" -> conn
-      resume when is_binary(resume) -> put_session(conn, :qadabra_resume, resume)
-      _ -> conn
+    case opts |> Keyword.get(:resume) |> Qlarius.Accounts.SurfaceDraft.stash_resume() do
+      ticket when is_binary(ticket) -> put_session(conn, :qadabra_resume, ticket)
+      _ -> delete_session(conn, :qadabra_resume)
     end
   end
 

@@ -10,6 +10,7 @@ defmodule QlariusWeb.Auth.FinalizeTokenSweeper do
 
   use GenServer
 
+  alias Qlarius.Accounts.SurfaceDraft
   alias QlariusWeb.Auth.ExtensionIdentityToken
   alias QlariusWeb.Auth.FinalizeToken
 
@@ -21,10 +22,11 @@ defmodule QlariusWeb.Auth.FinalizeTokenSweeper do
 
   @impl true
   def init(_opts) do
-    # Owns both finalize single-use jtis and extension-identity revoke jtis.
-    # `:public` lets request processes insert; modules only read/insert.
+    # Owns finalize single-use jtis, extension-identity revoke jtis, and
+    # single-use surface resume tickets.
     tables = [FinalizeToken.jti_table(), ExtensionIdentityToken.jti_table()]
     Enum.each(tables, &ensure_table/1)
+    ensure_table(SurfaceDraft.ticket_table())
 
     schedule_sweep()
     {:ok, %{tables: tables}}
@@ -37,6 +39,7 @@ defmodule QlariusWeb.Auth.FinalizeTokenSweeper do
     # Match spec: {_jti, expires_at} where expires_at <= now -> true (delete)
     match_spec = [{{:_, :"$1"}, [{:"=<", :"$1", now}], [true]}]
     Enum.each(tables, &:ets.select_delete(&1, match_spec))
+    SurfaceDraft.sweep(now)
 
     schedule_sweep()
     {:noreply, state}

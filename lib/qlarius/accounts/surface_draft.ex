@@ -2,6 +2,100 @@ defmodule Qlarius.Accounts.SurfaceDraft do
   @moduledoc false
 
   @zero Decimal.new("0")
+  @ticket_table :qlarius_surface_resume_tickets
+  @ticket_prefix "r1:"
+  @default_ttl_seconds 600
+
+  def ticket_table, do: @ticket_table
+
+  @doc """
+  Stashes a valid resume string under a short-lived, single-use ticket so it
+  survives the post-auth reconnect once and can never replay on page refresh.
+  """
+  def stash_resume(raw, opts \\ [])
+
+  def stash_resume(raw, opts) when is_binary(raw) do
+    case decode(raw) do
+      :ignore ->
+        nil
+
+      _decoded ->
+        ensure_ticket_table()
+        ttl = Keyword.get(opts, :ttl_seconds, @default_ttl_seconds)
+        expires_at = System.system_time(:second) + ttl
+
+        ticket =
+          @ticket_prefix <> Base.url_encode64(:crypto.strong_rand_bytes(18), padding: false)
+
+        :ets.insert(@ticket_table, {ticket, raw, expires_at})
+        ticket
+    end
+  end
+
+  def stash_resume(_, _), do: nil
+
+  @doc """
+  Reads a single-use resume ticket without consuming it. Legacy raw strings
+  (without the ticket prefix) are ignored so stale session cookies cannot
+  re-trigger old drawer or tip resumes.
+  """
+  def peek_resume(@ticket_prefix <> _ = ticket) do
+    ensure_ticket_table()
+    now = System.system_time(:second)
+
+    case :ets.lookup(@ticket_table, ticket) do
+      [{^ticket, raw, expires_at}] when expires_at > now ->
+        raw
+
+      [{^ticket, _raw, _expired}] ->
+        :ets.delete(@ticket_table, ticket)
+        nil
+
+      _ ->
+        nil
+    end
+  end
+
+  def peek_resume(_), do: nil
+
+  @doc """
+  Atomically consumes a single-use resume ticket. Returns `{:ok, raw}` on the
+  first valid read and `:error` thereafter or once expired.
+  """
+  def consume_resume(@ticket_prefix <> _ = ticket) do
+    ensure_ticket_table()
+    now = System.system_time(:second)
+
+    case :ets.take(@ticket_table, ticket) do
+      [{^ticket, raw, expires_at}] when expires_at > now -> {:ok, raw}
+      _ -> :error
+    end
+  end
+
+  def consume_resume(_), do: :error
+
+  def sweep(now \\ System.system_time(:second)) do
+    if :ets.whereis(@ticket_table) != :undefined do
+      match_spec = [{{:_, :_, :"$1"}, [{:"=<", :"$1", now}], [true]}]
+      :ets.select_delete(@ticket_table, match_spec)
+    else
+      0
+    end
+  end
+
+  defp ensure_ticket_table do
+    case :ets.whereis(@ticket_table) do
+      :undefined ->
+        try do
+          :ets.new(@ticket_table, [:set, :public, :named_table, read_concurrency: true])
+        rescue
+          ArgumentError -> :ok
+        end
+
+      _ref ->
+        :ok
+    end
+  end
 
   def encode(:drawer, recipient_id) when is_integer(recipient_id), do: "drawer:#{recipient_id}"
   def encode(:tiqit, class_id) when is_integer(class_id), do: "tiqit:#{class_id}"
