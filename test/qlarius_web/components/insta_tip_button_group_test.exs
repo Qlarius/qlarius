@@ -20,6 +20,8 @@ defmodule QlariusWeb.Components.InstaTipButtonGroupTest do
     assert html =~ "available for tipping."
     assert html =~ "$2.00 wallet credit excluded."
     assert html =~ ~s(disabled)
+    assert html =~ "cursor-not-allowed"
+    assert html =~ "pointer-events-none"
     refute html =~ "invisible"
     refute html =~ ~s(aria-hidden="true")
     refute html =~ "Only $"
@@ -40,6 +42,8 @@ defmodule QlariusWeb.Components.InstaTipButtonGroupTest do
     assert html =~ "available for tipping."
     assert html =~ "$0.00 wallet credit excluded."
     refute html =~ "disabled"
+    refute html =~ "cursor-not-allowed"
+    refute html =~ "pointer-events-none"
     refute html =~ "invisible"
     refute html =~ ~s(aria-hidden="true")
   end
