@@ -138,7 +138,7 @@ defmodule QlariusWeb.AdsLiveTest do
       assert html =~ "+$0.30"
       assert html =~ "text-sponster-600"
       refute html =~ "dark:text-sponster-400"
-      refute html =~ "dark:border-gray-600"
+      refute html =~ "dark:border-base-content/30"
     end
 
     test "a finished row shows the paid cue and does not open again" do

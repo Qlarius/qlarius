@@ -912,12 +912,12 @@ defmodule QlariusWeb.Components.AdsComponents do
       data-theme={if @force_light, do: "light"}
       class={[
         "surface-panel-shadow flex min-h-[152px] w-full min-w-0 overflow-hidden rounded-md border border-gray-300 transition-all duration-200",
-        if(!@force_light, do: "dark:border-gray-600"),
+        if(!@force_light, do: "dark:border-base-content/30"),
         if(@completed,
           do: "bg-base-300 cursor-default select-none",
           else: [
             "video-offer-card surface-panel-fill cursor-pointer hover:border-gray-400",
-            if(!@force_light, do: "dark:hover:border-gray-500")
+            if(!@force_light, do: "dark:hover:border-base-content/50")
           ]
         )
       ]}
