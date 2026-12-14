@@ -26,11 +26,11 @@ defmodule Qlarius.Nudges.Catalog do
   defp qai_messaging(%{qai_messaging_connected?: false}) do
     %Nudge{
       key: "connect_qai_messaging",
-      brand: :youdata,
+      brand: :qai,
       icon: "hero-chat-bubble-left-ellipsis",
-      graphic: "/images/qai_avatar.png",
-      title: "Connect with Qai in Messages",
-      meta: "Ad alerts & concierge help by text",
+      graphic: "/images/nudges/qai.svg",
+      title: "Connect with Qai",
+      meta: "AI-powered guides & alerts",
       href: "/text/qai",
       priority: 5,
       return_after_days: 14

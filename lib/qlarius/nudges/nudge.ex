@@ -25,7 +25,7 @@ defmodule Qlarius.Nudges.Nudge do
     complete_on_tap: false
   ]
 
-  @type brand :: :youdata | :sponster | :tiqit
+  @type brand :: :qai | :youdata | :sponster | :tiqit
 
   @type t :: %__MODULE__{
           key: String.t(),

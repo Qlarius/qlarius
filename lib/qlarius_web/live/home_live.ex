@@ -1,6 +1,7 @@
 defmodule QlariusWeb.HomeLive do
   use QlariusWeb, :live_view
 
+  import QlariusWeb.Components.QaiConnectCard, only: [qai_connect_panel: 1]
   import QlariusWeb.Money
   import QlariusWeb.PWAHelpers
 
@@ -12,8 +13,9 @@ defmodule QlariusWeb.HomeLive do
   alias Qlarius.ContentSharing
   alias Qlarius.Accounts.SignupEvents
   alias Qlarius.Nudges
-  alias Qlarius.Onboarding.ContentWelcome
   alias Qlarius.Onboarding.SetupPause
+  alias Qlarius.Qai.Messaging
+  alias Qlarius.Qai.Messaging.Connection
   alias Qlarius.Repo
   alias Qlarius.Tiqit.Arcade.Arcade
   alias Qlarius.Wallets
@@ -33,7 +35,9 @@ defmodule QlariusWeb.HomeLive do
       |> assign(:nudges, [])
       |> assign(:setup_offer, nil)
       |> assign(:setup_followup, false)
-      |> assign(:content_welcome, nil)
+      |> assign(:qai_connected, false)
+      |> assign(:qai_popover_open, false)
+      |> assign(:qai_popover_source, nil)
       |> assign(:home_extras_loading, true)
       |> assign(:active_tiqits_count, nil)
       |> assign(:fleeting_tiqits_count, nil)
@@ -45,6 +49,8 @@ defmodule QlariusWeb.HomeLive do
 
     socket =
       if connected?(socket) do
+        Messaging.subscribe_me_file(me_file.id)
+
         start_async(socket, :home_extras, fn ->
           load_home_extras(me_file, scope, trait_count)
         end)
@@ -55,12 +61,23 @@ defmodule QlariusWeb.HomeLive do
     {:ok, socket}
   end
 
-  def handle_params(params, _uri, socket) do
-    {:noreply, assign(socket, :content_welcome, content_welcome_banner(params))}
-  end
-
   def handle_async(:home_extras, {:ok, extras}, socket) do
-    {:noreply, socket |> assign(extras) |> assign(:home_extras_loading, false)}
+    open_qai_popover? =
+      extras.setup_followup and setup_qai?(extras.setup_offer) and not extras.qai_connected
+
+    socket =
+      socket
+      |> assign(extras)
+      |> assign(:home_extras_loading, false)
+      |> then(fn s ->
+        if open_qai_popover? do
+          assign(s, qai_popover_open: true, qai_popover_source: :followup)
+        else
+          s
+        end
+      end)
+
+    {:noreply, socket}
   end
 
   def handle_async(:home_extras, {:exit, _reason}, socket) do
@@ -74,6 +91,28 @@ defmodule QlariusWeb.HomeLive do
      |> assign(:recent_entries, [])
      |> assign(:review_trait_count, 0)
      |> assign(:review_status, nil)}
+  end
+
+  def handle_info({:qai_connection_updated, %Connection{} = conn}, socket) do
+    active? = Connection.active?(conn)
+
+    socket =
+      socket
+      |> assign(:qai_connected, active?)
+      |> then(fn s ->
+        if active? do
+          s
+          |> assign(:nudges, Enum.reject(s.assigns.nudges, &setup_qai?/1))
+          |> assign(
+            :setup_offer,
+            if(setup_qai?(s.assigns.setup_offer), do: nil, else: s.assigns.setup_offer)
+          )
+        else
+          s
+        end
+      end)
+
+    {:noreply, socket}
   end
 
   def handle_event("pwa_detected", params, socket) do
@@ -91,21 +130,29 @@ defmodule QlariusWeb.HomeLive do
 
       nudge ->
         Nudges.tap(socket.assigns.current_scope.user.me_file.id, nudge)
-        {:noreply, push_navigate(socket, to: nudge.href)}
+
+        if setup_qai?(nudge) do
+          {:noreply, assign(socket, qai_popover_open: true, qai_popover_source: :nudge)}
+        else
+          {:noreply, push_navigate(socket, to: nudge.href)}
+        end
     end
   end
 
   def handle_event("setup_later", _params, socket) do
-    me_file = socket.assigns.current_scope.user.me_file
-    SetupPause.defer_for_local_day(me_file, socket.assigns.current_scope.user)
+    {:noreply, defer_setup(socket)}
+  end
 
-    SignupEvents.record(:setup_deferred, %{
-      attempt_id: "mefile:#{me_file.id}:later",
-      outcome: "deferred",
-      rollout: "followup"
-    })
+  def handle_event("dismiss_qai_popover", _params, socket) do
+    if socket.assigns.qai_popover_source == :followup and not socket.assigns.qai_connected do
+      {:noreply, defer_setup(socket)}
+    else
+      {:noreply, assign(socket, qai_popover_open: false, qai_popover_source: nil)}
+    end
+  end
 
-    {:noreply, assign(socket, setup_offer: nil, nudges: [])}
+  def handle_event("close_qai_popover", _params, socket) do
+    {:noreply, assign(socket, qai_popover_open: false, qai_popover_source: nil)}
   end
 
   def handle_event("nudge_dismiss", %{"key" => key}, socket) do
@@ -119,15 +166,45 @@ defmodule QlariusWeb.HomeLive do
     end
   end
 
+  defp defer_setup(socket) do
+    me_file = socket.assigns.current_scope.user.me_file
+    SetupPause.defer_for_local_day(me_file, socket.assigns.current_scope.user)
+
+    SignupEvents.record(:setup_deferred, %{
+      attempt_id: "mefile:#{me_file.id}:later",
+      outcome: "deferred",
+      rollout: "followup"
+    })
+
+    nudges =
+      case socket.assigns.setup_offer do
+        %{key: key} = offer when key != "connect_qai_messaging" ->
+          if Enum.any?(socket.assigns.nudges, &(&1.key == key)),
+            do: socket.assigns.nudges,
+            else: [offer | socket.assigns.nudges]
+
+        _ ->
+          socket.assigns.nudges
+      end
+
+    assign(socket,
+      setup_offer: nil,
+      nudges: nudges,
+      qai_popover_open: false,
+      qai_popover_source: nil
+    )
+  end
+
   defp find_nudge(socket, key), do: Enum.find(socket.assigns.nudges, &(&1.key == key))
 
   defp load_home_extras(me_file, scope, trait_count) do
+    now = DateTime.utc_now()
     true_user_id = scope && scope.true_user && scope.true_user.id
     followup? = Qlarius.Accounts.SignupRollout.followup_for?("mefile:#{me_file.id}")
-    nudges = Nudges.for_home(me_file, trait_count, DateTime.utc_now(), true_user_id: true_user_id)
-    offer = if followup?, do: List.first(nudges)
-    shown = if followup?, do: Enum.filter([offer], &(&1 != nil)), else: nudges
-    Nudges.record_shown(me_file.id, shown)
+    paused? = SetupPause.active?(me_file.id, now)
+    nudges = Nudges.for_home(me_file, trait_count, now, true_user_id: true_user_id)
+    offer = if followup? and not paused?, do: List.first(nudges)
+    Nudges.record_shown(me_file.id, nudges)
 
     if offer do
       SignupEvents.record(:setup_offered, %{
@@ -138,10 +215,18 @@ defmodule QlariusWeb.HomeLive do
       })
     end
 
+    strip_nudges =
+      if offer && not setup_qai?(offer) do
+        Enum.reject(nudges, &(&1.key == offer.key))
+      else
+        nudges
+      end
+
     %{
-      nudges: if(followup?, do: [], else: nudges),
+      nudges: strip_nudges,
       setup_offer: offer,
       setup_followup: followup?,
+      qai_connected: Messaging.connected?(me_file),
       active_tiqits_count: Arcade.count_active_tiqits(scope),
       fleeting_tiqits_count: Arcade.count_fleeting_tiqits(scope),
       home_wallet_summary: Wallets.consumer_wallet_summary(me_file),
@@ -151,55 +236,15 @@ defmodule QlariusWeb.HomeLive do
     |> Map.merge(review_traits(me_file))
   end
 
-  defp setup_title(%{key: "connect_qai_messaging"}), do: "Qai"
   defp setup_title(%{title: title}), do: title
 
-  defp setup_tagline(%{key: "connect_qai_messaging"}), do: "Power your AI"
-
-  defp setup_tagline(%{meta: meta}) when is_binary(meta), do: meta
-  defp setup_tagline(_), do: nil
-
-  defp setup_action(%{key: "connect_qai_messaging"}), do: "Connect with Qai"
   defp setup_action(_offer), do: "Continue"
 
-  defp setup_legend(%{key: "connect_qai_messaging"}),
-    do:
-      "Your personal Qadabra guide and concierge to optimize your data, experience, and profit"
-
-  defp setup_legend(_), do: nil
-
-  # Home card uses its own copy for Qai; keep catalog meta for nudges.
-  defp setup_meta(%{key: "connect_qai_messaging"}), do: nil
   defp setup_meta(%{meta: meta}), do: meta
   defp setup_meta(_), do: nil
 
-  defp setup_logo(%{key: "connect_qai_messaging"}),
-    do: "/images/qai_logo_color_horiz.svg"
-
-  defp setup_logo(_), do: nil
-
   defp setup_qai?(%{key: "connect_qai_messaging"}), do: true
   defp setup_qai?(_), do: false
-
-  defp content_welcome_banner(%{"from" => "content_welcome"} = params) do
-    next = ContentWelcome.sanitize_action(params["next"])
-
-    destination =
-      ContentWelcome.resolve_destination(
-        path: params["return_to"],
-        origin_url: params["origin_url"]
-      )
-
-    %{
-      next: next,
-      return_to: ContentWelcome.destination_href(destination),
-      original_tab_only?: ContentWelcome.original_tab_only?(destination),
-      emphasize_content?: next == "content",
-      emphasize_setup?: next == "setup"
-    }
-  end
-
-  defp content_welcome_banner(_), do: nil
 
   # An installed app opens at /home with a fresh session, so it can't know which
   # gift brought the user here; a recently claimed one leads them back to it.
@@ -264,72 +309,6 @@ defmodule QlariusWeb.HomeLive do
              hero in one row, products in three columns. --%>
         <div class="@container">
           <div class="home-page">
-            <section
-              :if={@content_welcome}
-              class="home-setup"
-              aria-labelledby="content-welcome-title"
-            >
-              <.surface_panel>
-                <%= if @content_welcome.emphasize_content? do %>
-                  <h2 id="content-welcome-title" class="text-base font-bold text-base-content">
-                    You're signed in — jump back to your content
-                  </h2>
-                  <p class="mt-1 text-sm text-base-content/70">
-                    <%= if @content_welcome.original_tab_only? do %>
-                      This tab is your Qadabra home. Switch back to your original tab to keep going
-                      on that page — we kept it open for you.
-                    <% else %>
-                      This tab is your Qadabra home. Your original page stayed open in the other tab.
-                    <% end %>
-                  </p>
-                  <div class="mt-4 flex flex-col gap-2 sm:flex-row">
-                    <.link
-                      :if={@content_welcome.return_to}
-                      href={@content_welcome.return_to}
-                      class="btn btn-primary rounded-full"
-                    >
-                      Back to content
-                    </.link>
-                    <.link
-                      navigate={~p"/me_file_builder"}
-                      class={[
-                        "btn rounded-full",
-                        if(@content_welcome.return_to, do: "btn-outline", else: "btn-primary")
-                      ]}
-                    >
-                      Or finish setup later
-                    </.link>
-                  </div>
-                <% else %>
-                  <h2 id="content-welcome-title" class="text-base font-bold text-base-content">
-                    Let's set up your Qadabra account
-                  </h2>
-                  <p class="mt-1 text-sm text-base-content/70">
-                    A few minutes here unlocks better ads. Meet Qai in Messages when you're ready —
-                    he stays well-behaved and only checks in when it's worth it.
-                    <%= if @content_welcome.original_tab_only? do %>
-                      Your original tab is still open if you want to return there afterward.
-                    <% end %>
-                  </p>
-                  <div class="mt-4 flex flex-col gap-2 sm:flex-row">
-                    <.link navigate={~p"/me_file_builder"} class="btn btn-primary rounded-full">
-                      Continue setup
-                    </.link>
-                    <.link navigate={~p"/text/qai?welcome=1"} class="btn btn-outline rounded-full">
-                      Meet Qai
-                    </.link>
-                    <.link
-                      :if={@content_welcome.return_to}
-                      href={@content_welcome.return_to}
-                      class="btn btn-ghost rounded-full"
-                    >
-                      Back to content
-                    </.link>
-                  </div>
-                <% end %>
-              </.surface_panel>
-            </section>
-
             <section class="home-hero" aria-label="Wallet">
               <div class="min-w-0">
                 <p class="home-hero__label">Spendable balance</p>
@@ -400,64 +379,6 @@ defmodule QlariusWeb.HomeLive do
               <.link navigate={@received_gift.path} class="btn btn-primary rounded-full shrink-0">
                 Open
               </.link>
-            </section>
-
-            <section
-              :if={@setup_followup && @setup_offer && setup_qai?(@setup_offer)}
-              class="home-setup"
-              aria-labelledby="home-setup-title"
-            >
-              <div class="home-products home-setup__products">
-                <div class="home-product home-product--qai">
-                  <div class="home-product__head">
-                    <span class="home-product__chip">
-                      <.icon name="hero-chat-bubble-left-ellipsis" class="h-5 w-5" />
-                    </span>
-                    <div class="min-w-0 flex-1">
-                      <.link
-                        navigate={@setup_offer.href}
-                        id="home-setup-title"
-                        class="home-product__link"
-                      >
-                        {setup_title(@setup_offer)}
-                      </.link>
-                      <p class="home-product__tagline">{setup_tagline(@setup_offer)}</p>
-                    </div>
-                    <img
-                      src={setup_logo(@setup_offer)}
-                      alt="Qai"
-                      class="home-product__logo"
-                    />
-                    <div class="home-product__value">
-                      <span class="home-product__v">{setup_action(@setup_offer)}</span>
-                    </div>
-                    <span class="home-product__chev">
-                      <.icon name="hero-chevron-right" class="h-4 w-4" />
-                    </span>
-                  </div>
-                  <div class="home-setup__actions">
-                    <.link
-                      navigate={@setup_offer.href}
-                      class="btn btn-primary rounded-full text-lg home-product__inner-link"
-                    >
-                      {setup_action(@setup_offer)}
-                    </.link>
-                    <button
-                      type="button"
-                      phx-click="setup_later"
-                      class="btn btn-ghost rounded-full home-product__inner-link"
-                    >
-                      Later
-                    </button>
-                    <p
-                      :if={setup_legend(@setup_offer)}
-                      class="home-setup__legend home-product__inner-link"
-                    >
-                      {setup_legend(@setup_offer)}
-                    </p>
-                  </div>
-                </div>
-              </div>
             </section>
 
             <section
@@ -643,6 +564,27 @@ defmodule QlariusWeb.HomeLive do
           </div>
         </div>
       </Layouts.mobile>
+
+      <.modal
+        :if={@qai_popover_open}
+        id="home-qai-connect-modal"
+        show={true}
+        panel_class="w-full max-w-md"
+        border_class="ring-1 ring-base-content/10"
+        on_cancel={JS.push("dismiss_qai_popover")}
+      >
+        <.qai_connect_panel
+          id="home-qai-connect"
+          title_id="home-qai-connect-modal-title"
+          framed={false}
+          connected={@qai_connected}
+          signed_in={true}
+          on_continue={JS.push("close_qai_popover")}
+          continue_label="Continue to Qadabra"
+          on_skip={JS.push("dismiss_qai_popover")}
+          skip_label="Later"
+        />
+      </.modal>
     </div>
     """
   end

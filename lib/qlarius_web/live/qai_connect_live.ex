@@ -38,21 +38,19 @@ defmodule QlariusWeb.QaiConnectLive do
   def render(assigns) do
     ~H"""
     <main class="min-h-screen flex flex-col items-center justify-center bg-base-200 dark:bg-base-300 px-4 py-10">
-      <div class="w-full max-w-md rounded-3xl bg-base-100 p-7 sm:p-9 shadow-xl ring-1 ring-base-content/10">
-        <.qai_connect_card
-          id="standalone-qai-connect"
-          connected={@connected}
-          signed_in={@signed_in?}
-          auth_href={if(@signed_in?, do: nil, else: ~p"/connect?return_to=/text/qai")}
-          welcome={@welcome?}
-          continue_href={if(@signed_in?, do: ~p"/home", else: ~p"/connect?return_to=/text/qai")}
-          continue_label={
-            if(@signed_in?, do: "Continue to Qadabra", else: "Sign in or create an account")
-          }
-          skip_href={if(@signed_in?, do: ~p"/home", else: ~p"/")}
-          skip_label={if(@welcome?, do: "Skip for now", else: "Back to Qadabra")}
-        />
-      </div>
+      <.qai_connect_panel
+        id="standalone-qai-connect"
+        connected={@connected}
+        signed_in={@signed_in?}
+        auth_href={if(@signed_in?, do: nil, else: ~p"/connect?return_to=/text/qai")}
+        welcome={@welcome?}
+        continue_href={if(@signed_in?, do: ~p"/home", else: ~p"/connect?return_to=/text/qai")}
+        continue_label={
+          if(@signed_in?, do: "Continue to Qadabra", else: "Sign in or create an account")
+        }
+        skip_href={if(@signed_in?, do: ~p"/home", else: ~p"/")}
+        skip_label={if(@welcome?, do: "Skip for now", else: "Back to Qadabra")}
+      />
     </main>
     """
   end

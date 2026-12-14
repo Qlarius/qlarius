@@ -6,6 +6,47 @@ defmodule QlariusWeb.Components.QaiConnectCard do
   alias Qlarius.Qai.Messaging
 
   attr :id, :string, default: "qai-connect-card"
+  attr :title_id, :string, default: nil
+  attr :connected, :boolean, default: false
+  attr :signed_in, :boolean, default: true
+  attr :auth_href, :string, default: nil
+  attr :compact, :boolean, default: false
+  attr :welcome, :boolean, default: false
+  attr :continue_href, :string, default: nil
+  attr :continue_label, :string, default: "Continue to Qadabra"
+  attr :on_continue, :any, default: nil
+  attr :skip_href, :string, default: nil
+  attr :skip_label, :string, default: "Skip for now"
+  attr :on_skip, :any, default: nil
+  attr :framed, :boolean, default: true
+
+  def qai_connect_panel(assigns) do
+    ~H"""
+    <div class={[
+      "w-full p-7 sm:p-9",
+      @framed && "max-w-md rounded-3xl bg-base-100 shadow-xl ring-1 ring-base-content/10"
+    ]}>
+      <.qai_connect_card
+        id={@id}
+        title_id={@title_id}
+        connected={@connected}
+        signed_in={@signed_in}
+        auth_href={@auth_href}
+        compact={@compact}
+        welcome={@welcome}
+        continue_href={@continue_href}
+        continue_label={@continue_label}
+        on_continue={@on_continue}
+        skip_href={@skip_href}
+        skip_label={@skip_label}
+        on_skip={@on_skip}
+      />
+    </div>
+    """
+  end
+
+  attr :id, :string, default: "qai-connect-card"
+  attr :title_id, :string, default: nil
   attr :connected, :boolean, default: false
   attr :signed_in, :boolean, default: true
   attr :auth_href, :string, default: nil
@@ -48,14 +89,14 @@ defmodule QlariusWeb.Components.QaiConnectCard do
           <div class="inline-flex items-center gap-1.5 rounded-md bg-success/15 px-2.5 py-1 text-xs font-semibold text-success">
             <.icon name="hero-check-circle" class="h-4 w-4" /> Connected in Messages
           </div>
-          <h2 class="text-2xl font-bold tracking-tight text-base-content">
+          <h2 id={@title_id} class="text-2xl font-bold tracking-tight text-base-content">
             We're connected
           </h2>
           <p class="max-w-sm text-sm leading-relaxed text-base-content/75">
             Check your Messages app for my welcome reply and contact card so you can save me to your contacts.
           </p>
         <% else %>
-          <h2 class="text-2xl font-bold tracking-tight text-base-content">
+          <h2 id={@title_id} class="text-2xl font-bold tracking-tight text-base-content">
             Message Qai
           </h2>
           <p class="max-w-sm text-sm leading-relaxed text-base-content/75">

@@ -22,7 +22,7 @@ defmodule Qlarius.Onboarding.SetupPauseTest do
     assert DateTime.compare(until, ~U[2026-06-02 05:00:00Z]) == :eq
     assert SetupPause.active?(me_file.id, ~U[2026-06-02 04:59:00Z])
     refute SetupPause.active?(me_file.id, ~U[2026-06-02 05:00:00Z])
-    assert Nudges.for_home(me_file, 0, now) == []
+    assert Nudges.for_home(me_file, 0, now) != []
 
     until_iso = DateTime.to_iso8601(DateTime.add(now, 3600, :second))
 
