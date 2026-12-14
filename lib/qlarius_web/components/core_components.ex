@@ -999,33 +999,39 @@ defmodule QlariusWeb.CoreComponents do
     <div class={["grid grid-cols-2 sm:grid-cols-4 gap-3 justify-items-center", @add_class]}>
       <%= for amount <- @amounts do %>
         <% enabled? = insta_tip_amount_enabled?(@available_to_tip, amount) %>
-        <button
-          type="button"
-          phx-click="initiate_insta_tip"
-          phx-target={@target}
-          phx-value-amount={amount}
-          phx-value-recipient-id={@recipient_id}
-          disabled={not enabled?}
-          class={[
-            "btn-widget btn-circle btn-lg p-8 shrink-0 text-lg font-semibold tabular-amount",
-            not enabled? && "opacity-40 cursor-not-allowed pointer-events-none"
-          ]}
+        <%!-- Title on the wrapper: disabled buttons don't reliably show native tooltips. --%>
+        <span
+          class="inline-flex"
+          title={unless enabled?, do: disabled_tip_amount_title(@available_to_tip)}
         >
-          <span>
-            <%= case to_string(amount) do %>
-              <% "2.00" -> %>
-                $2
-              <% "1.00" -> %>
-                $1
-              <% "0.50" -> %>
-                50¢
-              <% "0.25" -> %>
-                25¢
-              <% _ -> %>
-                ${amount}
-            <% end %>
-          </span>
-        </button>
+          <button
+            type="button"
+            phx-click="initiate_insta_tip"
+            phx-target={@target}
+            phx-value-amount={amount}
+            phx-value-recipient-id={@recipient_id}
+            disabled={not enabled?}
+            class={[
+              "btn-widget btn-circle btn-lg p-8 shrink-0 text-lg font-semibold tabular-amount",
+              not enabled? && "opacity-40 cursor-not-allowed pointer-events-none"
+            ]}
+          >
+            <span>
+              <%= case to_string(amount) do %>
+                <% "2.00" -> %>
+                  $2
+                <% "1.00" -> %>
+                  $1
+                <% "0.50" -> %>
+                  50¢
+                <% "0.25" -> %>
+                  25¢
+                <% _ -> %>
+                  ${amount}
+              <% end %>
+            </span>
+          </button>
+        </span>
       <% end %>
     </div>
     """
@@ -1062,6 +1068,13 @@ defmodule QlariusWeb.CoreComponents do
 
   defp insta_tip_amount_enabled?(available_to_tip, amount) do
     Decimal.compare(to_tip_decimal(available_to_tip), to_tip_decimal(amount)) != :lt
+  end
+
+  # Tip-eligible balance excludes credit; same figure as `available_to_tip`.
+  defp disabled_tip_amount_title(nil), do: nil
+
+  defp disabled_tip_amount_title(available_to_tip) do
+    "Only #{QlariusWeb.Money.format_usd(to_tip_decimal(available_to_tip))} is available for tipping."
   end
 
   defp credit_excluded(%{available_to_tip: tippable, wallet_balance: wallet})
