@@ -487,6 +487,424 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorkerTest do
     end
   end
 
+  describe "PTP per-category cap and variety" do
+    test "caps active PTP offers to 2 per top-level category across subcategories and sleeps until a slot opens" do
+      now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+      ctx = build_context!(throttle_ad_count: 10, throttle_days: 0, now: now)
+
+      pet_offers =
+        for i <- 1..5 do
+          cat = insert_category!("SP12")
+          piece = insert_three_tap_piece!(ctx.marketer.id, cat.id)
+          run = insert_run!(ctx.marketer.id, ctx.sequence.id, piece.id)
+          camp = insert_campaign!(ctx, %{is_ptp: true, is_payable: false, is_throttled: true})
+
+          insert_offer!(ctx, %{
+            campaign: camp,
+            media_run: run,
+            is_current: false,
+            is_throttled: true,
+            pending_until: NaiveDateTime.add(now, -600 + i * 60, :second)
+          })
+        end
+
+      assert :ok = ActivatePendingOffersWorker.run(now)
+
+      current_ids =
+        pet_offers
+        |> Enum.map(&Repo.get!(Offer, &1.id))
+        |> Enum.filter(& &1.is_current)
+        |> Enum.map(& &1.id)
+
+      assert current_ids == Enum.take(pet_offers, 2) |> Enum.map(& &1.id)
+
+      # Open throttle slots remain (2 < 10), but all remaining pending offers are
+      # in saturated category SP12 with open-ended live offers -> must sleep.
+      assert is_nil(Repo.get!(MeFile, ctx.me_file.id).next_activation_check_at)
+
+      # Completing one active pet ad wakes the MeFile and backfills exactly one slot.
+      [first_active_id | _] = current_ids
+      assert {:ok, _} = OfferCompletion.finalize(first_active_id, now)
+      assert not is_nil(Repo.get!(MeFile, ctx.me_file.id).next_activation_check_at)
+
+      next_tick = NaiveDateTime.add(now, 300, :second)
+      assert :ok = ActivatePendingOffersWorker.run(next_tick)
+
+      remaining_active_ids =
+        pet_offers
+        |> tl()
+        |> Enum.map(&Repo.get!(Offer, &1.id))
+        |> Enum.filter(& &1.is_current)
+        |> Enum.map(& &1.id)
+
+      assert length(remaining_active_ids) == 2
+      assert Enum.at(pet_offers, 2).id in remaining_active_ids
+      assert is_nil(Repo.get!(MeFile, ctx.me_file.id).next_activation_check_at)
+    end
+
+    test "leaves room for later ESSENTIALS categories and round-robins across categories" do
+      now = ~N[2026-12-02 12:00:00]
+      ctx = build_context!(throttle_ad_count: 6, throttle_days: 0, now: now)
+
+      insert_ptp_offers = fn category_id, count, pending_at ->
+        for _ <- 1..count do
+          cat = insert_category!(category_id)
+          piece = insert_three_tap_piece!(ctx.marketer.id, cat.id)
+          run = insert_run!(ctx.marketer.id, ctx.sequence.id, piece.id)
+          camp = insert_campaign!(ctx, %{is_ptp: true, is_payable: false, is_throttled: true})
+
+          insert_offer!(ctx, %{
+            campaign: camp,
+            media_run: run,
+            is_current: false,
+            is_throttled: true,
+            pending_until: pending_at
+          })
+        end
+      end
+
+      # Stage 1: only Pets tags matched so far -> capped at 2, leaving 4 slots open.
+      pet_offers = insert_ptp_offers.("SP12", 4, now)
+      assert 2 = Offers.activate_pending_for_me_file(ctx.me_file.id, now)
+
+      assert Enum.count(pet_offers, &Repo.get!(Offer, &1.id).is_current) == 2
+
+      # Stage 2: Apparel, Dining, and Travel match together with the same timestamp.
+      apparel = insert_ptp_offers.("SP01", 3, now)
+      dining = insert_ptp_offers.("SP07", 3, now)
+      travel = insert_ptp_offers.("SP20", 3, now)
+
+      assert 4 = Offers.activate_pending_for_me_file(ctx.me_file.id, now)
+
+      apparel_active = Enum.count(apparel, &Repo.get!(Offer, &1.id).is_current)
+      dining_active = Enum.count(dining, &Repo.get!(Offer, &1.id).is_current)
+      travel_active = Enum.count(travel, &Repo.get!(Offer, &1.id).is_current)
+
+      # Round-robin: each of the 3 new categories gets 1 before any gets a 2nd.
+      assert apparel_active >= 1
+      assert dining_active >= 1
+      assert travel_active >= 1
+      assert apparel_active + dining_active + travel_active == 4
+      assert Enum.max([apparel_active, dining_active, travel_active]) == 2
+      assert Enum.count(pet_offers, &Repo.get!(Offer, &1.id).is_current) == 2
+    end
+
+    test "prefers a category with 0 active ads over a 2nd ad in a category with 1 active" do
+      now = ~N[2026-12-02 12:00:00]
+      ctx = build_context!(throttle_ad_count: 2, throttle_days: 0, now: now)
+
+      sp01_cat = insert_category!("SP01")
+      sp20_cat = insert_category!("SP20")
+
+      live_sp01_piece = insert_three_tap_piece!(ctx.marketer.id, sp01_cat.id)
+      live_sp01_run = insert_run!(ctx.marketer.id, ctx.sequence.id, live_sp01_piece.id)
+
+      live_sp01_camp =
+        insert_campaign!(ctx, %{is_ptp: true, is_payable: false, is_throttled: true})
+
+      _live_sp01 =
+        insert_offer!(ctx, %{
+          campaign: live_sp01_camp,
+          media_run: live_sp01_run,
+          is_current: true,
+          is_throttled: true,
+          pending_until: NaiveDateTime.add(now, -3_600, :second)
+        })
+
+      # Earlier pending offer in SP01 (already has 1 active) vs later pending offer in SP20 (0 active).
+      sp01_piece = insert_three_tap_piece!(ctx.marketer.id, sp01_cat.id)
+      sp01_run = insert_run!(ctx.marketer.id, ctx.sequence.id, sp01_piece.id)
+      sp01_camp = insert_campaign!(ctx, %{is_ptp: true, is_payable: false, is_throttled: true})
+
+      sp01_pending =
+        insert_offer!(ctx, %{
+          campaign: sp01_camp,
+          media_run: sp01_run,
+          is_current: false,
+          is_throttled: true,
+          pending_until: NaiveDateTime.add(now, -1_200, :second)
+        })
+
+      sp20_piece = insert_three_tap_piece!(ctx.marketer.id, sp20_cat.id)
+      sp20_run = insert_run!(ctx.marketer.id, ctx.sequence.id, sp20_piece.id)
+      sp20_camp = insert_campaign!(ctx, %{is_ptp: true, is_payable: false, is_throttled: true})
+
+      sp20_pending =
+        insert_offer!(ctx, %{
+          campaign: sp20_camp,
+          media_run: sp20_run,
+          is_current: false,
+          is_throttled: true,
+          pending_until: NaiveDateTime.add(now, -60, :second)
+        })
+
+      assert 1 = Offers.activate_pending_for_me_file(ctx.me_file.id, now)
+      assert Repo.get!(Offer, sp20_pending.id).is_current
+      refute Repo.get!(Offer, sp01_pending.id).is_current
+    end
+
+    test "does not cap non-PTP throttled offers or count them against PTP category slots" do
+      now = ~N[2026-12-02 12:00:00]
+      ctx = build_context!(throttle_ad_count: 6, throttle_days: 0, now: now)
+      cat = insert_category!("SP12")
+
+      non_ptp =
+        for _ <- 1..3 do
+          piece = insert_three_tap_piece!(ctx.marketer.id, cat.id)
+          run = insert_run!(ctx.marketer.id, ctx.sequence.id, piece.id)
+          camp = insert_campaign!(ctx, %{is_ptp: false, is_payable: true, is_throttled: true})
+
+          insert_offer!(ctx, %{
+            campaign: camp,
+            media_run: run,
+            is_current: false,
+            is_throttled: true,
+            pending_until: now
+          })
+        end
+
+      ptp =
+        for _ <- 1..3 do
+          piece = insert_three_tap_piece!(ctx.marketer.id, cat.id)
+          run = insert_run!(ctx.marketer.id, ctx.sequence.id, piece.id)
+          camp = insert_campaign!(ctx, %{is_ptp: true, is_payable: false, is_throttled: true})
+
+          insert_offer!(ctx, %{
+            campaign: camp,
+            media_run: run,
+            is_current: false,
+            is_throttled: true,
+            pending_until: now
+          })
+        end
+
+      assert 5 = Offers.activate_pending_for_me_file(ctx.me_file.id, now)
+      assert Enum.all?(non_ptp, &Repo.get!(Offer, &1.id).is_current)
+      assert Enum.count(ptp, &Repo.get!(Offer, &1.id).is_current) == 2
+    end
+
+    test "wakes a category-saturated MeFile right after an ending live offer in that category" do
+      now = ~N[2026-12-02 12:00:00]
+      end_date = ~N[2026-12-02 14:00:00]
+      ctx = build_context!(throttle_ad_count: 10, throttle_days: 0, now: now)
+      cat = insert_category!("SP12")
+
+      ending_camp =
+        insert_campaign!(ctx, %{
+          is_ptp: true,
+          is_payable: false,
+          is_throttled: true,
+          end_date: end_date
+        })
+
+      ongoing_camp_1 =
+        insert_campaign!(ctx, %{is_ptp: true, is_payable: false, is_throttled: true})
+
+      ongoing_camp_2 =
+        insert_campaign!(ctx, %{is_ptp: true, is_payable: false, is_throttled: true})
+
+      for camp <- [ending_camp, ongoing_camp_1] do
+        piece = insert_three_tap_piece!(ctx.marketer.id, cat.id)
+        run = insert_run!(ctx.marketer.id, ctx.sequence.id, piece.id)
+
+        insert_offer!(ctx, %{
+          campaign: camp,
+          media_run: run,
+          is_current: true,
+          is_throttled: true,
+          pending_until: NaiveDateTime.add(now, -3_600, :second)
+        })
+      end
+
+      waiting_piece = insert_three_tap_piece!(ctx.marketer.id, cat.id)
+      waiting_run = insert_run!(ctx.marketer.id, ctx.sequence.id, waiting_piece.id)
+
+      waiting_offer =
+        insert_offer!(ctx, %{
+          campaign: ongoing_camp_2,
+          media_run: waiting_run,
+          is_current: false,
+          is_throttled: true,
+          pending_until: NaiveDateTime.add(now, -60, :second)
+        })
+
+      assert :ok = ActivatePendingOffersWorker.run(now)
+      refute Repo.get!(Offer, waiting_offer.id).is_current
+      assert Repo.get!(MeFile, ctx.me_file.id).next_activation_check_at == ~N[2026-12-02 14:00:01]
+
+      assert :ok = ActivatePendingOffersWorker.run(~N[2026-12-02 14:00:01])
+      assert Repo.get!(Offer, waiting_offer.id).is_current
+      assert is_nil(Repo.get!(MeFile, ctx.me_file.id).next_activation_check_at)
+    end
+
+    test "wakes a category-saturated MeFile on time for a future offer in another category" do
+      now = ~N[2026-12-02 12:00:00]
+      future_due = ~N[2026-12-02 18:00:00]
+      ctx = build_context!(throttle_ad_count: 10, throttle_days: 0, now: now)
+      pet_cat = insert_category!("SP12")
+      apparel_cat = insert_category!("SP01")
+
+      for _ <- 1..2 do
+        piece = insert_three_tap_piece!(ctx.marketer.id, pet_cat.id)
+        run = insert_run!(ctx.marketer.id, ctx.sequence.id, piece.id)
+        camp = insert_campaign!(ctx, %{is_ptp: true, is_payable: false, is_throttled: true})
+
+        insert_offer!(ctx, %{
+          campaign: camp,
+          media_run: run,
+          is_current: true,
+          is_throttled: true,
+          pending_until: NaiveDateTime.add(now, -3_600, :second)
+        })
+      end
+
+      blocked_pet_piece = insert_three_tap_piece!(ctx.marketer.id, pet_cat.id)
+      blocked_pet_run = insert_run!(ctx.marketer.id, ctx.sequence.id, blocked_pet_piece.id)
+
+      blocked_pet_camp =
+        insert_campaign!(ctx, %{is_ptp: true, is_payable: false, is_throttled: true})
+
+      blocked_pet =
+        insert_offer!(ctx, %{
+          campaign: blocked_pet_camp,
+          media_run: blocked_pet_run,
+          is_current: false,
+          is_throttled: true,
+          pending_until: NaiveDateTime.add(now, -60, :second)
+        })
+
+      apparel_piece = insert_three_tap_piece!(ctx.marketer.id, apparel_cat.id)
+      apparel_run = insert_run!(ctx.marketer.id, ctx.sequence.id, apparel_piece.id)
+      apparel_camp = insert_campaign!(ctx, %{is_ptp: true, is_payable: false, is_throttled: true})
+
+      future_apparel =
+        insert_offer!(ctx, %{
+          campaign: apparel_camp,
+          media_run: apparel_run,
+          is_current: false,
+          is_throttled: true,
+          pending_until: future_due
+        })
+
+      assert :ok = ActivatePendingOffersWorker.run(now)
+      refute Repo.get!(Offer, blocked_pet.id).is_current
+      refute Repo.get!(Offer, future_apparel.id).is_current
+      assert Repo.get!(MeFile, ctx.me_file.id).next_activation_check_at == future_due
+
+      assert :ok = ActivatePendingOffersWorker.run(future_due)
+      assert Repo.get!(Offer, future_apparel.id).is_current
+      refute Repo.get!(Offer, blocked_pet.id).is_current
+      assert is_nil(Repo.get!(MeFile, ctx.me_file.id).next_activation_check_at)
+    end
+
+    test "caps LEGACY rows individually per row id rather than sharing one LEGACY bucket" do
+      now = ~N[2026-12-02 12:00:00]
+      ctx = build_context!(throttle_ad_count: 10, throttle_days: 0, now: now)
+      legacy_a = insert_category!("LEGACY")
+      legacy_b = insert_category!("LEGACY")
+
+      offers_for = fn cat ->
+        for _ <- 1..3 do
+          piece = insert_three_tap_piece!(ctx.marketer.id, cat.id)
+          run = insert_run!(ctx.marketer.id, ctx.sequence.id, piece.id)
+          camp = insert_campaign!(ctx, %{is_ptp: true, is_payable: false, is_throttled: true})
+
+          insert_offer!(ctx, %{
+            campaign: camp,
+            media_run: run,
+            is_current: false,
+            is_throttled: true,
+            pending_until: now
+          })
+        end
+      end
+
+      a_offers = offers_for.(legacy_a)
+      b_offers = offers_for.(legacy_b)
+
+      assert 4 = Offers.activate_pending_for_me_file(ctx.me_file.id, now)
+      assert Enum.count(a_offers, &Repo.get!(Offer, &1.id).is_current) == 2
+      assert Enum.count(b_offers, &Repo.get!(Offer, &1.id).is_current) == 2
+    end
+
+    test "disables the per-category cap when max_per_category is 0" do
+      now = ~N[2026-12-02 12:00:00]
+      ctx = build_context!(throttle_ad_count: 10, throttle_days: 0, now: now)
+      cat = insert_category!("SP12")
+
+      offers =
+        for _ <- 1..4 do
+          piece = insert_three_tap_piece!(ctx.marketer.id, cat.id)
+          run = insert_run!(ctx.marketer.id, ctx.sequence.id, piece.id)
+          camp = insert_campaign!(ctx, %{is_ptp: true, is_payable: false, is_throttled: true})
+
+          insert_offer!(ctx, %{
+            campaign: camp,
+            media_run: run,
+            is_current: false,
+            is_throttled: true,
+            pending_until: now
+          })
+        end
+
+      assert %{activated: 4} =
+               Offers.activate_and_schedule_throttled_batch([ctx.me_file.id], now,
+                 max_per_category: 0
+               )
+
+      assert Enum.all?(offers, &Repo.get!(Offer, &1.id).is_current)
+    end
+
+    test "respects PTP_MAX_ACTIVE_PER_CATEGORY global variable and ignores future campaigns in saturated categories" do
+      now = ~N[2026-12-02 12:00:00]
+      future_start = ~N[2026-12-02 15:00:00]
+      ctx = build_context!(throttle_ad_count: 10, throttle_days: 0, now: now)
+
+      {:ok, _} = Qlarius.System.set_global_variable("PTP_MAX_ACTIVE_PER_CATEGORY", "1")
+      assert Offers.ptp_max_active_per_category() == 1
+
+      pet_cat = insert_category!("SP12")
+      live_pet_piece = insert_three_tap_piece!(ctx.marketer.id, pet_cat.id)
+      live_pet_run = insert_run!(ctx.marketer.id, ctx.sequence.id, live_pet_piece.id)
+
+      live_pet_camp =
+        insert_campaign!(ctx, %{is_ptp: true, is_payable: false, is_throttled: true})
+
+      _live_pet =
+        insert_offer!(ctx, %{
+          campaign: live_pet_camp,
+          media_run: live_pet_run,
+          is_current: true,
+          is_throttled: true,
+          pending_until: NaiveDateTime.add(now, -3_600, :second)
+        })
+
+      future_pet_camp =
+        insert_campaign!(ctx, %{
+          is_ptp: true,
+          is_payable: false,
+          is_throttled: true,
+          start_date: future_start
+        })
+
+      future_pet_piece = insert_three_tap_piece!(ctx.marketer.id, pet_cat.id)
+      future_pet_run = insert_run!(ctx.marketer.id, ctx.sequence.id, future_pet_piece.id)
+
+      _future_pet_offer =
+        insert_offer!(ctx, %{
+          campaign: future_pet_camp,
+          media_run: future_pet_run,
+          is_current: false,
+          is_throttled: true,
+          pending_until: now
+        })
+
+      # SP12 is already at cap=1 (open-ended), so a future SP12 campaign must not schedule a wasted wake.
+      assert :ok = ActivatePendingOffersWorker.run(now)
+      assert is_nil(Repo.get!(MeFile, ctx.me_file.id).next_activation_check_at)
+    end
+  end
+
   defp build_context!(opts) do
     now = Keyword.fetch!(opts, :now)
     limit = Keyword.get(opts, :throttle_ad_count, 3)
@@ -623,16 +1041,16 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorkerTest do
     end
   end
 
-  defp insert_category! do
+  defp insert_category!(category_id \\ "TEST") do
     n = uniq()
-    row_id = "TEST-" <> (n |> Integer.to_string() |> String.pad_leading(2, "0"))
+    row_id = "#{category_id}-" <> (n |> Integer.to_string() |> String.pad_leading(2, "0"))
 
     %AdCategory{}
     |> AdCategory.create_changeset(%{
       row_id: row_id,
-      category_id: "TEST",
-      category_name: "Test",
-      category_label: "Test",
+      category_id: category_id,
+      category_name: "Category #{category_id}",
+      category_label: "Category #{category_id}",
       ad_label: "Cat #{n}",
       sales_channel_default: "local",
       sort_order: n,

@@ -412,6 +412,81 @@ defmodule Qlarius.Jobs.ReconcileOffersForMeFileWorkerTest do
       assert %{total: 1, current: 1} = counts(me_file)
       assert Repo.get_by!(Offer, me_file_id: me_file.id, campaign_id: campaign_b.id).is_current
     end
+
+    test "caps PTP offers at 2 per top-level ad category across sequential tag reconciles" do
+      now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+
+      me_file = Repo.insert!(%MeFile{throttle_ad_count: 6, throttle_days: 0})
+      marketer = Repo.insert!(Marketer.changeset(%Marketer{}, %{business_name: "M #{uniq()}"}))
+      ensure_three_tap_type!(now)
+      sequence = insert_sequence!(marketer.id)
+
+      # Reconcile 1: Pet tags match 5 PTP campaigns across different SP12 subcategories.
+      pet_band = insert_band!(insert_target!(marketer.id).id)
+
+      for _ <- 1..5 do
+        cat = insert_category!("SP12")
+        piece = insert_three_tap_piece!(marketer.id, cat.id)
+        run = insert_run!(marketer.id, sequence.id, piece.id)
+
+        camp =
+          insert_campaign!(%{
+            marketer_id: marketer.id,
+            target_id: pet_band.target_id,
+            media_sequence_id: sequence.id,
+            title: "Pet PTP #{uniq()}",
+            start_date: now,
+            launched_at: now,
+            is_ptp: true,
+            is_payable: false,
+            is_throttled: true
+          })
+
+        insert_bid!(camp.id, run.id, pet_band.id)
+      end
+
+      insert_population!(me_file.id, pet_band.id)
+
+      assert :ok =
+               ReconcileOffersForMeFileWorker.perform(%Oban.Job{
+                 args: %{"me_file_id" => me_file.id}
+               })
+
+      assert %{total: 5, current: 2} = counts(me_file)
+
+      # Reconcile 2: Later ESSENTIALS tag matches 3 Apparel (SP01) PTP campaigns -> 2 activate immediately.
+      apparel_band = insert_band!(insert_target!(marketer.id).id)
+
+      for _ <- 1..3 do
+        cat = insert_category!("SP01")
+        piece = insert_three_tap_piece!(marketer.id, cat.id)
+        run = insert_run!(marketer.id, sequence.id, piece.id)
+
+        camp =
+          insert_campaign!(%{
+            marketer_id: marketer.id,
+            target_id: apparel_band.target_id,
+            media_sequence_id: sequence.id,
+            title: "Apparel PTP #{uniq()}",
+            start_date: now,
+            launched_at: now,
+            is_ptp: true,
+            is_payable: false,
+            is_throttled: true
+          })
+
+        insert_bid!(camp.id, run.id, apparel_band.id)
+      end
+
+      insert_population!(me_file.id, apparel_band.id)
+
+      assert :ok =
+               ReconcileOffersForMeFileWorker.perform(%Oban.Job{
+                 args: %{"me_file_id" => me_file.id}
+               })
+
+      assert %{total: 8, current: 4} = counts(me_file)
+    end
   end
 
   defp insert_bid!(campaign_id, media_run_id, target_band_id) do
@@ -543,16 +618,16 @@ defmodule Qlarius.Jobs.ReconcileOffersForMeFileWorkerTest do
     end
   end
 
-  defp insert_category! do
+  defp insert_category!(category_id \\ "TEST") do
     n = System.unique_integer([:positive])
-    row_id = "TEST-" <> (n |> Integer.to_string() |> String.pad_leading(2, "0"))
+    row_id = "#{category_id}-" <> (n |> Integer.to_string() |> String.pad_leading(2, "0"))
 
     %AdCategory{}
     |> AdCategory.create_changeset(%{
       row_id: row_id,
-      category_id: "TEST",
-      category_name: "Test",
-      category_label: "Test",
+      category_id: category_id,
+      category_name: "Category #{category_id}",
+      category_label: "Category #{category_id}",
       ad_label: "Cat #{n}",
       sales_channel_default: "local",
       sort_order: n,

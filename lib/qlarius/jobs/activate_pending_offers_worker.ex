@@ -71,8 +71,9 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
 
     throttled_started = System.monotonic_time(:millisecond)
     campaign_schedule = Offers.load_campaign_schedule(now, &bounded/2)
-    due = run_due_throttled_pass(now, throttled_started, campaign_schedule)
-    sweep = maybe_run_sweep(now, throttled_started, due, campaign_schedule)
+    max_per_category = Offers.ptp_max_active_per_category()
+    due = run_due_throttled_pass(now, throttled_started, campaign_schedule, max_per_category)
+    sweep = maybe_run_sweep(now, throttled_started, due, campaign_schedule, max_per_category)
 
     throttled_activated = due.activated + sweep.activated
     throttled_blocked = due.blocked + sweep.blocked
@@ -163,9 +164,9 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
     |> CampaignFilters.live_now(now)
   end
 
-  defp run_due_throttled_pass(now, started, campaign_schedule) do
+  defp run_due_throttled_pass(now, started, campaign_schedule, max_per_category) do
     acc = %{activated: 0, blocked: 0, processed: 0, deferred?: false}
-    result = process_due_slices(now, started, nil, campaign_schedule, acc)
+    result = process_due_slices(now, started, nil, campaign_schedule, max_per_category, acc)
 
     deferred =
       if result.deferred? do
@@ -177,7 +178,7 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
     Map.put(result, :deferred, deferred)
   end
 
-  defp process_due_slices(now, started, cursor, campaign_schedule, acc) do
+  defp process_due_slices(now, started, cursor, campaign_schedule, max_per_category, acc) do
     if over_budget?(started, @throttled_budget_ms) and acc.processed > 0 do
       %{acc | deferred?: true}
     else
@@ -194,6 +195,7 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
           batch =
             Offers.activate_and_schedule_throttled_batch(ids, now,
               campaign_schedule: campaign_schedule,
+              max_per_category: max_per_category,
               run_bounded: &bounded/2
             )
 
@@ -207,7 +209,14 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
           if length(rows) < @throttled_batch_size do
             updated
           else
-            process_due_slices(now, started, {last_at, last_id}, campaign_schedule, updated)
+            process_due_slices(
+              now,
+              started,
+              {last_at, last_id},
+              campaign_schedule,
+              max_per_category,
+              updated
+            )
           end
       end
     end
@@ -253,11 +262,11 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
     end)
   end
 
-  defp maybe_run_sweep(_now, _started, %{deferred?: true}, _campaign_schedule) do
+  defp maybe_run_sweep(_now, _started, %{deferred?: true}, _campaign_schedule, _max_per_category) do
     %{activated: 0, blocked: 0, processed: 0}
   end
 
-  defp maybe_run_sweep(now, started, _due, campaign_schedule) do
+  defp maybe_run_sweep(now, started, _due, campaign_schedule, max_per_category) do
     if over_budget?(started, @throttled_budget_ms) do
       %{activated: 0, blocked: 0, processed: 0}
     else
@@ -267,7 +276,7 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
         parse_sweep_completed_at(QSystem.get_global_variable(@sweep_completed_at_key))
 
       if sweep_needed?(cursor, completed_at, now) do
-        run_sweep_slices(now, started, cursor, campaign_schedule, %{
+        run_sweep_slices(now, started, cursor, campaign_schedule, max_per_category, %{
           activated: 0,
           blocked: 0,
           processed: 0
@@ -285,7 +294,7 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
     NaiveDateTime.diff(now, completed_at, :second) >= @sweep_interval_seconds
   end
 
-  defp run_sweep_slices(now, started, cursor, campaign_schedule, acc) do
+  defp run_sweep_slices(now, started, cursor, campaign_schedule, max_per_category, acc) do
     rows = next_sweep_slice(cursor, campaign_schedule)
 
     case rows do
@@ -308,6 +317,7 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
                 batch =
                   Offers.activate_and_schedule_throttled_batch(candidate_ids, now,
                     campaign_schedule: campaign_schedule,
+                    max_per_category: max_per_category,
                     run_bounded: &bounded/2
                   )
 
@@ -336,7 +346,14 @@ defmodule Qlarius.Jobs.ActivatePendingOffersWorker do
             updated
 
           true ->
-            run_sweep_slices(now, started, last_cursor, campaign_schedule, updated)
+            run_sweep_slices(
+              now,
+              started,
+              last_cursor,
+              campaign_schedule,
+              max_per_category,
+              updated
+            )
         end
     end
   end
