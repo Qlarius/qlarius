@@ -514,7 +514,7 @@ defmodule QlariusWeb.HomeLive do
                   {@setup_offer.meta}
                 </p>
                 <div class="mt-4 flex flex-col gap-2 sm:flex-row">
-                  <.link navigate={@setup_offer.href} class="btn btn-primary rounded-full">
+                  <.link navigate={@setup_offer.href} class="btn btn-primary rounded-full text-lg">
                     {setup_action(@setup_offer)}
                   </.link>
                   <button type="button" phx-click="setup_later" class="btn btn-ghost rounded-full">
