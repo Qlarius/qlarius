@@ -1615,7 +1615,7 @@ defmodule QlariusWeb.Components.AuthSheet do
   # Environment-aware main-app URLs for the iframe break-out interstitial:
   # `https://qadabra.app/...` in production, `https://localhost:4001/...`
   # in dev (see `:public_app_host` / `:public_app_scheme` config).
-  defp connect_url(opts \\ []) do
+  defp connect_url(opts) do
     base = Qlarius.Qlink.Urls.public_app_url("/connect")
 
     query =
