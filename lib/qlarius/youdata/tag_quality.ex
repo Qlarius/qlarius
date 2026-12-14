@@ -228,13 +228,16 @@ defmodule Qlarius.YouData.TagQuality do
     min = parent.ideal_min_tags
     max = parent.ideal_max_tags
     hard = parent.hard_max_tags
+    limit = max || hard
 
+    # One value over the recommended limit is often accurate, so it stays a
+    # yellow warning the person can confirm.
     cond do
-      hard != nil and count > hard ->
-        reason(:red, :count, too_many_text(min, max, hard), %{confirmable: true})
+      hard != nil and count > hard and count > limit + 1 ->
+        reason(:red, :count, count_limit_text(:red, count, limit), %{confirmable: true})
 
-      max != nil and count > max ->
-        reason(:yellow, :count, fewer_text(min, max), %{confirmable: true})
+      limit != nil and count > limit ->
+        reason(:yellow, :count, count_limit_text(:yellow, count, limit), %{confirmable: true})
 
       min != nil and count < min ->
         reason(:yellow, :count, "Fewer than usual")
@@ -244,19 +247,12 @@ defmodule Qlarius.YouData.TagQuality do
     end
   end
 
-  defp fewer_text(_min, max) when is_integer(max), do: count_limit_text(:yellow, max)
-
-  defp too_many_text(_min, max, hard) do
-    limit = if is_integer(max), do: max, else: hard
-    count_limit_text(:red, limit)
+  defp count_limit_text(:red, count, limit) do
+    "#{count} values selected. Keep it to #{limit} or fewer."
   end
 
-  defp count_limit_text(:yellow, limit) do
-    "Too many values can lower marketer confidence. Try keeping it to #{limit} or fewer."
-  end
-
-  defp count_limit_text(:red, limit) do
-    "Too many values can make marketers skeptical. Try keeping it to #{limit} or fewer."
+  defp count_limit_text(:yellow, count, limit) do
+    "#{count} values selected. #{limit} or fewer is recommended."
   end
 
   defp exclusive_covered_by_conflict?(parent_id, rows, relationships, presence, child_owner) do

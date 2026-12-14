@@ -142,21 +142,83 @@ defmodule QlariusWeb.MeFileHTML do
   end
 
   defp conflict_advice_for("red") do
-    "Conflicting tags can make marketers skeptical."
+    "Most marketers will be skeptical of this tag and may skip targeting it, so fewer ads will match you."
   end
 
   defp conflict_advice_for(_tone) do
-    "Unusual tag combinations can lower marketer confidence."
+    "Some marketers may have low confidence in this tag and skip targeting it, so fewer ads may match you."
   end
 
   defp confirm_hint do
-    "Edit to update, or Confirm if still accurate."
+    "Edit to update, or Confirm if truly accurate."
   end
+
+  defp issue_rows(quality, trait_in_edit) do
+    conflict_rows =
+      for tag <- conflict_tags(quality) do
+        %{
+          tone: tag.tone,
+          label: conflict_label(tag.tone),
+          chip: conflict_chip(tag, trait_in_edit),
+          text: Enum.join(tag.reasons, " ")
+        }
+      end
+
+    other_rows =
+      for reason <- warning_reasons(quality) do
+        %{
+          tone: quality_reason_tone(reason),
+          label: quality_reason_label(reason),
+          chip: nil,
+          text: reason.text
+        }
+      end
+
+    Enum.sort_by(conflict_rows ++ other_rows, &(&1.tone != "red"))
+  end
+
+  defp conflict_chip(tag, trait_in_edit) do
+    cond do
+      tag.parent_id != trait_in_edit.id ->
+        tag.parent <> if(tag.value != "", do: ": " <> tag.value, else: "")
+
+      show_same_tag_conflict_value?(tag, trait_in_edit) ->
+        tag.value
+
+      true ->
+        nil
+    end
+  end
+
+  defp issues_tone(rows) do
+    if Enum.any?(rows, &(&1.tone == "red")), do: "red", else: "yellow"
+  end
+
+  defp issues_title([_]), do: "1 issue to fix"
+  defp issues_title(rows), do: "#{length(rows)} issues to fix"
+
+  defp warning_reasons(quality) do
+    quality
+    |> other_quality_reasons()
+    |> Enum.filter(&(&1.status in [:red, :yellow]))
+  end
+
+  # Review mode lists warnings in the issues panel, so only notes stay here.
+  defp notice_reasons(quality, "review") do
+    quality
+    |> other_quality_reasons()
+    |> Enum.reject(&(&1.status in [:red, :yellow]))
+  end
+
+  defp notice_reasons(quality, _mode), do: other_quality_reasons(quality)
 
   defp conflict_label("red"), do: "Conflict"
   defp conflict_label(_tone), do: "Unusual combination"
 
-  defp quality_reason_label(%{check: :count, confirmable: true}), do: "Too many values"
+  defp quality_reason_label(%{check: :count, confirmable: true, status: :red}),
+    do: "Too many values"
+
+  defp quality_reason_label(%{check: :count, confirmable: true}), do: "Above recommended"
   defp quality_reason_label(%{check: :count}), do: "Fewer values"
   defp quality_reason_label(%{check: :exclusive}), do: "Exclusive answer"
   defp quality_reason_label(%{check: :expired}), do: "Out of date"
@@ -216,7 +278,8 @@ defmodule QlariusWeb.MeFileHTML do
         parent: hd(tags).parent,
         value: Enum.join(values, " · "),
         reasons: texts,
-        items: items
+        items: items,
+        tone: if(Enum.any?(reasons, &(&1.status == :red)), do: "red", else: "yellow")
       }
     end)
   end
@@ -311,6 +374,38 @@ defmodule QlariusWeb.MeFileHTML do
     """
   end
 
+  attr :rows, :list, required: true
+
+  defp tag_issues(assigns) do
+    assigns = assign(assigns, :tone, issues_tone(assigns.rows))
+
+    ~H"""
+    <section class={["tag-issues", "tag-issues--#{@tone}"]} aria-label="Tag issues">
+      <div class="tag-issues__head">
+        <.icon name={conflict_icon_name(@tone)} class="tag-issues__icon h-4 w-4 shrink-0" />
+        <span class="tag-issues__title">{issues_title(@rows)}</span>
+      </div>
+      <ul class="tag-issues__list">
+        <li :for={row <- @rows} class={["tag-issues__item", "tag-issues__item--#{row.tone}"]}>
+          <span
+            class={"trait-signal trait-signal--inline trait-signal--#{row.tone}"}
+            aria-hidden="true"
+          >
+          </span>
+          <div class="tag-issues__content">
+            <span class="tag-issues__label">{row.label}</span>
+            <span :if={row.chip} class="tag-notice__chip">{row.chip}</span>
+            <span class="tag-issues__text">{row.text}</span>
+          </div>
+        </li>
+      </ul>
+      <div class="tag-issues__foot">
+        <p class="tag-issues__impact">{conflict_advice_for(@tone)}</p>
+      </div>
+    </section>
+    """
+  end
+
   attr :trait_in_edit, :any, default: nil
   attr :me_file_id, :integer, required: true
   attr :selected_ids, :list, default: []
@@ -393,35 +488,10 @@ defmodule QlariusWeb.MeFileHTML do
             id={"tag-sensitivity-guide-#{@trait_in_edit.id}"}
             score={@trait_in_edit.sensitivity_score}
           />
-          <div
-            :if={@mode == "review" && @trait_in_edit && conflict_reasons(@quality) != []}
-            class={["tag-review-conflicts tag-notice", "tag-notice--#{conflict_tone(@quality)}"]}
-          >
-            <div class="tag-notice__head">
-              <.icon
-                name={conflict_icon_name(conflict_tone(@quality))}
-                class="tag-notice__icon h-4 w-4 shrink-0"
-              />
-              <span class="tag-notice__label">{conflict_label(conflict_tone(@quality))}</span>
-            </div>
-            <div class="tag-notice__entries">
-              <div :for={tag <- conflict_tags(@quality)} class="tag-notice__entry">
-                <span :if={tag.parent_id != @trait_in_edit.id} class="tag-notice__chip">
-                  {tag.parent}{if(tag.value != "", do: ": " <> tag.value, else: "")}
-                </span>
-                <span
-                  :if={show_same_tag_conflict_value?(tag, @trait_in_edit)}
-                  class="tag-notice__chip"
-                >
-                  {tag.value}
-                </span>
-                <span :for={text <- tag.reasons} class="tag-conflicts__reason tag-notice__body">
-                  {text}
-                </span>
-              </div>
-            </div>
-            <span class="tag-conflicts__reason tag-notice__meta">{conflict_advice(@quality)}</span>
-          </div>
+          <.tag_issues
+            :if={@mode == "review" && @trait_in_edit && issue_rows(@quality, @trait_in_edit) != []}
+            rows={issue_rows(@quality, @trait_in_edit)}
+          />
           <div
             :if={@mode != "review" && @trait_in_edit && conflict_reasons(@quality) != []}
             class={["tag-conflicts", "tag-conflicts--#{conflict_tone(@quality)}"]}
@@ -457,9 +527,15 @@ defmodule QlariusWeb.MeFileHTML do
               </:content>
             </.popover>
           </div>
-          <ul :if={@quality && other_quality_reasons(@quality) != []} class="tag-quality">
+          <ul
+            :if={
+              @quality &&
+                (notice_reasons(@quality, @mode) != [] || confirmed_conflict_advice(@quality))
+            }
+            class="tag-quality"
+          >
             <li
-              :for={reason <- other_quality_reasons(@quality)}
+              :for={reason <- notice_reasons(@quality, @mode)}
               class={[
                 "tag-quality__item tag-notice",
                 "tag-notice--#{quality_reason_tone(reason)}",
@@ -506,7 +582,7 @@ defmodule QlariusWeb.MeFileHTML do
               <span class="tag-quality__concern">{confirmed_conflict_advice(@quality)}</span>
             </li>
           </ul>
-          <p :if={@mode == "review" && confirm_action?(@quality)} class="tag-notice-hint">
+          <p :if={@mode == "review" && confirm_action?(@quality)} class="tag-confirm-hint">
             {confirm_hint()}
           </p>
         </div>

@@ -234,7 +234,7 @@ defmodule QlariusWeb.TagQualityLiveTest do
     refute html =~ conflict_advice(:yellow)
     assert length(String.split(html, sentence)) == 2
     assert length(String.split(html, confirm_hint())) == 2
-    assert length(String.split(html, "tag-conflicts__reason")) == 3
+    assert html |> Floki.parse_document!() |> Floki.find(".tag-issues__item") |> length() == 1
     assert has_element?(view, "button", "Confirm")
     refute html =~ ~s(name="child_trait_ids[])
     refute html =~ ~s(class="tag-quality")
@@ -340,18 +340,27 @@ defmodule QlariusWeb.TagQualityLiveTest do
 
     assert html =~ "Review tag"
     assert html =~ "Weight goals are mutually exclusive"
-    assert html =~ "Try keeping it to 4 or fewer."
+    assert html =~ "5 values selected. 4 or fewer is recommended."
     assert html =~ sentence
     assert html =~ confirm_hint()
     refute html =~ conflict_advice(:yellow)
     assert length(String.split(html, sentence)) == 2
-    # Single shared confirm hint even when both conflict and count warnings are present.
     assert length(String.split(html, confirm_hint())) == 2
 
     doc = Floki.parse_document!(html)
-    assert Floki.find(doc, ".tag-review-conflicts .trait-tag") == []
-    assert Floki.find(doc, ".tag-review-conflicts .trait-tag__name") == []
-    assert Floki.find(doc, ".tag-review-conflicts .trait-tag__values") == []
+    assert Floki.find(doc, ".tag-issues") |> length() == 1
+    assert Floki.text(Floki.find(doc, ".tag-issues__title")) =~ "2 issues to fix"
+    assert Floki.find(doc, ".tag-issues__item") |> length() == 2
+    assert Floki.find(doc, ".tag-issues--red") |> length() == 1
+    assert Floki.text(Floki.find(doc, ".tag-issues__item--red .tag-issues__label")) =~ "Conflict"
+
+    assert Floki.text(Floki.find(doc, ".tag-issues__item--yellow .tag-issues__label")) =~
+             "Above recommended"
+
+    assert Floki.find(doc, ".tag-confirm-hint") |> length() == 1
+    assert Floki.find(doc, ".tag-issues .tag-confirm-hint") == []
+    assert Floki.find(doc, ".tag-quality") == []
+    assert Floki.find(doc, ".tag-issues .trait-tag") == []
   end
 
   test "soft conflicts include the yellow conflict advice in review and edit modes", ctx do
@@ -456,7 +465,7 @@ defmodule QlariusWeb.TagQualityLiveTest do
     html = render(view)
 
     assert html =~ "Review tag"
-    assert html =~ "Try keeping it to 1 or fewer."
+    assert html =~ "1 or fewer is recommended."
     assert html =~ confirm_hint()
     assert tag_signal?(html, "yellow")
     refute warning_signal?(html, "yellow")
@@ -466,7 +475,7 @@ defmodule QlariusWeb.TagQualityLiveTest do
     html = render(view)
 
     assert html =~ "Confirmed as accurate"
-    assert html =~ "Try keeping it to 1 or fewer."
+    assert html =~ "1 or fewer is recommended."
     assert html =~ confirm_hint()
     assert tag_signal?(html, "green")
     assert warning_signal?(html, "yellow")
@@ -550,15 +559,15 @@ defmodule QlariusWeb.TagQualityLiveTest do
   end
 
   defp conflict_advice(:red) do
-    "Conflicting tags can make marketers skeptical."
+    "Most marketers will be skeptical of this tag and may skip targeting it, so fewer ads will match you."
   end
 
   defp conflict_advice(:yellow) do
-    "Unusual tag combinations can lower marketer confidence."
+    "Some marketers may have low confidence in this tag and skip targeting it, so fewer ads may match you."
   end
 
   defp confirm_hint do
-    "Edit to update, or Confirm if still accurate."
+    "Edit to update, or Confirm if truly accurate."
   end
 
   defp conflict_advice_tail, do: confirm_hint()

@@ -34,10 +34,10 @@ defmodule Qlarius.YouData.TagQualityTest do
     assert reason(tagged(parent, Enum.take(children, 1)), :count).text == "Fewer than usual"
 
     assert reason(tagged(parent, Enum.take(children, 4)), :count).text ==
-             "Too many values can lower marketer confidence. Try keeping it to 3 or fewer."
+             "4 values selected. 3 or fewer is recommended."
 
     assert reason(tagged(parent, children), :count).text ==
-             "Too many values can make marketers skeptical. Try keeping it to 3 or fewer."
+             "5 values selected. Keep it to 3 or fewer."
 
     skipped = tagged(parent, [skip])
     assert status(skipped) == :skipped
@@ -58,7 +58,7 @@ defmodule Qlarius.YouData.TagQualityTest do
     max_children = [child!(maximum, "A"), child!(maximum, "B")]
 
     assert reason(tagged(maximum, max_children), :count).text ==
-             "Too many values can lower marketer confidence. Try keeping it to 1 or fewer."
+             "2 values selected. 1 or fewer is recommended."
 
     hard = parent!(category, "Hard", %{hard_max_tags: 1})
     hard_one = child!(hard, "Only")
@@ -66,7 +66,28 @@ defmodule Qlarius.YouData.TagQualityTest do
     assert status(tagged(hard, [hard_one])) == :green
 
     assert reason(tagged(hard, [hard_one, hard_two]), :count).text ==
-             "Too many values can make marketers skeptical. Try keeping it to 1 or fewer."
+             "2 values selected. 1 or fewer is recommended."
+
+    assert reason(tagged(hard, [hard_one, hard_two]), :count).status == :yellow
+
+    hard_three = child!(hard, "Third")
+    over_by_two = reason(tagged(hard, [hard_one, hard_two, hard_three]), :count)
+    assert over_by_two.status == :red
+    assert over_by_two.text == "3 values selected. Keep it to 1 or fewer."
+  end
+
+  test "one value over the recommended maximum stays yellow even past the hard maximum", %{
+    category: category
+  } do
+    parent = parent!(category, "Tight", %{ideal_max_tags: 3, hard_max_tags: 3})
+    children = for n <- 1..5, do: child!(parent, "Tight #{n}")
+
+    one_over = reason(tagged(parent, Enum.take(children, 4)), :count)
+    assert one_over.status == :yellow
+    assert one_over.confirmable
+
+    two_over = reason(tagged(parent, children), :count)
+    assert two_over.status == :red
   end
 
   test "freshness bands, including a null expiry and a null unripe threshold", %{
@@ -329,7 +350,7 @@ defmodule Qlarius.YouData.TagQualityTest do
     assert confirmed.status == :green
 
     assert reason(confirmed, :confirmed).text ==
-             "Too many values can lower marketer confidence. Try keeping it to 1 or fewer."
+             "2 values selected. 1 or fewer is recommended."
 
     assert reason(confirmed, :confirmed).concern_status == :yellow
     assert reason(confirmed, :confirmed).withdraw_kind == "count"
