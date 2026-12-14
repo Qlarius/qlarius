@@ -127,6 +127,7 @@ defmodule QlariusWeb.Components.AuthSheet do
      |> assign(:created_me_file_id, nil)
      |> assign(:welcome_show_qai_card, false)
      |> assign(:welcome_snapshot, nil)
+     |> assign(:welcome_ads_loading?, false)
      |> assign(:welcome_return_to, nil)
      |> assign(:welcome_destination, :none)
      |> assign(:welcome_handoff_blocked, false)
@@ -140,10 +141,12 @@ defmodule QlariusWeb.Components.AuthSheet do
 
   @impl true
   def update(%{refresh_welcome_snapshot: true} = assigns, socket) do
+    settle? = Map.get(assigns, :settle_welcome_ads_loading) == true
+
     socket =
       socket
       |> assign(:id, Map.get(assigns, :id, socket.assigns[:id]))
-      |> refresh_welcome_snapshot()
+      |> refresh_welcome_snapshot(settle?)
 
     {:ok, socket}
   end
@@ -335,6 +338,7 @@ defmodule QlariusWeb.Components.AuthSheet do
       |> assign(:created_me_file_id, nil)
       |> assign(:welcome_show_qai_card, false)
       |> assign(:welcome_snapshot, snapshot)
+      |> assign(:welcome_ads_loading?, not snapshot.ads_positive?)
       |> assign(:welcome_destination, destination)
       |> assign(:welcome_return_to, ContentWelcome.destination_href(destination))
       |> assign(:welcome_handoff_blocked, false)
@@ -996,16 +1000,23 @@ defmodule QlariusWeb.Components.AuthSheet do
         origin_url: socket.assigns[:content_origin_url]
       )
 
+    snapshot = ContentWelcome.snapshot(me_file)
+    ads_loading? = is_integer(me_file_id) and not snapshot.ads_positive?
+
     if is_integer(me_file_id) do
       Qlarius.Wallets.MeFileStatsBroadcaster.subscribe_to_me_file_stats(me_file_id)
       send(self(), {:auth_sheet_welcome_watch, socket.assigns.id, me_file_id})
       kick_offer_matching(me_file_id)
 
-      for delay <- [750, 2_000, 5_000] do
+      for {delay, settle?} <- [{750, false}, {2_000, false}, {5_000, false}, {8_000, true}] do
         Phoenix.LiveView.send_update_after(
           self(),
           __MODULE__,
-          [id: socket.assigns.id, refresh_welcome_snapshot: true],
+          [
+            id: socket.assigns.id,
+            refresh_welcome_snapshot: true,
+            settle_welcome_ads_loading: settle?
+          ],
           delay
         )
       end
@@ -1017,7 +1028,8 @@ defmodule QlariusWeb.Components.AuthSheet do
      |> assign(:created_user_alias, user.alias)
      |> assign(:created_me_file_id, me_file_id)
      |> assign(:welcome_show_qai_card, false)
-     |> assign(:welcome_snapshot, ContentWelcome.snapshot(me_file))
+     |> assign(:welcome_snapshot, snapshot)
+     |> assign(:welcome_ads_loading?, ads_loading?)
      |> assign(:welcome_destination, destination)
      |> assign(:welcome_return_to, ContentWelcome.destination_href(destination))
      |> assign(:welcome_handoff_blocked, false)
@@ -1029,19 +1041,30 @@ defmodule QlariusWeb.Components.AuthSheet do
      |> push_event("qadabra:finalize-auth", %{token: token, defer_reconnect: true})}
   end
 
-  defp refresh_welcome_snapshot(socket) do
+  defp refresh_welcome_snapshot(socket, settle?) do
     case socket.assigns[:created_me_file_id] do
       id when is_integer(id) ->
         case Qlarius.Repo.get(Qlarius.YouData.MeFiles.MeFile, id) do
           %Qlarius.YouData.MeFiles.MeFile{} = me_file ->
-            assign(socket, :welcome_snapshot, ContentWelcome.snapshot(me_file))
+            snapshot = ContentWelcome.snapshot(me_file)
+
+            ads_loading? =
+              cond do
+                snapshot.ads_positive? -> false
+                settle? -> false
+                true -> socket.assigns[:welcome_ads_loading?] == true
+              end
+
+            socket
+            |> assign(:welcome_snapshot, snapshot)
+            |> assign(:welcome_ads_loading?, ads_loading?)
 
           _ ->
-            socket
+            if settle?, do: assign(socket, :welcome_ads_loading?, false), else: socket
         end
 
       _ ->
-        socket
+        if settle?, do: assign(socket, :welcome_ads_loading?, false), else: socket
     end
   end
 
@@ -2156,6 +2179,7 @@ defmodule QlariusWeb.Components.AuthSheet do
       essentials_href={@essentials_href}
       show_qai_card={@welcome_show_qai_card}
       welcome_snapshot={@welcome_snapshot}
+      ads_loading={@welcome_ads_loading?}
       handoff_blocked={@welcome_handoff_blocked}
       handoff_fallback_url={@welcome_handoff_fallback_url}
       target={@myself}

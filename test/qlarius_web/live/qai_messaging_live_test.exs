@@ -227,6 +227,60 @@ defmodule QlariusWeb.QaiMessagingLiveTest do
       assert html =~ "Spend a few minutes setting up Qadabra"
       assert html =~ "You've got ads!"
     end
+
+    test "embedded signup_welcome_panel renders bouncing ellipses while ads are loading and amount once loaded" do
+      loading_html =
+        render_component(&QlariusWeb.Components.AuthSteps.signup_welcome_panel/1,
+          welcome_context: :embedded,
+          connect_brand: :tiqit,
+          alias: "tiqit-reader-99",
+          target: nil,
+          show_qai_card: false,
+          ads_loading: true,
+          essentials_href: "/me_file_builder?survey_id=77"
+        )
+
+      assert loading_html =~ ~s(data-testid="welcome-ads-loading")
+      assert loading_html =~ "welcome-ads-dots"
+      assert loading_html =~ "Matching and loading your first ads..."
+      refute loading_html =~ "Matching is still warming up"
+
+      loaded_html =
+        render_component(&QlariusWeb.Components.AuthSteps.signup_welcome_panel/1,
+          welcome_context: :embedded,
+          connect_brand: :tiqit,
+          alias: "tiqit-reader-99",
+          target: nil,
+          show_qai_card: false,
+          ads_loading: true,
+          welcome_snapshot: %{
+            funds: Decimal.new("3.00"),
+            funds_positive?: true,
+            ads_amount: Decimal.new("0.85"),
+            ads_count: 2,
+            ads_positive?: true,
+            ads_pending?: false
+          },
+          essentials_href: "/me_file_builder?survey_id=77"
+        )
+
+      assert loaded_html =~ "$0.85"
+      refute loaded_html =~ ~s(data-testid="welcome-ads-loading")
+
+      settled_html =
+        render_component(&QlariusWeb.Components.AuthSteps.signup_welcome_panel/1,
+          welcome_context: :embedded,
+          connect_brand: :tiqit,
+          alias: "tiqit-reader-99",
+          target: nil,
+          show_qai_card: false,
+          ads_loading: false,
+          essentials_href: "/me_file_builder?survey_id=77"
+        )
+
+      assert settled_html =~ "Matching is still warming up"
+      refute settled_html =~ ~s(data-testid="welcome-ads-loading")
+    end
   end
 
   describe "/qai (QaiLive) Messages prompt and pinned Messages thread" do

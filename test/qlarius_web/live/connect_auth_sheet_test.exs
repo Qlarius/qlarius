@@ -233,10 +233,41 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     assert html =~ "Welcome"
     assert html =~ "got funds!"
     assert html =~ "got ads!"
+    assert html =~ ~s(data-testid="welcome-ads-loading")
     assert html =~ "Back to content"
     assert html =~ "setting up Qadabra"
     refute html =~ "Meet Qai"
     refute html =~ "Open Qai in new tab"
+  end
+
+  test "content welcome animates ad loading until PubSub or settle refresh completes", %{
+    conn: conn
+  } do
+    insert_signup_traits()
+
+    {:ok, view, _} = live(conn, ~p"/connect?popup=1&return_to=/tiqit/arqade/29")
+    html = finish_signup(view, "5550109206", "pulse-path", "9206")
+
+    assert html =~ ~s(data-testid="welcome-ads-loading")
+    refute html =~ "Matching is still warming up"
+
+    Phoenix.LiveView.send_update(view.pid, QlariusWeb.Components.AuthSheet,
+      id: "connect-auth-sheet",
+      refresh_welcome_snapshot: true
+    )
+
+    mid_html = render(view)
+    assert mid_html =~ ~s(data-testid="welcome-ads-loading")
+
+    Phoenix.LiveView.send_update(view.pid, QlariusWeb.Components.AuthSheet,
+      id: "connect-auth-sheet",
+      refresh_welcome_snapshot: true,
+      settle_welcome_ads_loading: true
+    )
+
+    settled_html = render(view)
+    refute settled_html =~ ~s(data-testid="welcome-ads-loading")
+    assert settled_html =~ "Matching is still warming up"
   end
 
   test "content welcome content action opens the app handoff without navigating away", %{

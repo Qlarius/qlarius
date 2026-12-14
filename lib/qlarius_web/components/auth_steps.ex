@@ -608,6 +608,7 @@ defmodule QlariusWeb.Components.AuthSteps do
   attr :essentials_href, :string, required: true
   attr :show_qai_card, :boolean, default: false
   attr :welcome_snapshot, :map, default: nil
+  attr :ads_loading, :boolean, default: false
   attr :handoff_blocked, :boolean, default: false
   attr :handoff_fallback_url, :string, default: nil
   attr :target, :any, required: true
@@ -698,24 +699,45 @@ defmodule QlariusWeb.Components.AuthSteps do
               <% end %>
             </div>
 
-            <div class="rounded-2xl border border-primary/20 bg-primary/5 p-4 text-left">
+            <div
+              class="rounded-2xl border border-primary/20 bg-primary/5 p-4 text-left"
+              aria-live="polite"
+            >
               <p class="text-xs font-semibold uppercase tracking-wide text-primary/80">
                 You've got ads!
               </p>
-              <%= if @snapshot.ads_positive? do %>
-                <p class="mt-1 text-xl font-bold text-base-content">
-                  {QlariusWeb.Money.format_usd(@snapshot.ads_amount)}
-                </p>
-                <p class="mt-1 text-xs leading-relaxed text-base-content/65">
-                  Additional sponsored potential waiting now — more unlocks with setup.
-                </p>
-              <% else %>
-                <p class="mt-1 text-sm font-medium text-base-content">
-                  Matching is still warming up
-                </p>
-                <p class="mt-1 text-xs leading-relaxed text-base-content/65">
-                  No live sponsored amount yet. A few minutes of setup usually finds more.
-                </p>
+              <%= cond do %>
+                <% @snapshot.ads_positive? -> %>
+                  <p class="mt-1 text-xl font-bold text-base-content">
+                    {QlariusWeb.Money.format_usd(@snapshot.ads_amount)}
+                  </p>
+                  <p class="mt-1 text-xs leading-relaxed text-base-content/65">
+                    Additional sponsored potential waiting now — more unlocks with setup.
+                  </p>
+                <% @ads_loading -> %>
+                  <p
+                    class="mt-1 flex h-7 items-center text-primary"
+                    role="status"
+                    aria-label="Loading matched ads"
+                    data-testid="welcome-ads-loading"
+                  >
+                    <span class="welcome-ads-dots" aria-hidden="true">
+                      <span class="welcome-ads-dot"></span>
+                      <span class="welcome-ads-dot"></span>
+                      <span class="welcome-ads-dot"></span>
+                    </span>
+                    <span class="sr-only">Checking for matched ads</span>
+                  </p>
+                  <p class="mt-1 text-xs leading-relaxed text-base-content/65">
+                    Matching and loading your first ads...
+                  </p>
+                <% true -> %>
+                  <p class="mt-1 text-sm font-medium text-base-content">
+                    Matching is still warming up
+                  </p>
+                  <p class="mt-1 text-xs leading-relaxed text-base-content/65">
+                    No live sponsored amount yet. A few minutes of setup usually finds more.
+                  </p>
               <% end %>
             </div>
           </div>

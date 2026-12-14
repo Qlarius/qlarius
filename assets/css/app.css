@@ -7361,3 +7361,43 @@ html.keyboard-open .tag-edit-modal__box {
     min-height: 0;
   }
 }
+
+@keyframes welcome-ads-bounce {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-0.28rem);
+    opacity: 1;
+  }
+}
+
+.welcome-ads-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.welcome-ads-dot {
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 9999px;
+  background-color: currentColor;
+  animation: welcome-ads-bounce 1.15s ease-in-out infinite;
+}
+
+.welcome-ads-dot:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.welcome-ads-dot:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome-ads-dot {
+    animation: none;
+    opacity: 0.7;
+  }
+}
