@@ -19,7 +19,7 @@ defmodule QlariusWeb.HomeContentWelcomeTest do
 
     trait.(%{id: 1, trait_name: "Sex"})
     trait.(%{id: 93, trait_name: "Age"})
-    trait.(%{id: 200_001, parent_trait_id: 1, trait_name: "Male"})
+    trait.(%{id: 3, parent_trait_id: 1, trait_name: "Male"})
     trait.(%{id: 200_093, parent_trait_id: 93, trait_name: "25-34"})
 
     {:ok, %{user: user}} =
@@ -27,7 +27,7 @@ defmodule QlariusWeb.HomeContentWelcomeTest do
         alias: "home-welcome-#{System.unique_integer([:positive])}",
         date_of_birth: ~D[1990-01-01],
         mobile_number: "+1555010#{:rand.uniform(8999) + 1000}",
-        sex_trait_id: 200_001,
+        sex_trait_id: 3,
         age_trait_id: 200_093
       })
 

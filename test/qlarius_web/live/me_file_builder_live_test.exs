@@ -29,7 +29,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
 
     sex = trait.(%{id: 1, trait_name: "Sex"})
     age = trait.(%{id: 93, trait_name: "Age"})
-    male = trait.(%{id: 200_001, parent_trait_id: sex.id, trait_name: "Male"})
+    male = trait.(%{id: 3, parent_trait_id: sex.id, trait_name: "Male"})
     age_25_34 = trait.(%{id: 200_093, parent_trait_id: age.id, trait_name: "25-34"})
 
     case Repo.query!("SELECT pg_get_serial_sequence('traits', 'id')") do
@@ -129,7 +129,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
       refute has_element?(view, "[data-sensitivity-score]")
     end
 
-    test "viewing a suggestion is passive; Start tagging keeps its selections and covers MeFile",
+    test "Personal suggestions open directly and only the first Very personal edit shows the guide",
          ctx do
       set_score(ctx.crafts, 1)
       {:ok, view, _} = live(ctx.conn, ~p"/me_file_builder")
@@ -139,10 +139,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
       refute has_element?(view, "#{card} [data-sensitivity-score]")
       refute has_element?(view, "#sensitivity-notice")
       view |> element("#{card} [phx-click=open_suggestion]") |> render_click()
-      assert has_element?(view, "#sensitivity-notice")
       refute Acknowledgements.notice_seen?(ctx.me_file.id)
-
-      view |> element("[phx-click=start_tagging]") |> render_click()
       refute has_element?(view, "#sensitivity-notice")
       assert has_element?(view, ".tag-edit-modal.modal-open [data-sensitivity-score='1']")
       assert has_element?(view, "[data-sensitivity-score='1'] .bg-yellow-400")
@@ -156,6 +153,10 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
       {:ok, file, _} = live(ctx.conn, ~p"/me_file")
       render_async(file)
       file |> element("#trait-card-#{ctx.crafts.id}") |> render_click()
+      file |> element("#sensitivity-notice-start", "I understand") |> render_click()
+      assert Acknowledgements.notice_seen?(ctx.me_file.id)
+      render_click(file, "close_modal")
+      file |> element("#trait-card-#{ctx.crafts.id}") |> render_click()
       assert has_element?(file, ".tag-edit-modal.modal-open [data-sensitivity-score='2']")
       assert has_element?(file, "[data-sensitivity-score='2'] .bg-orange-300")
       assert has_element?(file, ".tag-edit-modal.modal-open", "You can remove it anytime.")
@@ -165,7 +166,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
     test "a survey deep link only prompts on editing; inline Skip never acknowledges", ctx do
       parent =
         insert_category!("Preferences")
-        |> question!("Private topic", %{input_type: "single_select", sensitivity_score: 1})
+        |> question!("Private topic", %{input_type: "single_select", sensitivity_score: 2})
         |> survey_trait!()
 
       skip = insert_skip(parent)
@@ -190,7 +191,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
       refute has_element?(view, "#sensitivity-notice")
     end
 
-    test "Prefer not to say can replace an answer without recording a notice", ctx do
+    test "the branded notice is trait-neutral and cannot replace an answer", ctx do
       set_score(ctx.crafts, 2)
       skip = insert_skip(ctx.crafts)
       {:ok, view, _} = live(ctx.conn, ~p"/me_file")
@@ -200,28 +201,39 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
       refute has_element?(view, "#{card} [data-sensitivity-score]")
       refute has_element?(view, "#sensitivity-notice")
       view |> element(card) |> render_click()
-      assert has_element?(view, "#sensitivity-notice")
-      assert has_element?(view, "#sensitivity-notice button:only-of-type", "Start tagging")
-      refute has_element?(view, "#sensitivity-notice [phx-click=skip_trait]")
+      panel = "#sensitivity-notice-panel"
+      assert has_element?(view, "#{panel} h2", "A quick note about data sensitivity")
+      refute has_element?(view, panel, ctx.crafts.trait_name)
+      refute has_element?(view, panel, "Prefer not to say")
+      refute has_element?(view, "#{panel} [phx-click=skip_trait]")
 
-      view
-      |> element("#sensitivity-notice-actions [phx-click=skip_trait]", "Prefer not to say")
-      |> render_click()
+      assert has_element?(
+               view,
+               "#{panel} img[alt='YouData'][src='/images/YouData_logo_color_horiz.svg']"
+             )
 
-      assert tagged_ids(ctx) == [skip.id]
+      assert has_element?(view, panel, "#meismine")
+      assert has_element?(view, "#sensitivity-notice button:only-of-type", "I understand")
+      view |> element("#{panel} [phx-click=close_modal]") |> render_click()
       refute has_element?(view, "#sensitivity-notice")
       refute Acknowledgements.notice_seen?(ctx.me_file.id)
+      assert tagged_ids(ctx) == [ctx.painting.id]
+
+      view |> element(card) |> render_click()
+      view |> element("#sensitivity-notice-start") |> render_click()
+      assert has_element?(view, "#trait-#{skip.id}")
+      assert tagged_ids(ctx) == [ctx.painting.id]
     end
 
     test "review stays passive until Edit tag, and Cancel does not acknowledge", ctx do
       ctx.crafts
-      |> Ecto.Changeset.change(sensitivity_score: 1, ideal_min_tags: 2)
+      |> Ecto.Changeset.change(sensitivity_score: 2, ideal_min_tags: 2)
       |> Repo.update!()
 
       {:ok, view, _} = live(ctx.conn, ~p"/me_file")
       render_async(view)
       view |> element("#trait-card-#{ctx.crafts.id}") |> render_click()
-      assert has_element?(view, ".tag-edit-modal.modal-open [data-sensitivity-score='1']")
+      assert has_element?(view, ".tag-edit-modal.modal-open [data-sensitivity-score='2']")
       refute has_element?(view, "#sensitivity-notice")
       view |> element("[phx-click=begin_tag_edit]") |> render_click()
       assert has_element?(view, "#sensitivity-notice")
@@ -232,13 +244,13 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
 
     test "trait deep links acknowledge only the active persona, attributed to the signed-in user",
          ctx do
-      set_score(ctx.crafts, 1)
+      set_score(ctx.crafts, 2)
 
       {:ok, %{user: proxy, me_file: proxy_file}} =
         Accounts.register_new_user(%{
           alias: "proxy-#{System.unique_integer([:positive])}",
           date_of_birth: ~D[1990-01-01],
-          sex_trait_id: 200_001,
+          sex_trait_id: 3,
           age_trait_id: 200_093,
           true_user_id: ctx.user.id
         })

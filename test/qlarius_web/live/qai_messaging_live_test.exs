@@ -58,7 +58,7 @@ defmodule QlariusWeb.QaiMessagingLiveTest do
 
     male =
       Repo.insert!(%Trait{
-        id: 200_001,
+        id: 3,
         parent_trait_id: 1,
         trait_name: "Male",
         input_type: "text",
@@ -173,7 +173,7 @@ defmodule QlariusWeb.QaiMessagingLiveTest do
       view |> with_target(@sheet) |> render_click("select_number", %{"number" => "8200"})
       view |> element("#{@sheet} button[phx-click='signup_next']") |> render_click()
 
-      view |> with_target(@sheet) |> render_click("select_sex", %{"sex_id" => "200001"})
+      view |> with_target(@sheet) |> render_click("select_sex", %{"sex_id" => "3"})
 
       view
       |> with_target(@sheet)

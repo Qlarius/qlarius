@@ -29,7 +29,7 @@ defmodule QlariusWeb.WalletLiveTest do
 
     male =
       Repo.insert!(%Trait{
-        id: 200_001,
+        id: 3,
         parent_trait_id: 1,
         trait_name: "Male",
         input_type: "text",

@@ -35,7 +35,7 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     trait.(%{id: 1, trait_name: "Sex"})
     trait.(%{id: 93, trait_name: "Age"})
     trait.(%{id: 200_002, parent_trait_id: 1, trait_name: "Female"})
-    trait.(%{id: 200_001, parent_trait_id: 1, trait_name: "Male", display_order: 2})
+    trait.(%{id: 3, parent_trait_id: 1, trait_name: "Male", display_order: 2})
     trait.(%{id: 200_093, parent_trait_id: 93, trait_name: "25-34"})
 
     :ok
@@ -124,7 +124,7 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     view |> element("#signup-sensitivity-notice-start", "I understand") |> render_click()
     assert has_element?(view, "#auth-sex-select")
     refute has_element?(view, "[data-sensitivity-score]")
-    click.("select_sex", %{"sex_id" => "200001"})
+    click.("select_sex", %{"sex_id" => "3"})
     click.("update_birthdate", %{"month" => "03", "day" => "10", "year" => "1990"})
     click.("lookup_zip_code", %{"zip" => "78701"})
     click.("signup_next", %{})
@@ -523,7 +523,7 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     click.("select_base_name", %{"base_name" => base})
     click.("select_number", %{"number" => number})
     click.("signup_next", %{})
-    click.("select_sex", %{"sex_id" => "200001"})
+    click.("select_sex", %{"sex_id" => "3"})
     click.("update_birthdate", %{"month" => "03", "day" => "10", "year" => "1990"})
     click.("lookup_zip_code", %{"zip" => "78701"})
     click.("signup_next", %{})
