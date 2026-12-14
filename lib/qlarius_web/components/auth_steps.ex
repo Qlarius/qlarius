@@ -687,7 +687,7 @@ defmodule QlariusWeb.Components.AuthSteps do
                   {QlariusWeb.Money.format_usd(@snapshot.funds)}
                 </p>
                 <p class="mt-1 text-xs leading-relaxed text-base-content/65">
-                  Spendable welcome credit on us — ready for tips and content.
+                  Your wallet is pre-funded with funds to spend. You are ready to buy your media.
                 </p>
               <% else %>
                 <p class="mt-1 text-sm font-medium text-base-content">
@@ -712,7 +712,7 @@ defmodule QlariusWeb.Components.AuthSteps do
                     {QlariusWeb.Money.format_usd(@snapshot.ads_amount)}
                   </p>
                   <p class="mt-1 text-xs leading-relaxed text-base-content/65">
-                    Additional sponsored potential waiting now — more unlocks with setup.
+                    Additional funds are available from your personal sponsors excited to buy your attention.
                   </p>
                 <% @ads_loading -> %>
                   <p
@@ -754,7 +754,7 @@ defmodule QlariusWeb.Components.AuthSteps do
               phx-target={@target}
               class="auth-cta w-full"
             >
-              <.icon name="hero-arrow-top-right-on-square" class="h-5 w-5" /> Back to content
+              Stay and continue here
             </button>
 
             <button
@@ -764,11 +764,11 @@ defmodule QlariusWeb.Components.AuthSteps do
               phx-target={@target}
               class="btn btn-outline w-full rounded-full text-sm font-medium"
             >
-              Spend a few minutes setting up Qadabra
+              <.icon name="hero-arrow-top-right-on-square" class="h-4 w-4" /> Optimize my account
             </button>
 
             <p class="text-center text-xs text-base-content/55">
-              Each choice opens Qadabra in a new tab. This page stays available.
+              Optimize my account opens Qadabra in a new tab. This page stays available.
             </p>
           </div>
 

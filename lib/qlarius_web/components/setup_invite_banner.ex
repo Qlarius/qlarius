@@ -23,7 +23,7 @@ defmodule QlariusWeb.Components.SetupInviteBanner do
             A few minutes of setup unlocks more ads
           </p>
           <p class={["text-base-content/70", if(@compact, do: "text-xs", else: "text-sm")]}>
-            Finish Essentials when you have a moment — this page stays right here.
+            Finish Essentials when you have a moment. This page stays right here.
           </p>
         </div>
         <button

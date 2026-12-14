@@ -789,7 +789,7 @@ defmodule QlariusWeb.Components.AuthSheet do
         {:noreply,
          socket
          |> assign(:verification_code, "")
-         |> assign(:verification_code_error, "Invalid code — try again.")}
+         |> assign(:verification_code_error, "Invalid code. Try again.")}
     end
   end
 
@@ -1084,21 +1084,32 @@ defmodule QlariusWeb.Components.AuthSheet do
 
   defp complete_content_welcome(socket, action) do
     action = ContentWelcome.sanitize_action(action)
-    destination = socket.assigns[:welcome_destination] || :none
-    app_url = ContentWelcome.handoff_url(action, destination)
 
     if action == "content" do
       SetupInvite.mark_skipped_setup(socket.assigns[:created_me_file_id])
-    end
 
-    {:noreply,
-     socket
-     |> assign(:welcome_handoff_blocked, false)
-     |> assign(:welcome_handoff_fallback_url, app_url)
-     |> push_event("qadabra:content-welcome-handoff", %{
-       url: app_url,
-       action: action
-     })}
+      if socket.assigns[:dev_content_welcome_fixture?] do
+        {:noreply, assign(socket, :welcome_handoff_blocked, false)}
+      else
+        {:noreply,
+         socket
+         |> assign(:welcome_handoff_blocked, false)
+         |> assign(:state, :finalizing)
+         |> push_event("qadabra:complete-auth-reconnect", %{navigate_to: nil})}
+      end
+    else
+      destination = socket.assigns[:welcome_destination] || :none
+      app_url = ContentWelcome.handoff_url(action, destination)
+
+      {:noreply,
+       socket
+       |> assign(:welcome_handoff_blocked, false)
+       |> assign(:welcome_handoff_fallback_url, app_url)
+       |> push_event("qadabra:content-welcome-handoff", %{
+         url: app_url,
+         action: action
+       })}
+    end
   end
 
   defp content_welcome?(%Phoenix.LiveView.Socket{} = socket) do

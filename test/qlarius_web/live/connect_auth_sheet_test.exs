@@ -234,8 +234,9 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     assert html =~ "got funds!"
     assert html =~ "got ads!"
     assert html =~ ~s(data-testid="welcome-ads-loading")
-    assert html =~ "Back to content"
-    assert html =~ "setting up Qadabra"
+    assert html =~ "Stay and continue here"
+    assert html =~ "Optimize my account"
+    refute html =~ "—"
     refute html =~ "Meet Qai"
     refute html =~ "Open Qai in new tab"
   end
@@ -270,7 +271,7 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     assert settled_html =~ "Matching is still warming up"
   end
 
-  test "content welcome content action opens the app handoff without navigating away", %{
+  test "content welcome stay action closes the modal without opening a new tab", %{
     conn: conn
   } do
     insert_signup_traits()
@@ -283,23 +284,13 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
       |> with_target(@sheet)
       |> render_click("complete_welcome", %{"action" => "content"})
 
-    assert_push_event(view, "qadabra:content-welcome-handoff", %{
-      action: "content",
-      url: url
-    })
-
-    assert url =~ "/home?"
-    assert url =~ "from=content_welcome"
-    assert url =~ "next=content"
-    assert url =~ "return_to=" <> URI.encode_www_form("/tiqit/arqade/29")
     refute html =~ "Meet Qai"
-    refute_push_event(view, "qadabra:complete-auth-reconnect", %{})
-
-    view |> with_target(@sheet) |> render_click("welcome_handoff_done", %{})
+    refute_push_event(view, "qadabra:content-welcome-handoff", %{})
     assert_push_event(view, "qadabra:complete-auth-reconnect", %{navigate_to: nil})
   end
 
-  test "content welcome setup action opens the setup handoff URL", %{conn: conn} do
+  test "content welcome optimize action opens app Home in a new tab and completes on handoff done",
+       %{conn: conn} do
     insert_signup_traits()
 
     {:ok, view, _} = live(conn, ~p"/connect?popup=1&return_to=/tiqit/arqade/29")
@@ -314,11 +305,16 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
       url: url
     })
 
+    assert url =~ "/home?"
     assert url =~ "next=setup"
     assert url =~ "return_to=" <> URI.encode_www_form("/tiqit/arqade/29")
+    refute_push_event(view, "qadabra:complete-auth-reconnect", %{})
+
+    view |> with_target(@sheet) |> render_click("welcome_handoff_done", %{})
+    assert_push_event(view, "qadabra:complete-auth-reconnect", %{navigate_to: nil})
   end
 
-  test "blocked content handoff keeps the welcome sheet with a fallback link", %{conn: conn} do
+  test "blocked optimize handoff keeps the welcome sheet with a fallback link", %{conn: conn} do
     insert_signup_traits()
 
     {:ok, view, _} = live(conn, ~p"/connect?popup=1&return_to=/tiqit/arqade/29")
@@ -326,12 +322,12 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
 
     view
     |> with_target(@sheet)
-    |> render_click("complete_welcome", %{"action" => "content"})
+    |> render_click("complete_welcome", %{"action" => "setup"})
 
     html =
       view
       |> with_target(@sheet)
-      |> render_click("welcome_handoff_blocked", %{"action" => "content"})
+      |> render_click("welcome_handoff_blocked", %{"action" => "setup"})
 
     assert html =~ "The new tab was blocked"
     assert html =~ "Open Qadabra"
@@ -339,7 +335,7 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     assert html =~ "from=content_welcome"
   end
 
-  test "publisher origin_url is preferred over a widget return_to on content handoff", %{
+  test "publisher origin_url is preferred over a widget return_to on optimize handoff", %{
     conn: conn
   } do
     insert_signup_traits()
@@ -356,19 +352,6 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
 
     view
     |> with_target(@sheet)
-    |> render_click("complete_welcome", %{"action" => "content"})
-
-    assert_push_event(view, "qadabra:content-welcome-handoff", %{
-      action: "content",
-      url: url
-    })
-
-    assert url =~ "origin_url=" <> URI.encode_www_form(origin)
-    refute url =~ "widgets"
-    refute url =~ "return_to="
-
-    view
-    |> with_target(@sheet)
     |> render_click("complete_welcome", %{"action" => "setup"})
 
     assert_push_event(view, "qadabra:content-welcome-handoff", %{
@@ -378,6 +361,8 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
 
     assert setup_url =~ "next=setup"
     assert setup_url =~ "origin_url=" <> URI.encode_www_form(origin)
+    refute setup_url =~ "widgets"
+    refute setup_url =~ "return_to="
   end
 
   test "widget-only return_to does not become a handoff destination", %{conn: conn} do
@@ -388,10 +373,10 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
 
     view
     |> with_target(@sheet)
-    |> render_click("complete_welcome", %{"action" => "content"})
+    |> render_click("complete_welcome", %{"action" => "setup"})
 
     assert_push_event(view, "qadabra:content-welcome-handoff", %{
-      action: "content",
+      action: "setup",
       url: url
     })
 

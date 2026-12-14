@@ -223,9 +223,10 @@ defmodule QlariusWeb.QaiMessagingLiveTest do
         )
 
       assert html =~ ~s(src="/images/qadabra_logo_squares_color.svg")
-      assert html =~ "Back to content"
-      assert html =~ "Spend a few minutes setting up Qadabra"
+      assert html =~ "Stay and continue here"
+      assert html =~ "Optimize my account"
       assert html =~ "You've got ads!"
+      refute html =~ "—"
     end
 
     test "embedded signup_welcome_panel renders bouncing ellipses while ads are loading and amount once loaded" do
@@ -265,6 +266,14 @@ defmodule QlariusWeb.QaiMessagingLiveTest do
         )
 
       assert loaded_html =~ "$0.85"
+
+      assert loaded_html =~
+               "Your wallet is pre-funded with funds to spend. You are ready to buy your media."
+
+      assert loaded_html =~
+               "Additional funds are available from your personal sponsors excited to buy your attention."
+
+      refute loaded_html =~ "—"
       refute loaded_html =~ ~s(data-testid="welcome-ads-loading")
 
       settled_html =
