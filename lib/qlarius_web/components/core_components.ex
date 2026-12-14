@@ -1040,9 +1040,15 @@ defmodule QlariusWeb.CoreComponents do
           </button>
         <% end %>
       </div>
+      <%!-- Always mount when tippable is known so iframe height stays fixed;
+           hide visually + from AT until an amount is actually disabled. --%>
       <p
-        :if={@any_disabled? and @disabled_tip_notice}
-        class="mt-3 text-center text-sm text-base-content/60"
+        :if={@disabled_tip_notice}
+        class={[
+          "mt-3 text-center text-sm text-base-content/60",
+          not @any_disabled? && "invisible"
+        ]}
+        aria-hidden={unless @any_disabled?, do: "true"}
       >
         {@disabled_tip_notice}
       </p>
