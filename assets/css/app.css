@@ -5581,8 +5581,20 @@
     @apply mb-3 text-sm leading-snug text-base-content/60;
   }
 
+  .qai-cats-accordion {
+    @apply rounded-2xl border border-base-content/10;
+  }
+
+  .qai-cats-accordion__toggle {
+    @apply flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-sm font-medium text-base-content/80;
+  }
+
+  .qai-cats-accordion__toggle::-webkit-details-marker {
+    display: none;
+  }
+
   .qai-cats {
-    @apply flex flex-wrap gap-2;
+    @apply flex flex-wrap gap-2 border-t border-base-content/10 px-3.5 py-3;
   }
 
   .qai-cat {
@@ -5601,19 +5613,29 @@
     @apply outline-2 outline-offset-2 outline-primary;
   }
 
-  /* Scoped under .qai-cat so it outranks the hero-* icon's own display */
-  .qai-cat .qai-cat__check {
-    display: none;
-  }
-
-  .qai-cat:has(:checked) .qai-cat__check {
-    display: inline-block;
-  }
-
   .qai-optin__cta {
     @apply h-12 w-full text-base;
   }
 
+}
+
+/* Unlayered: hero-* icons set display outside @layer components. */
+.qai-cats-accordion:not([open]) .qai-cats {
+  display: none;
+}
+
+.qai-cat .qai-cat__check,
+.qai-cat .qai-cat__minus {
+  display: none;
+}
+
+.qai-cat:has(:checked) .qai-cat__check {
+  display: inline-block;
+}
+
+/* Once any category is chosen, unselected chips show a minus (not select-all). */
+.qai-cats:has(:checked) .qai-cat:not(:has(:checked)) .qai-cat__minus {
+  display: inline-block;
 }
 
 /* Unlayered: DaisyUI 5 puts .badge in the utilities layer. */

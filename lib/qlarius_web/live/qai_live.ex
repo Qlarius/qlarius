@@ -1057,15 +1057,25 @@ defmodule QlariusWeb.QaiLive do
           <h3 class="detail-section-label">What Qai can see</h3>
           <.surface_panel>
             <p class="qai-optin__hint">
-              Leave all unchecked to include all categories. Very personal tags are off by default.
+              All categories are available by default. Very personal tags stay off.
             </p>
-            <div class="qai-cats">
-              <label :for={cat <- @categories} class="qai-cat">
-                <input type="checkbox" name="category_ids[]" value={cat.id} class="sr-only" />
-                <.icon name="hero-check" class="qai-cat__check size-4" />
-                {cat.name}
-              </label>
-            </div>
+            <details class="qai-cats-accordion group">
+              <summary class="qai-cats-accordion__toggle">
+                Limit categories
+                <.icon
+                  name="hero-chevron-down-mini"
+                  class="size-4 transition-transform group-open:rotate-180"
+                />
+              </summary>
+              <div class="qai-cats">
+                <label :for={cat <- @categories} class="qai-cat">
+                  <input type="checkbox" name="category_ids[]" value={cat.id} class="sr-only" />
+                  <.icon name="hero-check" class="qai-cat__check size-4" />
+                  <.icon name="hero-minus" class="qai-cat__minus size-4" />
+                  {cat.name}
+                </label>
+              </div>
+            </details>
           </.surface_panel>
         </section>
 
