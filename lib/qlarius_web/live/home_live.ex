@@ -151,12 +151,16 @@ defmodule QlariusWeb.HomeLive do
     |> Map.merge(review_traits(me_file))
   end
 
-  defp setup_title(%{key: "connect_qai_messaging"}),
-    do: "Get ad alerts by text — and a concierge when you need one"
-
+  defp setup_title(%{key: "connect_qai_messaging"}), do: "Qai"
   defp setup_title(%{title: title}), do: title
 
-  defp setup_action(%{key: "connect_qai_messaging"}), do: "Connect with Qai"
+  defp setup_tagline(%{key: "connect_qai_messaging"}),
+    do: "Ad alerts and a text concierge."
+
+  defp setup_tagline(%{meta: meta}) when is_binary(meta), do: meta
+  defp setup_tagline(_), do: nil
+
+  defp setup_action(%{key: "connect_qai_messaging"}), do: "Power your AI."
   defp setup_action(_offer), do: "Continue"
 
   # Home card uses its own reason line for Qai; keep catalog meta for nudges.
@@ -164,8 +168,13 @@ defmodule QlariusWeb.HomeLive do
   defp setup_meta(%{meta: meta}), do: meta
   defp setup_meta(_), do: nil
 
-  defp setup_logo(%{key: "connect_qai_messaging"}), do: "/images/qai_logo_image.svg"
+  defp setup_logo(%{key: "connect_qai_messaging"}),
+    do: "/images/qai_logo_color_horiz.svg"
+
   defp setup_logo(_), do: nil
+
+  defp setup_qai?(%{key: "connect_qai_messaging"}), do: true
+  defp setup_qai?(_), do: false
 
   defp content_welcome_banner(%{"from" => "content_welcome"} = params) do
     next = ContentWelcome.sanitize_action(params["next"])
@@ -512,17 +521,63 @@ defmodule QlariusWeb.HomeLive do
             </div>
 
             <section
-              :if={@setup_followup && @setup_offer}
+              :if={@setup_followup && @setup_offer && setup_qai?(@setup_offer)}
+              class="home-setup"
+              aria-labelledby="home-setup-title"
+            >
+              <div class="home-products home-setup__products">
+                <div class="home-product home-product--qai">
+                  <div class="home-product__head">
+                    <span class="home-product__chip">
+                      <.icon name="hero-chat-bubble-left-ellipsis" class="h-5 w-5" />
+                    </span>
+                    <div class="min-w-0 flex-1">
+                      <.link
+                        navigate={@setup_offer.href}
+                        id="home-setup-title"
+                        class="home-product__link"
+                      >
+                        {setup_title(@setup_offer)}
+                      </.link>
+                      <p class="home-product__tagline">{setup_tagline(@setup_offer)}</p>
+                    </div>
+                    <img
+                      src={setup_logo(@setup_offer)}
+                      alt="Qai"
+                      class="home-product__logo"
+                    />
+                    <div class="home-product__value">
+                      <span class="home-product__v">{setup_action(@setup_offer)}</span>
+                    </div>
+                    <span class="home-product__chev">
+                      <.icon name="hero-chevron-right" class="h-4 w-4" />
+                    </span>
+                  </div>
+                  <div class="home-setup__actions">
+                    <.link
+                      navigate={@setup_offer.href}
+                      class="btn btn-primary rounded-full text-lg home-product__inner-link"
+                    >
+                      {setup_action(@setup_offer)}
+                    </.link>
+                    <button
+                      type="button"
+                      phx-click="setup_later"
+                      class="btn btn-ghost rounded-full home-product__inner-link"
+                    >
+                      Later
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section
+              :if={@setup_followup && @setup_offer && not setup_qai?(@setup_offer)}
               class="home-setup"
               aria-labelledby="home-setup-title"
             >
               <.surface_panel>
-                <img
-                  :if={setup_logo(@setup_offer)}
-                  src={setup_logo(@setup_offer)}
-                  alt=""
-                  class="qai-logo mb-3"
-                />
                 <h2 id="home-setup-title" class="text-base font-bold text-base-content">
                   {setup_title(@setup_offer)}
                 </h2>
