@@ -151,11 +151,21 @@ defmodule QlariusWeb.HomeLive do
     |> Map.merge(review_traits(me_file))
   end
 
-  defp setup_title(%{key: "connect_qai_messaging"}), do: "Finish setup with Qai"
+  defp setup_title(%{key: "connect_qai_messaging"}),
+    do: "Get ad alerts by text — and a concierge when you need one"
+
   defp setup_title(%{title: title}), do: title
 
-  defp setup_action(%{key: "connect_qai_messaging"}), do: "Finish setup with Qai"
+  defp setup_action(%{key: "connect_qai_messaging"}), do: "Connect with Qai"
   defp setup_action(_offer), do: "Continue"
+
+  # Home card uses its own reason line for Qai; keep catalog meta for nudges.
+  defp setup_meta(%{key: "connect_qai_messaging"}), do: nil
+  defp setup_meta(%{meta: meta}), do: meta
+  defp setup_meta(_), do: nil
+
+  defp setup_logo(%{key: "connect_qai_messaging"}), do: "/images/qai_logo_image.svg"
+  defp setup_logo(_), do: nil
 
   defp content_welcome_banner(%{"from" => "content_welcome"} = params) do
     next = ContentWelcome.sanitize_action(params["next"])
@@ -507,11 +517,20 @@ defmodule QlariusWeb.HomeLive do
               aria-labelledby="home-setup-title"
             >
               <.surface_panel>
+                <img
+                  :if={setup_logo(@setup_offer)}
+                  src={setup_logo(@setup_offer)}
+                  alt=""
+                  class="qai-logo mb-3"
+                />
                 <h2 id="home-setup-title" class="text-base font-bold text-base-content">
                   {setup_title(@setup_offer)}
                 </h2>
-                <p :if={@setup_offer.meta} class="mt-1 text-sm text-base-content/70">
-                  {@setup_offer.meta}
+                <p
+                  :if={setup_meta(@setup_offer)}
+                  class="mt-1 text-sm text-base-content/70"
+                >
+                  {setup_meta(@setup_offer)}
                 </p>
                 <div class="mt-4 flex flex-col gap-2 sm:flex-row">
                   <.link navigate={@setup_offer.href} class="btn btn-primary rounded-full text-lg">
