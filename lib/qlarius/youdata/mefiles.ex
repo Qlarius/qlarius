@@ -335,9 +335,12 @@ defmodule Qlarius.YouData.MeFiles do
 
         if length(answers) != length(child_trait_ids), do: Repo.rollback(:invalid_trait_answer)
 
-        sensitive? = Enum.any?(answers, fn {_, _, skip, score} -> score > 0 and skip != true end)
+        very_personal? =
+          Enum.any?(answers, fn {_, _, skip, score} ->
+            score == Acknowledgements.notice_score() and skip != true
+          end)
 
-        if sensitive? and not Acknowledgements.notice_seen?(me_file_id) do
+        if very_personal? and not Acknowledgements.notice_seen?(me_file_id) do
           Repo.rollback(:sensitivity_notice_required)
         end
 

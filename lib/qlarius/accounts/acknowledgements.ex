@@ -19,13 +19,14 @@ defmodule Qlarius.Accounts.Acknowledgements do
       "Your MeFile pulls relevance in. It never flows out to advertisers. We never sell or share your MeFile. Ever.",
       "Remove any tag, anytime."
     ],
-    button: "Start tagging",
+    button: "I understand",
     footer: "Declared, not shared."
   }
 
   def privacy_policy, do: @privacy
   def terms, do: @terms
   def notice, do: @notice
+  def notice_score, do: 2
 
   def notice_seen?(me_file_id) do
     Repo.exists?(
@@ -37,7 +38,9 @@ defmodule Qlarius.Accounts.Acknowledgements do
   end
 
   def notice_required?(me_file_id, parent_trait_id) do
-    Repo.exists?(from t in Trait, where: t.id == ^parent_trait_id and t.sensitivity_score > 0) and
+    Repo.exists?(
+      from t in Trait, where: t.id == ^parent_trait_id and t.sensitivity_score == ^notice_score()
+    ) and
       not notice_seen?(me_file_id)
   end
 

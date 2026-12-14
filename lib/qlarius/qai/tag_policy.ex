@@ -12,8 +12,10 @@ defmodule Qlarius.Qai.TagPolicy do
 
   def check(_me_file_id, %{sensitivity_score: 0}), do: :ok
 
+  # Keep Personal proposals in Builder before the notice, even though only
+  # Very personal traits trigger the notice there.
   def check(me_file_id, %{id: id, sensitivity_score: 1}) do
-    if Acknowledgements.notice_required?(me_file_id, id), do: {:builder, id}, else: :ok
+    if Acknowledgements.notice_seen?(me_file_id), do: :ok, else: {:builder, id}
   end
 
   def check(_me_file_id, %{id: id}), do: {:builder, id}

@@ -128,7 +128,9 @@ defmodule Qlarius.Accounts do
       sensitive =
         from child in Trait,
           join: parent in assoc(child, :parent_trait),
-          where: child.id in ^ids and parent.sensitivity_score > 0 and not child.is_skipped_tag
+          where:
+            child.id in ^ids and parent.sensitivity_score == ^Acknowledgements.notice_score() and
+              not child.is_skipped_tag
 
       if ids != [] and Repo.exists?(sensitive) and not Acknowledgements.notice_seen?(me_file.id) do
         {:error, :sensitivity_notice_required}

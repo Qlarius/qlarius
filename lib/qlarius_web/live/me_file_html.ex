@@ -787,44 +787,29 @@ defmodule QlariusWeb.MeFileHTML do
       :if={@show_modal && @show_sensitivity_notice}
       role="dialog"
       aria-modal="true"
-      aria-labelledby="sensitivity-notice-title"
+      aria-labelledby="sensitivity-notice-heading"
       phx-window-keydown="close_modal"
       phx-key="Escape"
       class="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm"
     >
       <.focus_wrap
         id="sensitivity-notice-panel"
-        class="w-full max-w-md max-h-full overflow-y-auto overscroll-contain rounded-3xl bg-base-100 p-5 shadow-xl sm:p-7"
+        class="w-full max-w-sm max-h-full overflow-y-auto overscroll-contain rounded-2xl border border-base-300 bg-base-100 p-5 shadow-xl"
       >
         <div class="mb-3 flex items-center justify-between gap-2">
-          <p class="break-words text-sm font-medium">{@trait_in_edit.trait_name}</p>
+          <h2 id="sensitivity-notice-heading" class="text-sm font-medium text-base-content/70">
+            A quick note about data sensitivity
+          </h2>
           <button
             type="button"
             phx-click="close_modal"
-            aria-label="Close editor"
-            class="btn btn-circle btn-ghost"
+            aria-label="Close notice"
+            class="btn btn-circle btn-ghost shrink-0"
           >
             <.icon name="hero-x-mark" class="size-5" />
           </button>
         </div>
-        <.sensitivity_notice />
-        <div
-          :if={@skip_child}
-          id="sensitivity-notice-actions"
-          class="mt-4 border-t border-base-content/10 pt-3 text-center"
-        >
-          <p :if={@current_values != []} class="text-sm text-base-content/70">
-            Choosing “{@skip_child.trait_name}” replaces your current answer.
-          </p>
-          <button
-            type="button"
-            phx-click="skip_trait"
-            phx-disable-with={@skip_child.trait_name}
-            class="btn btn-ghost min-h-11 rounded-full"
-          >
-            {@skip_child.trait_name}
-          </button>
-        </div>
+        <.sensitivity_notice show_branding />
       </.focus_wrap>
     </div>
     """

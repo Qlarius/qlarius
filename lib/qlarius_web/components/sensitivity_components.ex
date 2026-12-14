@@ -58,28 +58,41 @@ defmodule QlariusWeb.SensitivityComponents do
               </button>
             </:trigger>
             <:content>
-              <div class="max-h-[inherit] space-y-2 overflow-y-auto overscroll-contain p-4 text-sm leading-snug">
-                <h4 class="text-base font-semibold">{@notice.title}</h4>
-                <p :for={paragraph <- @notice.body}>{paragraph}</p>
-                <p class="font-medium text-base-content/70">{@notice.footer}</p>
-                <div class="flex flex-wrap items-center justify-between gap-2 border-t border-base-content/10 pt-3">
-                  <img src="/images/YouData_logo_color_horiz.svg" alt="YouData" class="h-6 w-auto" />
-                  <span class="font-semibold text-youdata-700 dark:text-youdata-300">#meismine</span>
-                </div>
+              <div class="max-h-[inherit] overflow-y-auto overscroll-contain p-4">
+                <.sensitivity_guide id={@id} notice={@notice} />
               </div>
             </:content>
           </.popover>
         </div>
       </div>
       <p :if={@score == 2} class="text-sm leading-snug text-base-content/80">
-        Very personal. Add it only if it's worth it to you. You can remove it anytime.
+        Add it only if it's worth it to you. You can remove it anytime.
       </p>
+    </div>
+    """
+  end
+
+  defp sensitivity_guide(assigns) do
+    ~H"""
+    <div class="space-y-2 text-sm leading-snug">
+      <h3 id={"#{@id}-title"} tabindex="-1" class="text-base font-semibold outline-none">
+        {@notice.title}
+      </h3>
+      <div id={"#{@id}-body"} class="space-y-2">
+        <p :for={paragraph <- @notice.body}>{paragraph}</p>
+      </div>
+      <p class="font-medium text-base-content/70">{@notice.footer}</p>
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-base-content/10 pt-3">
+        <img src="/images/YouData_logo_color_horiz.svg" alt="YouData" class="h-6 w-auto" />
+        <span class="font-semibold text-youdata-700 dark:text-youdata-300">#meismine</span>
+      </div>
     </div>
     """
   end
 
   attr :target, :any, default: nil
   attr :id, :string, default: "sensitivity-notice"
+  attr :show_branding, :boolean, default: false
 
   def sensitivity_notice(assigns) do
     assigns = assign(assigns, :notice, Acknowledgements.notice())
@@ -94,23 +107,29 @@ defmodule QlariusWeb.SensitivityComponents do
       phx-remove={JS.pop_focus()}
       class="mx-auto w-full max-w-md text-left text-base-content"
     >
-      <h2 id={"#{@id}-title"} tabindex="-1" class="text-xl font-semibold leading-tight outline-none">
-        {@notice.title}
-      </h2>
-      <div id={"#{@id}-body"} class="my-4 space-y-3 text-base leading-snug">
-        <p :for={paragraph <- @notice.body}>{paragraph}</p>
-      </div>
+      <%= if @show_branding do %>
+        <.sensitivity_guide id={@id} notice={@notice} />
+      <% else %>
+        <h2 id={"#{@id}-title"} tabindex="-1" class="text-xl font-semibold leading-tight outline-none">
+          {@notice.title}
+        </h2>
+        <div id={"#{@id}-body"} class="mt-4 space-y-3 text-base leading-snug">
+          <p :for={paragraph <- @notice.body}>{paragraph}</p>
+        </div>
+      <% end %>
       <button
         id={"#{@id}-start"}
         type="button"
         phx-click="start_tagging"
         phx-target={@target}
         phx-disable-with={@notice.button}
-        class="btn btn-primary min-h-12 w-full rounded-full"
+        class="btn btn-primary mt-4 min-h-12 w-full rounded-full"
       >
         {@notice.button}
       </button>
-      <p class="mt-3 text-center text-xs font-medium text-base-content/65">{@notice.footer}</p>
+      <p :if={!@show_branding} class="mt-3 text-center text-xs font-medium text-base-content/65">
+        {@notice.footer}
+      </p>
     </section>
     """
   end

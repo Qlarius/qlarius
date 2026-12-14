@@ -26,7 +26,7 @@ defmodule Qlarius.Accounts.AcknowledgementsTest do
 
   test "both writes preserve existing tags until the first tap and then work across screens" do
     %{user: user, me_file: file} = account()
-    {parent, child} = trait(1)
+    {parent, child} = trait(2)
     {other, other_child} = trait(2)
     original = insert_trait!(nil, "Pad Thai", parent_trait_id: parent.id)
     previous = insert_tag!(file, original, original.trait_name)
@@ -80,9 +80,10 @@ defmodule Qlarius.Accounts.AcknowledgementsTest do
     assert Repo.aggregate(UserAcknowledgement, :count) == 3
   end
 
-  test "Everyday, clearing and Prefer not to say do not record or require a notice" do
+  test "Everyday, Personal, clearing and Prefer not to say do not record or require a notice" do
     %{user: user, me_file: file} = account()
     {everyday, answer} = trait(0)
+    {personal, personal_answer} = trait(1)
     {parent, child} = trait(2)
 
     skip =
@@ -92,6 +93,16 @@ defmodule Qlarius.Accounts.AcknowledgementsTest do
 
     refute Acknowledgements.notice_required?(file.id, everyday.id)
     assert :ok = MeFiles.create_replace_mefile_tags(file.id, everyday.id, [answer.id], user.id)
+    refute Acknowledgements.notice_required?(file.id, personal.id)
+
+    assert :ok =
+             MeFiles.create_replace_mefile_tags(
+               file.id,
+               personal.id,
+               [personal_answer.id],
+               user.id
+             )
+
     assert :ok = MeFiles.create_replace_mefile_tags(file.id, parent.id, [skip.id], user.id, %{})
     assert :ok = MeFiles.create_replace_mefile_tags(file.id, parent.id, [], user.id)
 
