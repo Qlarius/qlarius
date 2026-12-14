@@ -13,14 +13,15 @@ defmodule QlariusWeb.ConnectLive do
   use QlariusWeb, :live_view
 
   alias Qlarius.Accounts.SignupIntent
-  alias Qlarius.Qlink.Urls
+  alias Qlarius.Onboarding.ContentWelcome
   alias Qlarius.Referrals.Context, as: ReferralContext
 
   on_mount {QlariusWeb.DetectMobile, :detect_mobile}
   on_mount {QlariusWeb.Live.Helpers.TagSensitivity, :request_metadata}
 
   def mount(params, session, socket) do
-    return_to = Urls.sanitize_return_to(Map.get(params, "return_to"))
+    return_to = ContentWelcome.content_return_path(nil, Map.get(params, "return_to"))
+    origin_url = ContentWelcome.sanitize_origin_url(Map.get(params, "origin_url"))
     popup? = Map.get(params, "popup") in ["1", "true"]
 
     referral_context =
@@ -43,6 +44,7 @@ defmodule QlariusWeb.ConnectLive do
       socket
       |> assign(:page_title, "Connect")
       |> assign(:return_to, return_to)
+      |> assign(:content_origin_url, origin_url)
       |> assign(:popup?, popup?)
       |> assign(:show_auth_sheet, true)
       |> assign(:auth_referral_context, referral_context)
@@ -112,6 +114,8 @@ defmodule QlariusWeb.ConnectLive do
         surface={:on_connect_page}
         referral_context={@auth_referral_context}
         signup_intent={@signup_intent}
+        content_return_to={@return_to}
+        content_origin_url={@content_origin_url}
         client_ip={assigns[:user_ip] || "0.0.0.0"}
         user_agent={@user_agent}
         connect_brand={:qadabra}

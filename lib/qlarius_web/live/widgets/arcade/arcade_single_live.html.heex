@@ -173,6 +173,7 @@
           connect_brand={:tiqit}
           resume={assigns[:surface_resume]}
           content_return_to={assigns[:current_path]}
+          content_origin_url={Map.get(assigns[:embed_query] || %{}, "host_url")}
           on_cancel={Phoenix.LiveView.JS.push("close_auth_sheet")}
         />
       <% end %>

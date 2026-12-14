@@ -127,9 +127,11 @@ defmodule QlariusWeb.Components.AuthSheet do
      |> assign(:welcome_show_qai_card, false)
      |> assign(:welcome_snapshot, nil)
      |> assign(:welcome_return_to, nil)
+     |> assign(:welcome_destination, :none)
      |> assign(:welcome_handoff_blocked, false)
      |> assign(:welcome_handoff_fallback_url, nil)
      |> assign(:content_return_to, nil)
+     |> assign(:content_origin_url, nil)
      |> assign(:essentials_survey_id, nil)
      |> assign(:signup_intent, nil)}
   end
@@ -188,6 +190,10 @@ defmodule QlariusWeb.Components.AuthSheet do
       |> assign(
         :content_return_to,
         Map.get(assigns, :content_return_to, socket.assigns[:content_return_to])
+      )
+      |> assign(
+        :content_origin_url,
+        Map.get(assigns, :content_origin_url, socket.assigns[:content_origin_url])
       )
       |> assign(
         :backdrop_class,
@@ -642,7 +648,7 @@ defmodule QlariusWeb.Components.AuthSheet do
 
   def handle_event("welcome_handoff_blocked", %{"action" => action}, socket) do
     action = ContentWelcome.sanitize_action(action)
-    url = ContentWelcome.handoff_url(action, socket.assigns[:welcome_return_to])
+    url = ContentWelcome.handoff_url(action, socket.assigns[:welcome_destination] || :none)
 
     {:noreply,
      socket
@@ -925,10 +931,11 @@ defmodule QlariusWeb.Components.AuthSheet do
     token = new_user_finalize_token(socket, user)
     me_file = me_file || user.me_file
 
-    return_to =
-      ContentWelcome.content_return_path(
-        socket.assigns[:signup_intent],
-        socket.assigns[:content_return_to]
+    destination =
+      ContentWelcome.resolve_destination(
+        intent: socket.assigns[:signup_intent],
+        path: socket.assigns[:content_return_to],
+        origin_url: socket.assigns[:content_origin_url]
       )
 
     {:noreply,
@@ -938,7 +945,8 @@ defmodule QlariusWeb.Components.AuthSheet do
      |> assign(:created_me_file_id, me_file && me_file.id)
      |> assign(:welcome_show_qai_card, false)
      |> assign(:welcome_snapshot, ContentWelcome.snapshot(me_file))
-     |> assign(:welcome_return_to, return_to)
+     |> assign(:welcome_destination, destination)
+     |> assign(:welcome_return_to, ContentWelcome.destination_href(destination))
      |> assign(:welcome_handoff_blocked, false)
      |> assign(:welcome_handoff_fallback_url, nil)
      |> assign(:essentials_survey_id, essentials_id)
@@ -950,8 +958,8 @@ defmodule QlariusWeb.Components.AuthSheet do
 
   defp complete_content_welcome(socket, action) do
     action = ContentWelcome.sanitize_action(action)
-    return_to = socket.assigns[:welcome_return_to]
-    app_url = ContentWelcome.handoff_url(action, return_to)
+    destination = socket.assigns[:welcome_destination] || :none
+    app_url = ContentWelcome.handoff_url(action, destination)
 
     if action == "content" do
       SetupInvite.mark_skipped_setup(socket.assigns[:created_me_file_id])
@@ -1510,6 +1518,18 @@ defmodule QlariusWeb.Components.AuthSheet do
     query =
       []
       |> then(fn q -> if opts[:popup], do: Keyword.put(q, :popup, "1"), else: q end)
+      |> then(fn q ->
+        case ContentWelcome.sanitize_origin_url(opts[:origin_url]) do
+          nil -> q
+          url -> Keyword.put(q, :origin_url, url)
+        end
+      end)
+      |> then(fn q ->
+        case ContentWelcome.content_return_path(nil, opts[:return_to]) do
+          nil -> q
+          path -> Keyword.put(q, :return_to, path)
+        end
+      end)
       |> URI.encode_query()
 
     if query == "", do: base, else: base <> "?" <> query
@@ -1628,10 +1648,12 @@ defmodule QlariusWeb.Components.AuthSheet do
   # render fragment; we deliberately avoid `<.live_component>` nesting
   # so the sheet stays one atomic component.
   defp render_state(%{in_iframe: true} = assigns) do
+    origin = assigns[:content_origin_url]
+
     assigns =
       assigns
-      |> assign(:popup_connect_url, connect_url(popup: true))
-      |> assign(:fallback_connect_url, connect_url())
+      |> assign(:popup_connect_url, connect_url(popup: true, origin_url: origin))
+      |> assign(:fallback_connect_url, connect_url(origin_url: origin))
 
     ~H"""
     <div class="space-y-5 text-center">

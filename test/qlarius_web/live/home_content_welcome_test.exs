@@ -34,7 +34,7 @@ defmodule QlariusWeb.HomeContentWelcomeTest do
     %{conn: log_in_user(conn, user), user: user}
   end
 
-  test "content next emphasizes return to origin", %{conn: conn} do
+  test "content next emphasizes return to origin path", %{conn: conn} do
     {:ok, _view, html} =
       live(conn, ~p"/home?from=content_welcome&next=content&return_to=/tiqit/arqade/29")
 
@@ -42,6 +42,25 @@ defmodule QlariusWeb.HomeContentWelcomeTest do
     assert html =~ ~s(href="/tiqit/arqade/29")
     assert html =~ "Or finish setup later"
     refute html =~ "Meet Qai"
+    refute html =~ "Switch back to your original tab"
+  end
+
+  test "content next links to a trusted publisher origin_url", %{conn: conn} do
+    origin = "http://127.0.0.1:8765/publisher.html"
+    path = "/home?from=content_welcome&next=content&origin_url=" <> URI.encode_www_form(origin)
+
+    {:ok, _view, html} = live(conn, path)
+
+    assert html =~ "jump back to your content"
+    assert html =~ origin
+    refute html =~ "/widgets/"
+  end
+
+  test "content next without a safe link shows original-tab guidance", %{conn: conn} do
+    {:ok, _view, html} = live(conn, ~p"/home?from=content_welcome&next=content")
+
+    assert html =~ "Switch back to your original tab"
+    refute html =~ ~s(href="/widgets/)
   end
 
   test "setup next introduces Qai in-app with a safe content return", %{conn: conn} do
@@ -52,6 +71,14 @@ defmodule QlariusWeb.HomeContentWelcomeTest do
     assert html =~ "Meet Qai"
     assert html =~ ~s(href="/tiqit/arqade/29")
     assert html =~ "Continue setup"
+  end
+
+  test "widget return_to is dropped and original-tab guidance is shown", %{conn: conn} do
+    {:ok, _view, html} =
+      live(conn, ~p"/home?from=content_welcome&next=content&return_to=/widgets/ads_ext/SPLIT")
+
+    assert html =~ "Switch back to your original tab"
+    refute html =~ ~s(href="/widgets/ads_ext)
   end
 
   test "unsafe return_to is dropped from the banner", %{conn: conn} do

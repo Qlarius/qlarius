@@ -4178,6 +4178,12 @@ Hooks.AuthPopup = {
           u.searchParams.set("opener_origin", window.location.origin)
           const syncId = pageSyncId()
           if (syncId) u.searchParams.set("sync_id", syncId)
+          // Trusted publisher page from the tipjar embed script (`host_url`),
+          // not the internal /widgets/... iframe path.
+          if (!u.searchParams.get("origin_url")) {
+            const hostUrl = new URLSearchParams(window.location.search).get("host_url")
+            if (hostUrl) u.searchParams.set("origin_url", hostUrl)
+          }
           url = u.toString()
         } catch (_e) {}
         // Still inside the click gesture: a granted Storage Access lets the

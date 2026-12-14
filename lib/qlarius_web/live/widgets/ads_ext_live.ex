@@ -62,6 +62,7 @@ defmodule QlariusWeb.Widgets.AdsExtLive do
       |> assign(:widget_document_theme, Qlarius.Widgets.Theme.pin(force_theme))
       |> assign(:split_code, split_code)
       |> assign(:promo, promo)
+      |> assign(:host_page_url, params["host_url"])
       |> assign(:auth_referral_context, referral_context_for_recipient(recipient))
       |> SponsterRecipientSurface.init_assigns(recipient)
       |> SponsterRecipientSurface.apply_session_resume(session)
@@ -430,6 +431,7 @@ defmodule QlariusWeb.Widgets.AdsExtLive do
             client_ip={assigns[:user_ip] || "0.0.0.0"}
             connect_brand={:sponster}
             resume={assigns[:surface_resume]}
+            content_origin_url={@host_page_url}
             on_cancel={Phoenix.LiveView.JS.push("close_auth_sheet")}
           />
         <% end %>

@@ -14,7 +14,6 @@ defmodule QlariusWeb.HomeLive do
   alias Qlarius.Nudges
   alias Qlarius.Onboarding.ContentWelcome
   alias Qlarius.Onboarding.SetupPause
-  alias Qlarius.Qlink.Urls
   alias Qlarius.Repo
   alias Qlarius.Tiqit.Arcade.Arcade
   alias Qlarius.Wallets
@@ -160,11 +159,17 @@ defmodule QlariusWeb.HomeLive do
 
   defp content_welcome_banner(%{"from" => "content_welcome"} = params) do
     next = ContentWelcome.sanitize_action(params["next"])
-    return_to = Urls.sanitize_return_to(params["return_to"])
+
+    destination =
+      ContentWelcome.resolve_destination(
+        path: params["return_to"],
+        origin_url: params["origin_url"]
+      )
 
     %{
       next: next,
-      return_to: return_to,
+      return_to: ContentWelcome.destination_href(destination),
+      original_tab_only?: ContentWelcome.original_tab_only?(destination),
       emphasize_content?: next == "content",
       emphasize_setup?: next == "setup"
     }
@@ -246,7 +251,12 @@ defmodule QlariusWeb.HomeLive do
                     You're signed in — jump back to your content
                   </h2>
                   <p class="mt-1 text-sm text-base-content/70">
-                    This tab is your Qadabra home. Your original page stayed open in the other tab.
+                    <%= if @content_welcome.original_tab_only? do %>
+                      This tab is your Qadabra home. Switch back to your original tab to keep going
+                      on that page — we kept it open for you.
+                    <% else %>
+                      This tab is your Qadabra home. Your original page stayed open in the other tab.
+                    <% end %>
                   </p>
                   <div class="mt-4 flex flex-col gap-2 sm:flex-row">
                     <.link
@@ -256,7 +266,13 @@ defmodule QlariusWeb.HomeLive do
                     >
                       Back to content
                     </.link>
-                    <.link navigate={~p"/me_file_builder"} class="btn btn-outline rounded-full">
+                    <.link
+                      navigate={~p"/me_file_builder"}
+                      class={[
+                        "btn rounded-full",
+                        if(@content_welcome.return_to, do: "btn-outline", else: "btn-primary")
+                      ]}
+                    >
                       Or finish setup later
                     </.link>
                   </div>
@@ -267,6 +283,9 @@ defmodule QlariusWeb.HomeLive do
                   <p class="mt-1 text-sm text-base-content/70">
                     A few minutes here unlocks better ads. Meet Qai in Messages when you're ready —
                     he stays well-behaved and only checks in when it's worth it.
+                    <%= if @content_welcome.original_tab_only? do %>
+                      Your original tab is still open if you want to return there afterward.
+                    <% end %>
                   </p>
                   <div class="mt-4 flex flex-col gap-2 sm:flex-row">
                     <.link navigate={~p"/me_file_builder"} class="btn btn-primary rounded-full">

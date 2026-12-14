@@ -308,6 +308,67 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     assert html =~ "from=content_welcome"
   end
 
+  test "publisher origin_url is preferred over a widget return_to on content handoff", %{
+    conn: conn
+  } do
+    insert_signup_traits()
+
+    origin = "http://127.0.0.1:8765/publisher.html"
+
+    path =
+      "/connect?popup=1&return_to=/widgets/ads_ext/SPLIT&origin_url=" <>
+        URI.encode_www_form(origin)
+
+    {:ok, view, _} = live(conn, path)
+
+    finish_signup(view, "5550109204", "publisher-path", "9204")
+
+    view
+    |> with_target(@sheet)
+    |> render_click("complete_welcome", %{"action" => "content"})
+
+    assert_push_event(view, "qadabra:content-welcome-handoff", %{
+      action: "content",
+      url: url
+    })
+
+    assert url =~ "origin_url=" <> URI.encode_www_form(origin)
+    refute url =~ "widgets"
+    refute url =~ "return_to="
+
+    view
+    |> with_target(@sheet)
+    |> render_click("complete_welcome", %{"action" => "setup"})
+
+    assert_push_event(view, "qadabra:content-welcome-handoff", %{
+      action: "setup",
+      url: setup_url
+    })
+
+    assert setup_url =~ "next=setup"
+    assert setup_url =~ "origin_url=" <> URI.encode_www_form(origin)
+  end
+
+  test "widget-only return_to does not become a handoff destination", %{conn: conn} do
+    insert_signup_traits()
+
+    {:ok, view, _} = live(conn, ~p"/connect?popup=1&return_to=/widgets/ads_ext/SPLIT")
+    finish_signup(view, "5550109205", "widget-path", "9205")
+
+    view
+    |> with_target(@sheet)
+    |> render_click("complete_welcome", %{"action" => "content"})
+
+    assert_push_event(view, "qadabra:content-welcome-handoff", %{
+      action: "content",
+      url: url
+    })
+
+    refute url =~ "return_to="
+    refute url =~ "widgets"
+    assert url =~ "from=content_welcome"
+  end
+
   test "task-first routing sends a returning direct account back to the task", %{conn: conn} do
     previous = Application.get_env(:qlarius, :task_first_routing)
     Application.put_env(:qlarius, :task_first_routing, true)
