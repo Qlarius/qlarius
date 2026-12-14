@@ -2913,8 +2913,12 @@
   }
 
   .home-setup__actions {
-    @apply relative z-[1] flex flex-col gap-2 border-t px-4 py-3 sm:flex-row;
+    @apply relative z-[1] flex flex-col gap-2 border-t px-4 py-3 sm:flex-row sm:flex-wrap;
     border-color: var(--home-hair);
+  }
+
+  .home-setup__legend {
+    @apply w-full text-sm leading-snug text-base-content/60;
   }
 
   .home-product__head {

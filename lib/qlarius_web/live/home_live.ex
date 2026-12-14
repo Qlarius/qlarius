@@ -154,16 +154,21 @@ defmodule QlariusWeb.HomeLive do
   defp setup_title(%{key: "connect_qai_messaging"}), do: "Qai"
   defp setup_title(%{title: title}), do: title
 
-  defp setup_tagline(%{key: "connect_qai_messaging"}),
-    do: "Ad alerts and a text concierge."
+  defp setup_tagline(%{key: "connect_qai_messaging"}), do: "Power your AI"
 
   defp setup_tagline(%{meta: meta}) when is_binary(meta), do: meta
   defp setup_tagline(_), do: nil
 
-  defp setup_action(%{key: "connect_qai_messaging"}), do: "Power your AI."
+  defp setup_action(%{key: "connect_qai_messaging"}), do: "Connect with Qai"
   defp setup_action(_offer), do: "Continue"
 
-  # Home card uses its own reason line for Qai; keep catalog meta for nudges.
+  defp setup_legend(%{key: "connect_qai_messaging"}),
+    do:
+      "Your personal Qadabra guide and concierge to optimize your data, experience, and profit"
+
+  defp setup_legend(_), do: nil
+
+  # Home card uses its own copy for Qai; keep catalog meta for nudges.
   defp setup_meta(%{key: "connect_qai_messaging"}), do: nil
   defp setup_meta(%{meta: meta}), do: meta
   defp setup_meta(_), do: nil
@@ -567,6 +572,12 @@ defmodule QlariusWeb.HomeLive do
                     >
                       Later
                     </button>
+                    <p
+                      :if={setup_legend(@setup_offer)}
+                      class="home-setup__legend home-product__inner-link"
+                    >
+                      {setup_legend(@setup_offer)}
+                    </p>
                   </div>
                 </div>
               </div>
