@@ -194,8 +194,12 @@ defmodule QlariusWeb.MeFileHTML do
     if Enum.any?(rows, &(&1.tone == "red")), do: "red", else: "yellow"
   end
 
-  defp issues_title([_]), do: "1 issue to fix"
-  defp issues_title(rows), do: "#{length(rows)} issues to fix"
+  defp issues_title(rows) do
+    count = length(rows)
+    noun = if count == 1, do: "issue", else: "issues"
+    action = if issues_tone(rows) == "red", do: "fix", else: "consider"
+    "#{count} #{noun} to #{action}"
+  end
 
   defp warning_reasons(quality) do
     quality

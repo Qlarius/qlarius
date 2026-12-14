@@ -404,6 +404,11 @@ defmodule QlariusWeb.TagQualityLiveTest do
     view |> element("#trait-card-#{pet_type.id}") |> render_click()
     html = render(view)
 
+    assert html
+           |> Floki.parse_document!()
+           |> Floki.find(".tag-issues__title")
+           |> Floki.text() =~ "1 issue to consider"
+
     assert html =~ "Review tag"
     assert html =~ "trait-signal--yellow"
     assert html =~ sentence
