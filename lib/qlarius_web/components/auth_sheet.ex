@@ -139,6 +139,15 @@ defmodule QlariusWeb.Components.AuthSheet do
   end
 
   @impl true
+  def update(%{refresh_welcome_snapshot: true} = assigns, socket) do
+    socket =
+      socket
+      |> assign(:id, Map.get(assigns, :id, socket.assigns[:id]))
+      |> refresh_welcome_snapshot()
+
+    {:ok, socket}
+  end
+
   def update(assigns, socket) do
     exit_done? = Map.get(assigns, :__auth_sheet_exit_done__) == true
 
@@ -978,6 +987,7 @@ defmodule QlariusWeb.Components.AuthSheet do
   defp show_signup_welcome(socket, user, essentials_id, me_file) do
     token = new_user_finalize_token(socket, user)
     me_file = me_file || user.me_file
+    me_file_id = me_file && me_file.id
 
     destination =
       ContentWelcome.resolve_destination(
@@ -986,11 +996,26 @@ defmodule QlariusWeb.Components.AuthSheet do
         origin_url: socket.assigns[:content_origin_url]
       )
 
+    if is_integer(me_file_id) do
+      Qlarius.Wallets.MeFileStatsBroadcaster.subscribe_to_me_file_stats(me_file_id)
+      send(self(), {:auth_sheet_welcome_watch, socket.assigns.id, me_file_id})
+      kick_offer_matching(me_file_id)
+
+      for delay <- [750, 2_000, 5_000] do
+        Phoenix.LiveView.send_update_after(
+          self(),
+          __MODULE__,
+          [id: socket.assigns.id, refresh_welcome_snapshot: true],
+          delay
+        )
+      end
+    end
+
     {:noreply,
      socket
      |> assign(:state, :signup_welcome)
      |> assign(:created_user_alias, user.alias)
-     |> assign(:created_me_file_id, me_file && me_file.id)
+     |> assign(:created_me_file_id, me_file_id)
      |> assign(:welcome_show_qai_card, false)
      |> assign(:welcome_snapshot, ContentWelcome.snapshot(me_file))
      |> assign(:welcome_destination, destination)
@@ -1003,6 +1028,36 @@ defmodule QlariusWeb.Components.AuthSheet do
      |> assign(:signup_error, nil)
      |> push_event("qadabra:finalize-auth", %{token: token, defer_reconnect: true})}
   end
+
+  defp refresh_welcome_snapshot(socket) do
+    case socket.assigns[:created_me_file_id] do
+      id when is_integer(id) ->
+        case Qlarius.Repo.get(Qlarius.YouData.MeFiles.MeFile, id) do
+          %Qlarius.YouData.MeFiles.MeFile{} = me_file ->
+            assign(socket, :welcome_snapshot, ContentWelcome.snapshot(me_file))
+
+          _ ->
+            socket
+        end
+
+      _ ->
+        socket
+    end
+  end
+
+  # Sync + reconcile are already Oban-enqueued at register; kick them again so
+  # basic signup tags get live offers while the welcome sheet is still open.
+  defp kick_offer_matching(me_file_id) when is_integer(me_file_id) do
+    %{me_file_id: me_file_id}
+    |> Qlarius.Jobs.SyncMeFileToTargetPopulationsWorker.new()
+    |> Oban.insert()
+
+    :ok
+  rescue
+    _ -> :ok
+  end
+
+  defp kick_offer_matching(_), do: :ok
 
   defp complete_content_welcome(socket, action) do
     action = ContentWelcome.sanitize_action(action)

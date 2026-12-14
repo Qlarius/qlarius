@@ -210,7 +210,7 @@ defmodule QlariusWeb.QaiMessagingLiveTest do
       assert html =~ "Yo%20Qai"
     end
 
-    test "embedded signup_welcome_panel keeps Back to content primary and opens Qai in new tab" do
+    test "embedded signup_welcome_panel shows the Qadabra squares logo and content CTAs" do
       html =
         render_component(&QlariusWeb.Components.AuthSteps.signup_welcome_panel/1,
           welcome_context: :embedded,
@@ -222,9 +222,10 @@ defmodule QlariusWeb.QaiMessagingLiveTest do
           essentials_href: "/me_file_builder?survey_id=77"
         )
 
+      assert html =~ ~s(src="/images/qadabra_logo_squares_color.svg")
       assert html =~ "Back to content"
-      assert html =~ ~s(href="/text/qai?welcome=1")
-      assert html =~ ~s(target="_blank")
+      assert html =~ "Spend a few minutes setting up Qadabra"
+      assert html =~ "You've got ads!"
     end
   end
 

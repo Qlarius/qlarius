@@ -660,6 +660,11 @@ defmodule QlariusWeb.Components.AuthSteps do
       <% else %>
         <%= if @welcome_context == :embedded do %>
           <div class="flex flex-col items-center gap-2 text-center">
+            <img
+              src="/images/qadabra_logo_squares_color.svg"
+              alt="Qadabra"
+              class="h-14 w-14 rounded-xl object-contain md:h-16 md:w-16"
+            />
             <div class="inline-flex items-center gap-1.5 rounded-md bg-success/15 px-2.5 py-1 text-xs font-semibold text-success">
               <.icon name="hero-check-circle" class="h-4 w-4" /> Account active
             </div>
