@@ -995,15 +995,22 @@ defmodule QlariusWeb.CoreComponents do
   attr :recipient_id, :integer, default: nil
 
   def insta_tip_button_group(assigns) do
+    any_disabled? =
+      Enum.any?(assigns.amounts, fn amount ->
+        not insta_tip_amount_enabled?(assigns.available_to_tip, amount)
+      end)
+
+    assigns =
+      assign(assigns,
+        any_disabled?: any_disabled?,
+        disabled_tip_notice: disabled_tip_amount_notice(assigns.available_to_tip)
+      )
+
     ~H"""
-    <div class={["grid grid-cols-2 sm:grid-cols-4 gap-3 justify-items-center", @add_class]}>
-      <%= for amount <- @amounts do %>
-        <% enabled? = insta_tip_amount_enabled?(@available_to_tip, amount) %>
-        <%!-- Title on the wrapper: disabled buttons don't reliably show native tooltips. --%>
-        <span
-          class="inline-flex"
-          title={unless enabled?, do: disabled_tip_amount_title(@available_to_tip)}
-        >
+    <div class={["flex flex-col items-center", @add_class]}>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 justify-items-center">
+        <%= for amount <- @amounts do %>
+          <% enabled? = insta_tip_amount_enabled?(@available_to_tip, amount) %>
           <button
             type="button"
             phx-click="initiate_insta_tip"
@@ -1031,8 +1038,14 @@ defmodule QlariusWeb.CoreComponents do
               <% end %>
             </span>
           </button>
-        </span>
-      <% end %>
+        <% end %>
+      </div>
+      <p
+        :if={@any_disabled? and @disabled_tip_notice}
+        class="mt-3 text-center text-sm text-base-content/60"
+      >
+        {@disabled_tip_notice}
+      </p>
     </div>
     """
   end
@@ -1071,9 +1084,9 @@ defmodule QlariusWeb.CoreComponents do
   end
 
   # Tip-eligible balance excludes credit; same figure as `available_to_tip`.
-  defp disabled_tip_amount_title(nil), do: nil
+  defp disabled_tip_amount_notice(nil), do: nil
 
-  defp disabled_tip_amount_title(available_to_tip) do
+  defp disabled_tip_amount_notice(available_to_tip) do
     "Only #{QlariusWeb.Money.format_usd(to_tip_decimal(available_to_tip))} is available for tipping."
   end
 

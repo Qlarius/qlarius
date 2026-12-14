@@ -5,7 +5,7 @@ defmodule QlariusWeb.Components.InstaTipButtonGroupTest do
 
   alias QlariusWeb.CoreComponents
 
-  test "disabled amount buttons expose tippable-balance tooltip excluding credit" do
+  test "shows tippable-balance notice under coins when any amount is disabled" do
     html =
       render_component(&CoreComponents.insta_tip_button_group/1,
         amounts: ["0.25", "0.50", "1.00", "2.00"],
@@ -17,13 +17,14 @@ defmodule QlariusWeb.Components.InstaTipButtonGroupTest do
     expected =
       "Only #{QlariusWeb.Money.format_usd(Decimal.new("0.30"))} is available for tipping."
 
-    assert html =~ ~s(title="#{expected}")
+    assert html =~ expected
     assert html =~ ~s(phx-value-amount="0.25")
     assert html =~ ~s(disabled)
+    refute html =~ ~s(title="#{expected}")
     refute html =~ "Only $2.30 is available for tipping."
   end
 
-  test "affordable amounts stay enabled without the disabled tooltip" do
+  test "hides the notice when every amount is affordable" do
     html =
       render_component(&CoreComponents.insta_tip_button_group/1,
         amounts: ["0.25", "0.50"],
@@ -34,5 +35,6 @@ defmodule QlariusWeb.Components.InstaTipButtonGroupTest do
 
     refute html =~ "is available for tipping."
     refute html =~ "disabled"
+    refute html =~ ~s(title=)
   end
 end
