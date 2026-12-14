@@ -5633,8 +5633,8 @@
   display: inline-block;
 }
 
-/* Once any category is chosen, unselected chips show a minus (not select-all). */
-.qai-cats:has(:checked) .qai-cat:not(:has(:checked)) .qai-cat__minus {
+/* Off chips show a minus. With the all-on default there are none until a tap-off. */
+.qai-cat:not(:has(:checked)) .qai-cat__minus {
   display: inline-block;
 }
 
