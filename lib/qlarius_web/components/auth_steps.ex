@@ -56,7 +56,9 @@ defmodule QlariusWeb.Components.AuthSteps do
 
   def notice_pending?(assigns) do
     is_nil(assigns.notice_seen_at) and
-      Enum.any?(assigns.signup_scores, fn {_, score} -> score > 0 end)
+      Enum.any?(assigns.signup_scores, fn {_, score} ->
+        score == Acknowledgements.notice_score()
+      end)
   end
 
   def start_tagging(socket) do
@@ -605,24 +607,32 @@ defmodule QlariusWeb.Components.AuthSteps do
   attr :connect_brand, :atom, default: :qadabra
   attr :essentials_href, :string, required: true
   attr :show_qai_card, :boolean, default: false
+  attr :welcome_snapshot, :map, default: nil
+  attr :handoff_blocked, :boolean, default: false
+  attr :handoff_fallback_url, :string, default: nil
   attr :target, :any, required: true
 
   def signup_welcome_panel(assigns) do
-    continue_label =
-      case assigns.connect_brand do
-        :tiqit -> "Back to content"
-        _ -> "Continue"
-      end
+    snapshot =
+      assigns.welcome_snapshot ||
+        %{
+          funds: Decimal.new("0.00"),
+          funds_positive?: false,
+          ads_amount: Decimal.new("0.00"),
+          ads_count: 0,
+          ads_positive?: false,
+          ads_pending?: true
+        }
 
     assigns =
       assigns
-      |> assign(:continue_label, continue_label)
+      |> assign(:snapshot, snapshot)
       |> assign(:apple_uri, Messaging.sms_uri(:apple))
       |> assign(:android_uri, Messaging.sms_uri(:android))
 
     ~H"""
     <div class="space-y-5">
-      <%= if @show_qai_card do %>
+      <%= if @welcome_context == :direct and @show_qai_card do %>
         <div class="flex items-center justify-between">
           <button
             type="button"
@@ -648,23 +658,139 @@ defmodule QlariusWeb.Components.AuthSteps do
           skip_label="Continue to Qadabra Home"
         />
       <% else %>
-        <div class="flex flex-col items-center gap-2 text-center">
-          <div class="inline-flex items-center gap-1.5 rounded-md bg-success/15 px-2.5 py-1 text-xs font-semibold text-success">
-            <.icon name="hero-check-circle" class="h-4 w-4" /> Account created
+        <%= if @welcome_context == :embedded do %>
+          <div class="flex flex-col items-center gap-2 text-center">
+            <img
+              src="/images/qadabra_logo_squares_color.svg"
+              alt="Qadabra"
+              class="h-14 w-14 rounded-xl object-contain md:h-16 md:w-16"
+            />
+            <div class="inline-flex items-center gap-1.5 rounded-md bg-success/15 px-2.5 py-1 text-xs font-semibold text-success">
+              <.icon name="hero-check-circle" class="h-4 w-4" /> Account active
+            </div>
+            <h2 class="text-2xl font-bold text-widget-900 md:text-3xl dark:text-white">
+              Welcome {@alias}!
+            </h2>
+            <p class="max-w-sm text-sm text-base-content/70">
+              Your Qadabra account is active and ready to use.
+            </p>
           </div>
-          <h2 class="text-2xl font-bold text-widget-900 md:text-3xl dark:text-white">
-            <%= if @welcome_context == :direct do %>
-              Welcome, {@alias}
-            <% else %>
-              You're all set, {@alias}
-            <% end %>
-          </h2>
-          <p class="max-w-sm text-sm text-base-content/70">
-            Your Qadabra MeFile and wallet are ready.
-          </p>
-        </div>
 
-        <%= if @welcome_context == :direct do %>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div class="rounded-2xl border border-success/20 bg-success/5 p-4 text-left">
+              <p class="text-xs font-semibold uppercase tracking-wide text-success/80">
+                You've got funds!
+              </p>
+              <%= if @snapshot.funds_positive? do %>
+                <p class="mt-1 text-xl font-bold text-base-content">
+                  {QlariusWeb.Money.format_usd(@snapshot.funds)}
+                </p>
+                <p class="mt-1 text-xs leading-relaxed text-base-content/65">
+                  Spendable welcome credit on us — ready for tips and content.
+                </p>
+              <% else %>
+                <p class="mt-1 text-sm font-medium text-base-content">
+                  Welcome credit is pending
+                </p>
+                <p class="mt-1 text-xs leading-relaxed text-base-content/65">
+                  Your wallet is ready; spendable credit will show here once it lands.
+                </p>
+              <% end %>
+            </div>
+
+            <div class="rounded-2xl border border-primary/20 bg-primary/5 p-4 text-left">
+              <p class="text-xs font-semibold uppercase tracking-wide text-primary/80">
+                You've got ads!
+              </p>
+              <%= if @snapshot.ads_positive? do %>
+                <p class="mt-1 text-xl font-bold text-base-content">
+                  {QlariusWeb.Money.format_usd(@snapshot.ads_amount)}
+                </p>
+                <p class="mt-1 text-xs leading-relaxed text-base-content/65">
+                  Additional sponsored potential waiting now — more unlocks with setup.
+                </p>
+              <% else %>
+                <p class="mt-1 text-sm font-medium text-base-content">
+                  Matching is still warming up
+                </p>
+                <p class="mt-1 text-xs leading-relaxed text-base-content/65">
+                  No live sponsored amount yet. A few minutes of setup usually finds more.
+                </p>
+              <% end %>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            <p class="text-center text-sm font-semibold text-base-content">
+              What would you like to do next?
+            </p>
+
+            <button
+              type="button"
+              phx-click="complete_welcome"
+              phx-value-action="content"
+              phx-target={@target}
+              class="auth-cta w-full"
+            >
+              <.icon name="hero-arrow-top-right-on-square" class="h-5 w-5" /> Back to content
+            </button>
+
+            <button
+              type="button"
+              phx-click="complete_welcome"
+              phx-value-action="setup"
+              phx-target={@target}
+              class="btn btn-outline w-full rounded-full text-sm font-medium"
+            >
+              Spend a few minutes setting up Qadabra
+            </button>
+
+            <p class="text-center text-xs text-base-content/55">
+              Each choice opens Qadabra in a new tab. This page stays available.
+            </p>
+          </div>
+
+          <div
+            :if={@handoff_blocked and is_binary(@handoff_fallback_url)}
+            class="rounded-2xl border border-warning/30 bg-warning/10 p-4 space-y-3 text-left"
+          >
+            <p class="text-sm font-semibold text-base-content">
+              The new tab was blocked
+            </p>
+            <p class="text-xs leading-relaxed text-base-content/70">
+              Allow popups for this site, or open Qadabra with the button below. Your
+              content stays on this page.
+            </p>
+            <a
+              href={@handoff_fallback_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-primary btn-sm w-full rounded-full"
+            >
+              <.icon name="hero-arrow-top-right-on-square" class="h-4 w-4" /> Open Qadabra
+            </a>
+            <button
+              type="button"
+              phx-click="welcome_handoff_done"
+              phx-target={@target}
+              class="btn btn-ghost btn-sm w-full rounded-full"
+            >
+              Stay on this page
+            </button>
+          </div>
+        <% else %>
+          <div class="flex flex-col items-center gap-2 text-center">
+            <div class="inline-flex items-center gap-1.5 rounded-md bg-success/15 px-2.5 py-1 text-xs font-semibold text-success">
+              <.icon name="hero-check-circle" class="h-4 w-4" /> Account created
+            </div>
+            <h2 class="text-2xl font-bold text-widget-900 md:text-3xl dark:text-white">
+              Welcome, {@alias}
+            </h2>
+            <p class="max-w-sm text-sm text-base-content/70">
+              Your Qadabra MeFile and wallet are ready.
+            </p>
+          </div>
+
           <div class="rounded-2xl border border-primary/25 bg-primary/5 p-5 space-y-4">
             <div class="flex items-start gap-3.5 text-left">
               <div class="h-12 w-12 shrink-0 overflow-hidden rounded-xl shadow-sm ring-1 ring-base-content/10">
@@ -733,52 +859,6 @@ defmodule QlariusWeb.Components.AuthSteps do
             >
               Go to Qadabra Home
             </button>
-          </div>
-        <% else %>
-          <button
-            type="button"
-            phx-click="complete_welcome"
-            phx-target={@target}
-            class="auth-cta w-full"
-          >
-            {@continue_label}
-          </button>
-
-          <div class="rounded-2xl border border-base-content/10 bg-base-200/60 p-4 space-y-3 text-left">
-            <div class="flex items-start gap-3">
-              <div class="h-10 w-10 shrink-0 overflow-hidden rounded-xl ring-1 ring-base-content/10">
-                <img src="/images/qai_avatar.png" alt="Qai" class="h-full w-full object-cover" />
-              </div>
-              <div class="space-y-0.5">
-                <h3 class="text-sm font-bold text-base-content">
-                  Save next steps for later with Qai
-                </h3>
-                <p class="text-xs leading-relaxed text-base-content/70">
-                  Open Qai in a new tab so you don't lose your place — he'll help you get the most out of Qadabra and stays well-behaved.
-                </p>
-              </div>
-            </div>
-
-            <div class="flex flex-col gap-2 sm:flex-row">
-              <a
-                href="/text/qai?welcome=1"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="btn btn-outline btn-sm flex-1 rounded-full text-xs font-semibold"
-              >
-                <.icon name="hero-arrow-top-right-on-square" class="h-4 w-4" /> Open Qai in new tab
-              </a>
-              <a
-                id="auth-sheet-embedded-sms-qai"
-                href={@apple_uri}
-                data-apple-uri={@apple_uri}
-                data-android-uri={@android_uri}
-                phx-hook="QaiMessagesLink"
-                class="btn btn-ghost btn-sm rounded-full text-xs font-semibold"
-              >
-                <.icon name="hero-chat-bubble-left-ellipsis" class="h-4 w-4" /> Text Qai
-              </a>
-            </div>
           </div>
         <% end %>
       <% end %>

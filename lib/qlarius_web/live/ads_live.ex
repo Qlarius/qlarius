@@ -17,6 +17,9 @@ defmodule QlariusWeb.AdsLive do
   import QlariusWeb.PWAHelpers
   import QlariusWeb.Components.AdsComponents
 
+  alias Qlarius.Onboarding.SetupInvite
+  alias QlariusWeb.Components.SetupInviteBanner
+
   on_mount {QlariusWeb.GetUserIP, :assign_ip}
   on_mount {QlariusWeb.DetectMobile, :detect_mobile}
 
@@ -56,6 +59,7 @@ defmodule QlariusWeb.AdsLive do
       |> assign(:video_payment_collected, false)
       |> assign(:completed_video_offers, [])
       |> assign(:show_ad_type_tabs, show_ad_type_tabs)
+      |> assign_setup_invite()
 
     if connected?(socket) do
       send(self(), :load_offers)
@@ -99,6 +103,7 @@ defmodule QlariusWeb.AdsLive do
       |> assign(:show_ad_type_tabs, show_ad_type_tabs)
       |> assign(:show_collection_drawer, false)
       |> assign(:drawer_closing, false)
+      |> assign_setup_invite()
       |> init_pwa_assigns(session)
 
     if connected?(socket) do
@@ -262,6 +267,23 @@ defmodule QlariusWeb.AdsLive do
      |> push_event("replay-video", %{})}
   end
 
+  def handle_event("setup_invite_later", _params, socket) do
+    me_file = socket.assigns.current_scope.user.me_file
+    SetupInvite.defer(me_file, socket.assigns.current_scope.user)
+    {:noreply, assign(socket, :show_setup_invite, false)}
+  end
+
+  def handle_event("dismiss_setup_invite", _params, socket) do
+    SetupInvite.dismiss(socket.assigns.current_scope.user.me_file.id)
+    {:noreply, assign(socket, :show_setup_invite, false)}
+  end
+
+  defp assign_setup_invite(socket) do
+    scope = socket.assigns.current_scope
+    me_file = scope.user.me_file
+    assign(socket, :show_setup_invite, SetupInvite.show?(me_file, scope.user))
+  end
+
   @impl true
   def handle_info(:show_collection_drawer, socket) do
     IO.puts("\n=== SHOWING COLLECTION DRAWER ===")
@@ -352,6 +374,10 @@ defmodule QlariusWeb.AdsLive do
           data-ad-type={@selected_ad_type}
           data-both={to_string(@show_ad_type_tabs)}
         >
+          <div :if={@show_setup_invite} class="mb-4 px-1">
+            <SetupInviteBanner.banner id="ads-setup-invite" />
+          </div>
+
           <div :if={@show_ad_type_tabs} class="ads-board__tabs">
             <.ad_type_tabs
               selected_ad_type={@selected_ad_type}

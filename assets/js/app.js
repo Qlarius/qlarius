@@ -4178,6 +4178,12 @@ Hooks.AuthPopup = {
           u.searchParams.set("opener_origin", window.location.origin)
           const syncId = pageSyncId()
           if (syncId) u.searchParams.set("sync_id", syncId)
+          // Trusted publisher page from the tipjar embed script (`host_url`),
+          // not the internal /widgets/... iframe path.
+          if (!u.searchParams.get("origin_url")) {
+            const hostUrl = new URLSearchParams(window.location.search).get("host_url")
+            if (hostUrl) u.searchParams.set("origin_url", hostUrl)
+          }
           url = u.toString()
         } catch (_e) {}
         // Still inside the click gesture: a granted Storage Access lets the
@@ -4257,6 +4263,22 @@ Hooks.ConnectPage = {
         window.close()
       } catch (_e) {}
     })
+
+    this.handleEvent("qadabra:clear-signup-intent", ({ id }) => {
+      if (!id) return
+      const csrf =
+        document.querySelector("meta[name='csrf-token']")?.getAttribute("content") || ""
+      fetch("/auth/signup_intent/cancel", {
+        method: "POST",
+        credentials: "same-origin",
+        keepalive: true,
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "x-csrf-token": csrf
+        },
+        body: new URLSearchParams({ id })
+      }).catch(() => {})
+    })
   }
 }
 
@@ -4294,6 +4316,40 @@ Hooks.AuthFinalize = {
       }
       if (!this.finalizedOk) return
       this.finishReconnect(navigate_to)
+    })
+
+    // Content-signup welcome: open the configured Qadabra app in a new tab,
+    // then finish reconnect on this page so the origin content stays put.
+    // Do not rely on tab focus. Blocked opens report back for a fallback link.
+    this.handleEvent("qadabra:content-welcome-handoff", async ({ url, action } = {}) => {
+      if (this.finalizePromise) {
+        await this.finalizePromise
+      }
+
+      let opened = null
+      if (typeof url === "string" && url.length > 0) {
+        try {
+          // Do not pass noopener/noreferrer as window features: browsers then
+          // return null even when the tab opened, which falsely triggers the
+          // blocked-open fallback. Sever opener after a successful open instead.
+          opened = window.open(url, "_blank")
+          if (opened) {
+            try {
+              opened.opener = null
+            } catch (_e) {}
+          }
+        } catch (_e) {
+          opened = null
+        }
+      }
+
+      const blocked = !opened || opened.closed
+      if (blocked) {
+        this.pushEventTo(this.el, "welcome_handoff_blocked", { action: action || "content" })
+        return
+      }
+
+      this.pushEventTo(this.el, "welcome_handoff_done", {})
     })
   },
 

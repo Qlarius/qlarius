@@ -29,7 +29,7 @@ defmodule QlariusWeb.Widgets.InstaTipWidgetLive do
   ]
 
   @impl true
-  def mount(params, _session, socket) do
+  def mount(params, session, socket) do
     split_code = Map.get(params, "split_code")
     amounts_param = Map.get(params, "amounts")
 
@@ -78,6 +78,10 @@ defmodule QlariusWeb.Widgets.InstaTipWidgetLive do
       |> assign(:show_insta_tip_thanks_modal, false)
       |> assign(:insta_tip_thanks_amount, nil)
       |> assign(:insta_tip_thanks_recipient, nil)
+      |> assign(:surface_fallback, nil)
+      |> assign(:surface_resume_applied, false)
+      |> SponsterRecipientSurface.apply_session_resume(session)
+      |> SponsterRecipientSurface.restore_saved_action()
       |> assign(:show_connect_modal, false)
       |> assign(:show_auth_sheet, false)
       |> assign(:auth_referral_context, referral_context_for_recipient(recipient))
@@ -281,6 +285,7 @@ defmodule QlariusWeb.Widgets.InstaTipWidgetLive do
         referral_context={@auth_referral_context}
         client_ip={assigns[:user_ip] || "0.0.0.0"}
         connect_brand={:sponster}
+        resume={assigns[:surface_resume]}
         on_cancel={Phoenix.LiveView.JS.push("close_auth_sheet")}
       />
     <% end %>

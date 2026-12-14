@@ -78,12 +78,15 @@ defmodule QlariusWeb.Components.AuthSheet do
   alias Phoenix.LiveView.JS
   alias Qlarius.Accounts
   alias Qlarius.Accounts.AliasGenerator
+  alias Qlarius.Accounts.SignupIntent
   alias Qlarius.Accounts.DevProxySignup
   alias Qlarius.Auth, as: AuthCtx
   alias Qlarius.Auth.AuditLog
   alias Qlarius.Auth.PhoneCarrierRejection
   alias Qlarius.Auth.PhoneCarrierRejections
   alias Qlarius.Auth.RateLimit
+  alias Qlarius.Onboarding.ContentWelcome
+  alias Qlarius.Onboarding.SetupInvite
   alias Qlarius.Referrals.Context, as: ReferralContext
   alias Qlarius.Services.Twilio
   alias Qlarius.YouData.Traits
@@ -94,6 +97,7 @@ defmodule QlariusWeb.Components.AuthSheet do
   # Time to keep the overlay mounted after the parent sets `show: false`,
   # so backdrop + panel exit animations can finish before unmounting.
   @auth_sheet_exit_ms 360
+  @dev_routes? Application.compile_env(:qlarius, :dev_routes, false)
 
   @impl true
   def mount(socket) do
@@ -120,11 +124,30 @@ defmodule QlariusWeb.Components.AuthSheet do
      |> assign(:exit_timer_ref, nil)
      |> assign(:popup, false)
      |> assign(:created_user_alias, nil)
+     |> assign(:created_me_file_id, nil)
      |> assign(:welcome_show_qai_card, false)
-     |> assign(:essentials_survey_id, nil)}
+     |> assign(:welcome_snapshot, nil)
+     |> assign(:welcome_return_to, nil)
+     |> assign(:welcome_destination, :none)
+     |> assign(:welcome_handoff_blocked, false)
+     |> assign(:welcome_handoff_fallback_url, nil)
+     |> assign(:content_return_to, nil)
+     |> assign(:content_origin_url, nil)
+     |> assign(:essentials_survey_id, nil)
+     |> assign(:signup_intent, nil)
+     |> assign(:dev_content_welcome_fixture?, false)}
   end
 
   @impl true
+  def update(%{refresh_welcome_snapshot: true} = assigns, socket) do
+    socket =
+      socket
+      |> assign(:id, Map.get(assigns, :id, socket.assigns[:id]))
+      |> refresh_welcome_snapshot()
+
+    {:ok, socket}
+  end
+
   def update(assigns, socket) do
     exit_done? = Map.get(assigns, :__auth_sheet_exit_done__) == true
 
@@ -172,6 +195,18 @@ defmodule QlariusWeb.Components.AuthSheet do
       |> assign(:connect_brand, connect_brand)
       |> assign(:popup, Map.get(assigns, :popup, socket.assigns[:popup]) == true)
       |> assign(
+        :signup_intent,
+        Map.get(assigns, :signup_intent, socket.assigns[:signup_intent])
+      )
+      |> assign(
+        :content_return_to,
+        Map.get(assigns, :content_return_to, socket.assigns[:content_return_to])
+      )
+      |> assign(
+        :content_origin_url,
+        Map.get(assigns, :content_origin_url, socket.assigns[:content_origin_url])
+      )
+      |> assign(
         :backdrop_class,
         Map.get(assigns, :backdrop_class, socket.assigns[:backdrop_class]) ||
           "bg-black/60 backdrop-blur-sm"
@@ -191,6 +226,7 @@ defmodule QlariusWeb.Components.AuthSheet do
         Map.get(assigns, :overlay_z_class, socket.assigns[:overlay_z_class]) || "z-[70]"
       )
       |> maybe_apply_iframe_hint(Map.get(assigns, :iframe_hint, :not_provided))
+      |> maybe_apply_dev_content_welcome_fixture(assigns)
 
     socket =
       cond do
@@ -268,6 +304,46 @@ defmodule QlariusWeb.Components.AuthSheet do
   end
 
   defp normalize_connect_brand(_), do: :qadabra
+
+  # Dev-routes-only: jump straight to the embedded content welcome so local
+  # browsers can exercise AuthFinalize window.open without signup/OTP.
+  defp maybe_apply_dev_content_welcome_fixture(socket, assigns) do
+    enabled? = @dev_routes? and Map.get(assigns, :fixture_content_welcome) == true
+
+    if enabled? and socket.assigns[:state] != :signup_welcome do
+      destination =
+        ContentWelcome.resolve_destination(
+          intent: Map.get(assigns, :signup_intent, socket.assigns[:signup_intent]),
+          path: Map.get(assigns, :content_return_to, socket.assigns[:content_return_to]),
+          origin_url: Map.get(assigns, :content_origin_url, socket.assigns[:content_origin_url])
+        )
+
+      snapshot =
+        Map.get(assigns, :fixture_welcome_snapshot) ||
+          %{
+            funds: Decimal.new("3.00"),
+            funds_positive?: true,
+            ads_amount: Decimal.new("1.25"),
+            ads_count: 2,
+            ads_positive?: true,
+            ads_pending?: false
+          }
+
+      socket
+      |> assign(:state, :signup_welcome)
+      |> assign(:created_user_alias, Map.get(assigns, :fixture_alias) || "FixtureUser")
+      |> assign(:created_me_file_id, nil)
+      |> assign(:welcome_show_qai_card, false)
+      |> assign(:welcome_snapshot, snapshot)
+      |> assign(:welcome_destination, destination)
+      |> assign(:welcome_return_to, ContentWelcome.destination_href(destination))
+      |> assign(:welcome_handoff_blocked, false)
+      |> assign(:welcome_handoff_fallback_url, nil)
+      |> assign(:dev_content_welcome_fixture?, true)
+    else
+      socket
+    end
+  end
 
   defp connect_brand_header_logo(:sponster) do
     %{
@@ -437,6 +513,16 @@ defmodule QlariusWeb.Components.AuthSheet do
       source: :client_hook
     })
 
+    Qlarius.Accounts.SignupEvents.record(:restore_failed, %{
+      attempt_id: socket.assigns[:signup_intent] && socket.assigns.signup_intent["id"],
+      surface: surface_to_string(socket.assigns.surface),
+      outcome: classify_finalize_reason(reason) |> Atom.to_string(),
+      rollout:
+        Qlarius.Accounts.SignupRollout.group(
+          socket.assigns[:signup_intent] && socket.assigns.signup_intent["id"]
+        )
+    })
+
     message =
       case reason do
         "rate_limited" ->
@@ -594,16 +680,49 @@ defmodule QlariusWeb.Components.AuthSheet do
   end
 
   def handle_event("complete_welcome", params, socket) do
-    navigate_to =
-      case Map.get(params, "navigate_to") do
-        "/" <> _ = path -> path
-        _ -> nil
-      end
+    cond do
+      content_welcome?(socket) and Map.has_key?(params, "action") ->
+        complete_content_welcome(socket, params["action"])
+
+      true ->
+        navigate_to =
+          case Map.get(params, "navigate_to") do
+            "/" <> _ = path -> path
+            _ -> nil
+          end
+
+        {:noreply,
+         socket
+         |> assign(:state, :finalizing)
+         |> push_event("qadabra:complete-auth-reconnect", %{navigate_to: navigate_to})}
+    end
+  end
+
+  def handle_event("welcome_handoff_blocked", %{"action" => action}, socket) do
+    action = ContentWelcome.sanitize_action(action)
+    url = ContentWelcome.handoff_url(action, socket.assigns[:welcome_destination] || :none)
 
     {:noreply,
      socket
-     |> assign(:state, :finalizing)
-     |> push_event("qadabra:complete-auth-reconnect", %{navigate_to: navigate_to})}
+     |> assign(:welcome_handoff_blocked, true)
+     |> assign(:welcome_handoff_fallback_url, url)
+     |> assign(:state, :signup_welcome)}
+  end
+
+  def handle_event("welcome_handoff_blocked", _params, socket) do
+    {:noreply, socket}
+  end
+
+  def handle_event("welcome_handoff_done", _params, socket) do
+    if socket.assigns[:dev_content_welcome_fixture?] do
+      # Keep the welcome sheet mounted so a second action can be clicked.
+      {:noreply, assign(socket, :welcome_handoff_blocked, false)}
+    else
+      {:noreply,
+       socket
+       |> assign(:state, :finalizing)
+       |> push_event("qadabra:complete-auth-reconnect", %{navigate_to: nil})}
+    end
   end
 
   def handle_event("submit_signup", _params, socket) do
@@ -833,42 +952,224 @@ defmodule QlariusWeb.Components.AuthSheet do
   end
 
   defp finalize_for_user(socket, user) do
-    token =
-      FinalizeToken.sign(%{
-        user_id: user.id,
-        resume: socket.assigns.resume,
-        surface: surface_to_string(socket.assigns.surface)
-      })
+    token = new_user_finalize_token(socket, user)
 
-    {:noreply,
-     socket
-     |> assign(:state, :finalizing)
-     |> assign(:verification_code_error, nil)
-     |> assign(:finalize_error, nil)
-     |> assign(:signup_error, nil)
-     |> push_event("qadabra:finalize-auth", %{token: token})}
+    socket =
+      socket
+      |> assign(:state, :finalizing)
+      |> assign(:verification_code_error, nil)
+      |> assign(:finalize_error, nil)
+      |> assign(:signup_error, nil)
+
+    if task_first_direct?(socket) and SignupIntent.task?(socket.assigns[:signup_intent]) do
+      navigate_to = SignupIntent.destination(socket.assigns[:signup_intent], account: :returning)
+
+      {:noreply,
+       socket
+       |> push_event("qadabra:finalize-auth", %{token: token, defer_reconnect: true})
+       |> push_event("qadabra:complete-auth-reconnect", %{navigate_to: navigate_to})
+       |> tap(fn _ -> record_destination(socket, :returning) end)}
+    else
+      {:noreply, push_event(socket, "qadabra:finalize-auth", %{token: token})}
+    end
   end
 
-  defp finalize_new_user_with_welcome(socket, user) do
-    token =
-      FinalizeToken.sign(%{
-        user_id: user.id,
-        resume: socket.assigns.resume,
-        surface: surface_to_string(socket.assigns.surface)
-      })
-
+  defp finalize_new_user_with_welcome(socket, user, me_file) do
     essentials_id = Qlarius.System.get_global_variable_int("STRONG_START_SURVEY_ID", nil)
+
+    if task_first_direct?(socket) do
+      finalize_new_user_to_destination(socket, user, me_file, essentials_id)
+    else
+      show_signup_welcome(socket, user, essentials_id, me_file)
+    end
+  end
+
+  defp show_signup_welcome(socket, user, essentials_id, me_file) do
+    token = new_user_finalize_token(socket, user)
+    me_file = me_file || user.me_file
+    me_file_id = me_file && me_file.id
+
+    destination =
+      ContentWelcome.resolve_destination(
+        intent: socket.assigns[:signup_intent],
+        path: socket.assigns[:content_return_to],
+        origin_url: socket.assigns[:content_origin_url]
+      )
+
+    if is_integer(me_file_id) do
+      Qlarius.Wallets.MeFileStatsBroadcaster.subscribe_to_me_file_stats(me_file_id)
+      send(self(), {:auth_sheet_welcome_watch, socket.assigns.id, me_file_id})
+      kick_offer_matching(me_file_id)
+
+      for delay <- [750, 2_000, 5_000] do
+        Phoenix.LiveView.send_update_after(
+          self(),
+          __MODULE__,
+          [id: socket.assigns.id, refresh_welcome_snapshot: true],
+          delay
+        )
+      end
+    end
 
     {:noreply,
      socket
      |> assign(:state, :signup_welcome)
      |> assign(:created_user_alias, user.alias)
+     |> assign(:created_me_file_id, me_file_id)
      |> assign(:welcome_show_qai_card, false)
+     |> assign(:welcome_snapshot, ContentWelcome.snapshot(me_file))
+     |> assign(:welcome_destination, destination)
+     |> assign(:welcome_return_to, ContentWelcome.destination_href(destination))
+     |> assign(:welcome_handoff_blocked, false)
+     |> assign(:welcome_handoff_fallback_url, nil)
      |> assign(:essentials_survey_id, essentials_id)
      |> assign(:verification_code_error, nil)
      |> assign(:finalize_error, nil)
      |> assign(:signup_error, nil)
      |> push_event("qadabra:finalize-auth", %{token: token, defer_reconnect: true})}
+  end
+
+  defp refresh_welcome_snapshot(socket) do
+    case socket.assigns[:created_me_file_id] do
+      id when is_integer(id) ->
+        case Qlarius.Repo.get(Qlarius.YouData.MeFiles.MeFile, id) do
+          %Qlarius.YouData.MeFiles.MeFile{} = me_file ->
+            assign(socket, :welcome_snapshot, ContentWelcome.snapshot(me_file))
+
+          _ ->
+            socket
+        end
+
+      _ ->
+        socket
+    end
+  end
+
+  # Sync + reconcile are already Oban-enqueued at register; kick them again so
+  # basic signup tags get live offers while the welcome sheet is still open.
+  defp kick_offer_matching(me_file_id) when is_integer(me_file_id) do
+    %{me_file_id: me_file_id}
+    |> Qlarius.Jobs.SyncMeFileToTargetPopulationsWorker.new()
+    |> Oban.insert()
+
+    :ok
+  rescue
+    _ -> :ok
+  end
+
+  defp kick_offer_matching(_), do: :ok
+
+  defp complete_content_welcome(socket, action) do
+    action = ContentWelcome.sanitize_action(action)
+    destination = socket.assigns[:welcome_destination] || :none
+    app_url = ContentWelcome.handoff_url(action, destination)
+
+    if action == "content" do
+      SetupInvite.mark_skipped_setup(socket.assigns[:created_me_file_id])
+    end
+
+    {:noreply,
+     socket
+     |> assign(:welcome_handoff_blocked, false)
+     |> assign(:welcome_handoff_fallback_url, app_url)
+     |> push_event("qadabra:content-welcome-handoff", %{
+       url: app_url,
+       action: action
+     })}
+  end
+
+  defp content_welcome?(%Phoenix.LiveView.Socket{} = socket) do
+    content_welcome?(socket.assigns)
+  end
+
+  defp content_welcome?(%{surface: surface, popup: popup}) do
+    not (surface == :on_connect_page and popup != true)
+  end
+
+  defp content_welcome?(_), do: true
+
+  defp finalize_new_user_to_destination(socket, user, me_file, essentials_id) do
+    token = new_user_finalize_token(socket, user)
+    ads? = matched_ads?(me_file)
+    essentials? = essentials_open?(me_file)
+
+    navigate_to =
+      SignupIntent.destination(socket.assigns[:signup_intent],
+        account: :new,
+        ads_available: ads?,
+        essentials_available: essentials?,
+        essentials_path: SignupIntent.essentials_path(essentials_id)
+      )
+
+    {:noreply,
+     socket
+     |> assign(:state, :finalizing)
+     |> assign(:created_user_alias, user.alias)
+     |> assign(:signup_error, nil)
+     |> push_event("qadabra:finalize-auth", %{token: token, defer_reconnect: true})
+     |> push_event("qadabra:complete-auth-reconnect", %{navigate_to: navigate_to})
+     |> tap(fn _ -> record_destination(socket, :new, ads?, essentials?) end)}
+  end
+
+  defp new_user_finalize_token(socket, user) do
+    intent = socket.assigns[:signup_intent]
+
+    FinalizeToken.sign(%{
+      user_id: user.id,
+      resume: socket.assigns.resume,
+      surface: surface_to_string(socket.assigns.surface),
+      intent_id: intent && intent["id"],
+      return_to: intent && intent["return_to"]
+    })
+  end
+
+  defp matched_ads?(%{id: id}) when is_integer(id) do
+    Qlarius.Qai.Onboarding.live_ad_count(id) > 0
+  rescue
+    _ -> false
+  end
+
+  defp matched_ads?(_), do: false
+
+  defp essentials_open?(%{id: id}) when is_integer(id) do
+    progress = Qlarius.Qai.Onboarding.essentials_progress(id)
+    is_integer(progress.survey_id) and progress.complete? == false
+  rescue
+    _ -> false
+  end
+
+  defp essentials_open?(_), do: false
+
+  defp record_destination(socket, account, ads? \\ false, essentials? \\ false) do
+    intent = socket.assigns[:signup_intent]
+
+    Qlarius.Accounts.SignupEvents.record(:destination_restored, %{
+      attempt_id: intent && intent["id"],
+      surface: surface_to_string(socket.assigns.surface),
+      action_class:
+        SignupIntent.action_class(intent,
+          account: account,
+          ads_available: ads?,
+          essentials_available: essentials?
+        ),
+      brand: intent && intent["brand"],
+      account: Atom.to_string(account),
+      sign_in: "code",
+      rollout: Qlarius.Accounts.SignupRollout.group(intent && intent["id"]),
+      outcome: "restored"
+    })
+  end
+
+  defp task_first_direct?(socket) do
+    seed =
+      case socket.assigns[:signup_intent] do
+        %{"id" => id} when is_binary(id) -> id
+        _ -> nil
+      end
+
+    Qlarius.Accounts.SignupRollout.routing_for?(seed) and
+      socket.assigns.surface == :on_connect_page and
+      socket.assigns.popup != true
   end
 
   # --------------------------------------------------------------------
@@ -927,7 +1228,7 @@ defmodule QlariusWeb.Components.AuthSheet do
     surface = socket.assigns.surface
 
     case Accounts.register_new_user(attrs, referral_code, referral_opts) do
-      {:ok, %{user: user}} ->
+      {:ok, %{user: user, me_file: me_file}} ->
         AuditLog.log(:"register_new_user.allowed", %{
           user_id: user.id,
           alias: user.alias,
@@ -937,7 +1238,7 @@ defmodule QlariusWeb.Components.AuthSheet do
         })
 
         maybe_activate_dev_proxy(socket, user)
-        finalize_new_user_with_welcome(socket, user)
+        finalize_new_user_with_welcome(socket, user, me_file)
 
       {:error, :me_file_tags, :sensitivity_notice_required, _} ->
         {:noreply, socket |> AuthSteps.init_notices() |> assign(:state, :data)}
@@ -1320,6 +1621,18 @@ defmodule QlariusWeb.Components.AuthSheet do
     query =
       []
       |> then(fn q -> if opts[:popup], do: Keyword.put(q, :popup, "1"), else: q end)
+      |> then(fn q ->
+        case ContentWelcome.sanitize_origin_url(opts[:origin_url]) do
+          nil -> q
+          url -> Keyword.put(q, :origin_url, url)
+        end
+      end)
+      |> then(fn q ->
+        case ContentWelcome.content_return_path(nil, opts[:return_to]) do
+          nil -> q
+          path -> Keyword.put(q, :return_to, path)
+        end
+      end)
       |> URI.encode_query()
 
     if query == "", do: base, else: base <> "?" <> query
@@ -1438,10 +1751,12 @@ defmodule QlariusWeb.Components.AuthSheet do
   # render fragment; we deliberately avoid `<.live_component>` nesting
   # so the sheet stays one atomic component.
   defp render_state(%{in_iframe: true} = assigns) do
+    origin = assigns[:content_origin_url]
+
     assigns =
       assigns
-      |> assign(:popup_connect_url, connect_url(popup: true))
-      |> assign(:fallback_connect_url, connect_url())
+      |> assign(:popup_connect_url, connect_url(popup: true, origin_url: origin))
+      |> assign(:fallback_connect_url, connect_url(origin_url: origin))
 
     ~H"""
     <div class="space-y-5 text-center">
@@ -1840,13 +2155,20 @@ defmodule QlariusWeb.Components.AuthSheet do
       connect_brand={@connect_brand}
       essentials_href={@essentials_href}
       show_qai_card={@welcome_show_qai_card}
+      welcome_snapshot={@welcome_snapshot}
+      handoff_blocked={@welcome_handoff_blocked}
+      handoff_fallback_url={@welcome_handoff_fallback_url}
       target={@myself}
     />
     """
   end
 
-  defp close_action(%{state: :signup_welcome, myself: myself}) do
-    JS.push("complete_welcome", target: myself)
+  defp close_action(%{state: :signup_welcome, myself: myself} = assigns) do
+    if content_welcome?(assigns) do
+      JS.push("complete_welcome", value: %{action: "content"}, target: myself)
+    else
+      JS.push("complete_welcome", target: myself)
+    end
   end
 
   defp close_action(%{on_cancel: on_cancel}), do: on_cancel

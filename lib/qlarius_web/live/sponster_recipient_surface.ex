@@ -108,6 +108,82 @@ defmodule QlariusWeb.SponsterRecipientSurface do
     |> assign(:connect_modal_brand, :tiqit)
     |> assign(:show_auth_sheet, false)
     |> assign(:auth_sheet_connect_brand, :qadabra)
+    |> assign(:surface_resume, nil)
+    |> assign(:surface_fallback, nil)
+    |> assign(:surface_resume_applied, false)
+  end
+
+  def apply_session_resume(socket, session) when is_map(session) do
+    resume = session["qadabra_resume"] || session[:qadabra_resume]
+    assign(socket, :surface_resume, if(is_binary(resume), do: resume))
+  end
+
+  def apply_session_resume(socket, _), do: socket
+
+  def restore_saved_action(socket) do
+    if socket.assigns[:surface_resume_applied] do
+      socket
+    else
+      case Qlarius.Accounts.SurfaceDraft.decode(socket.assigns[:surface_resume]) do
+        {:tip, recipient_id, amount} ->
+          socket
+          |> assign(:surface_resume_applied, true)
+          |> restore_tip(recipient_id, amount)
+
+        {:drawer, recipient_id} ->
+          if socket.assigns[:offers_loaded?] do
+            socket
+            |> assign(:surface_resume_applied, true)
+            |> restore_drawer(recipient_id)
+          else
+            socket
+          end
+
+        _ ->
+          socket
+      end
+    end
+  end
+
+  def restore_tip(socket, recipient_id, amount) do
+    recipient = socket.assigns[:recipient]
+    user = socket.assigns[:current_scope] && socket.assigns.current_scope.user
+    user = user && Qlarius.Repo.preload(user, :me_file)
+
+    if (match?(%{id: ^recipient_id}, recipient) and user) && user.me_file do
+      offer = Qlarius.Wallets.tip_offer(user.me_file, amount)
+      step = Qlarius.Accounts.SurfaceDraft.tip_step(offer)
+
+      socket
+      |> assign(:show_insta_tip_modal, true)
+      |> assign(:insta_tip_requested_amount, offer.requested)
+      |> assign(:insta_tip_amount, offer.allowed)
+      |> assign(:insta_tip_recipient, recipient)
+      |> assign(:insta_tip_notice, insta_tip_offer_notice(offer))
+      |> assign(:current_balance, offer.wallet)
+      |> assign(:surface_fallback, if(step.ads?, do: :ads))
+    else
+      socket
+    end
+  end
+
+  def restore_drawer(socket, recipient_id) do
+    recipient = socket.assigns[:recipient]
+    offers = List.wrap(socket.assigns[:active_offers]) ++ List.wrap(socket.assigns[:video_offers])
+
+    cond do
+      not match?(%{id: ^recipient_id}, recipient) ->
+        socket
+
+      offers != [] ->
+        open_drawer(socket)
+
+      essentials_open?(socket) ->
+        assign(socket, :surface_fallback, :essentials)
+
+      true ->
+        assign(socket, :surface_fallback, :publisher)
+    end
   end
 
   def subscribe(socket) do
@@ -557,7 +633,14 @@ defmodule QlariusWeb.SponsterRecipientSurface do
       |> assign(:insta_tip_notice, insta_tip_offer_notice(offer))
       |> assign(:current_balance, offer.wallet)
     else
-      assign(socket, :show_connect_modal, true)
+      recipient_id = params["recipient-id"] || params["recipient_id"] || recipient_id(socket)
+
+      resume =
+        Qlarius.Accounts.SurfaceDraft.encode(:tip, parse_id(recipient_id), params["amount"])
+
+      socket
+      |> assign(:show_connect_modal, true)
+      |> assign(:surface_resume, resume || socket.assigns[:surface_resume])
     end
   end
 
@@ -636,9 +719,39 @@ defmodule QlariusWeb.SponsterRecipientSurface do
 
   defp insta_tip_offer_notice(%{allowed: allowed}) do
     if Decimal.compare(allowed, Decimal.new("0")) != :gt do
-      "Nothing from attention sales is available to tip right now."
+      "Nothing from attention sales is available to tip right now. Open available ads, then come back to this amount."
     end
   end
+
+  defp essentials_open?(socket) do
+    case socket.assigns[:current_scope] do
+      %{user: %{me_file: %{id: id}}} when is_integer(id) ->
+        not Qlarius.Qai.Onboarding.essentials_progress(id).complete?
+
+      _ ->
+        false
+    end
+  rescue
+    _ -> false
+  end
+
+  defp recipient_id(socket) do
+    case socket.assigns[:recipient] do
+      %{id: id} -> id
+      _ -> nil
+    end
+  end
+
+  defp parse_id(id) when is_integer(id), do: id
+
+  defp parse_id(id) when is_binary(id) do
+    case Integer.parse(id) do
+      {n, ""} -> n
+      _ -> nil
+    end
+  end
+
+  defp parse_id(_), do: nil
 
   defp request_offers_refresh(socket) do
     if socket.assigns[:current_scope] do
@@ -659,6 +772,15 @@ defmodule QlariusWeb.SponsterRecipientSurface do
   end
 
   defp ensure_sponster_drawer_open(socket) do
+    socket =
+      case socket.assigns[:recipient] do
+        %{id: id} when is_integer(id) ->
+          assign(socket, :surface_resume, Qlarius.Accounts.SurfaceDraft.encode(:drawer, id))
+
+        _ ->
+          socket
+      end
+
     me_file =
       socket.assigns.current_scope && socket.assigns.current_scope.user &&
         socket.assigns.current_scope.user.me_file
@@ -832,6 +954,7 @@ defmodule QlariusWeb.SponsterRecipientSurface do
     |> assign(:loading_offers, false)
     |> assign(:offers_loaded?, true)
     |> assign(:offers_load_ref, nil)
+    |> restore_saved_action()
   end
 
   defp preserve_selected_ad_type("three_tap", three_tap_count, _video_count, _default)

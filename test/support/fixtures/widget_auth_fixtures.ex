@@ -13,7 +13,7 @@ defmodule Qlarius.WidgetAuthFixtures do
   @traits [
     %{id: 1, trait_name: "Sex"},
     %{id: 93, trait_name: "Age"},
-    %{id: 200_001, parent_trait_id: 1, trait_name: "Male"},
+    %{id: 3, parent_trait_id: 1, trait_name: "Male"},
     %{id: 200_093, parent_trait_id: 93, trait_name: "25-34"}
   ]
 
@@ -25,7 +25,7 @@ defmodule Qlarius.WidgetAuthFixtures do
       |> Enum.into(%{
         alias: "widget-#{System.unique_integer([:positive])}",
         date_of_birth: ~D[1990-01-01],
-        sex_trait_id: 200_001,
+        sex_trait_id: 3,
         age_trait_id: 200_093
       })
       |> Accounts.register_new_user()

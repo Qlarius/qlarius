@@ -12,14 +12,16 @@ defmodule QlariusWeb.ConnectLive do
   """
   use QlariusWeb, :live_view
 
-  alias Qlarius.Qlink.Urls
+  alias Qlarius.Accounts.SignupIntent
+  alias Qlarius.Onboarding.ContentWelcome
   alias Qlarius.Referrals.Context, as: ReferralContext
 
   on_mount {QlariusWeb.DetectMobile, :detect_mobile}
   on_mount {QlariusWeb.Live.Helpers.TagSensitivity, :request_metadata}
 
   def mount(params, session, socket) do
-    return_to = Urls.sanitize_return_to(Map.get(params, "return_to"))
+    return_to = ContentWelcome.content_return_path(nil, Map.get(params, "return_to"))
+    origin_url = ContentWelcome.sanitize_origin_url(Map.get(params, "origin_url"))
     popup? = Map.get(params, "popup") in ["1", "true"]
 
     referral_context =
@@ -27,13 +29,38 @@ defmodule QlariusWeb.ConnectLive do
         ReferralContext.from_url(Map.get(session, "referral_code")) ||
         ReferralContext.none()
 
+    stored_intent =
+      session
+      |> Map.get(SignupIntent.session_key())
+      |> SignupIntent.from_session()
+
+    signup_intent =
+      SignupIntent.fill_return_to(
+        stored_intent,
+        session["user_return_to"] || session[:user_return_to]
+      )
+
     socket =
       socket
       |> assign(:page_title, "Connect")
       |> assign(:return_to, return_to)
+      |> assign(:content_origin_url, origin_url)
       |> assign(:popup?, popup?)
       |> assign(:show_auth_sheet, true)
       |> assign(:auth_referral_context, referral_context)
+      |> assign(:signup_intent, signup_intent)
+
+    if stored_intent || SignupIntent.task?(signup_intent) || is_binary(signup_intent["brand"]) do
+      Qlarius.Accounts.SignupEvents.record(:auth_started, %{
+        attempt_id: signup_intent["id"],
+        surface: "on_connect_page",
+        brand: signup_intent["brand"],
+        action_class: SignupIntent.action_class(signup_intent),
+        sign_in: "code",
+        rollout: Qlarius.Accounts.SignupRollout.group(signup_intent["id"]),
+        outcome: "started"
+      })
+    end
 
     {:ok, socket}
   end
@@ -42,6 +69,7 @@ defmodule QlariusWeb.ConnectLive do
     if socket.assigns.popup? do
       {:noreply, push_event(socket, "qadabra:close-popup", %{})}
     else
+      socket = push_clear_intent(socket)
       target = socket.assigns.return_to || ~p"/"
       {:noreply, push_navigate(socket, to: target)}
     end
@@ -56,6 +84,16 @@ defmodule QlariusWeb.ConnectLive do
   end
 
   def handle_event("referral_code_from_storage", _params, socket), do: {:noreply, socket}
+
+  defp push_clear_intent(socket) do
+    case socket.assigns.signup_intent do
+      %{"id" => id} when is_binary(id) ->
+        push_event(socket, "qadabra:clear-signup-intent", %{id: id})
+
+      _ ->
+        socket
+    end
+  end
 
   def render(assigns) do
     ~H"""
@@ -75,6 +113,9 @@ defmodule QlariusWeb.ConnectLive do
         show={@show_auth_sheet}
         surface={:on_connect_page}
         referral_context={@auth_referral_context}
+        signup_intent={@signup_intent}
+        content_return_to={@return_to}
+        content_origin_url={@content_origin_url}
         client_ip={assigns[:user_ip] || "0.0.0.0"}
         user_agent={@user_agent}
         connect_brand={:qadabra}

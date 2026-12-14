@@ -48,6 +48,7 @@ defmodule Qlarius.Sponster.Ads.ThreeTap do
       {:ok, {:created, ad_event}} ->
         broadcast_campaign_updates(ad_event)
         enqueue_completion_worker_if_needed(ad_event)
+        Qlarius.Accounts.SignupEvents.task_completed("drawer", "ad-#{ad_event.id}")
         {:ok, ad_event}
 
       {:error, reason} ->
@@ -85,6 +86,7 @@ defmodule Qlarius.Sponster.Ads.ThreeTap do
       {:ok, {:created, ad_event}} ->
         broadcast_campaign_updates(ad_event)
         enqueue_completion_worker_if_needed(ad_event)
+        Qlarius.Accounts.SignupEvents.task_completed("drawer", "ad-#{ad_event.id}")
         {:ok, ad_event}
 
       {:error, %Ecto.Changeset{} = changeset} ->

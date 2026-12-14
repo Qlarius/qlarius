@@ -281,9 +281,10 @@ defmodule Qlarius.Qai do
   """
   def enable(me_file_id, user_id, attrs \\ %{}) do
     scope =
-      case attrs[:category_ids] do
-        ids when is_list(ids) and ids != [] -> %{"category_ids" => ids}
-        _ -> %{}
+      case Map.fetch(attrs, :category_ids) do
+        # Omitted → all categories. Explicit list (including []) is the allowlist.
+        :error -> %{}
+        {:ok, ids} when is_list(ids) -> %{"category_ids" => ids}
       end
 
     budget =

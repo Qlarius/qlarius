@@ -103,6 +103,12 @@ config :qlarius, :ad_rates,
 # (kill switch / debugging). Per-env overrides go in runtime.exs.
 config :qlarius, :tiqit_player_frame, :auto
 
+# Direct Connect destination routing after a new account's session exists.
+# Off keeps today's welcome chooser. Dev turns it on locally.
+config :qlarius, :task_first_routing, false
+config :qlarius, :task_first_followup, false
+config :qlarius, :task_first_cohort, :off
+
 config :qlarius, :auth_sheet,
   on_qlink_page: false,
   on_qlinkin_bio: false,

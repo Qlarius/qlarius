@@ -809,6 +809,15 @@ defmodule QlariusWeb.Widgets.Arcade.ArcadeLive do
   end
 
   def handle_event("purchase-tiqit", %{"tiqit-class-id" => tiqit_class_id}, socket) do
+    socket =
+      case Integer.parse(to_string(tiqit_class_id)) do
+        {class_id, ""} ->
+          assign(socket, :surface_resume, Qlarius.Accounts.SurfaceDraft.encode(:tiqit, class_id))
+
+        _ ->
+          socket
+      end
+
     with {:cont, socket} <- maybe_intercept_for_unauth(socket) do
       tiqit_class =
         Arcade.get_tiqit_class_for_piece!(

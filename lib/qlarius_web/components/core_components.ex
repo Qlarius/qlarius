@@ -995,38 +995,57 @@ defmodule QlariusWeb.CoreComponents do
   attr :recipient_id, :integer, default: nil
 
   def insta_tip_button_group(assigns) do
+    tippable = tip_notice_tippable(assigns.available_to_tip)
+
+    assigns =
+      assign(assigns,
+        tip_notice_tippable: tippable,
+        tip_notice_credit: tip_notice_credit(tippable, assigns.wallet_balance)
+      )
+
     ~H"""
-    <div class={["grid grid-cols-2 sm:grid-cols-4 gap-3 justify-items-center", @add_class]}>
-      <%= for amount <- @amounts do %>
-        <% enabled? = insta_tip_amount_enabled?(@available_to_tip, amount) %>
-        <button
-          type="button"
-          phx-click="initiate_insta_tip"
-          phx-target={@target}
-          phx-value-amount={amount}
-          phx-value-recipient-id={@recipient_id}
-          disabled={not enabled?}
-          class={[
-            "btn-widget btn-circle btn-lg p-8 shrink-0 text-lg font-semibold tabular-amount",
-            not enabled? && "opacity-40 cursor-not-allowed pointer-events-none"
-          ]}
-        >
-          <span>
-            <%= case to_string(amount) do %>
-              <% "2.00" -> %>
-                $2
-              <% "1.00" -> %>
-                $1
-              <% "0.50" -> %>
-                50¢
-              <% "0.25" -> %>
-                25¢
-              <% _ -> %>
-                ${amount}
-            <% end %>
+    <div class={["flex flex-col items-center", @add_class]}>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 justify-items-center">
+        <%= for amount <- @amounts do %>
+          <% enabled? = insta_tip_amount_enabled?(@available_to_tip, amount) %>
+          <%!-- Wrapper carries not-allowed: disabled buttons ignore cursor CSS. --%>
+          <span class={["inline-flex", not enabled? && "cursor-not-allowed"]}>
+            <button
+              type="button"
+              phx-click="initiate_insta_tip"
+              phx-target={@target}
+              phx-value-amount={amount}
+              phx-value-recipient-id={@recipient_id}
+              disabled={not enabled?}
+              class={[
+                "btn-widget btn-circle btn-lg p-8 shrink-0 text-lg font-semibold tabular-amount",
+                not enabled? && "opacity-40 pointer-events-none"
+              ]}
+            >
+              <span>
+                <%= case to_string(amount) do %>
+                  <% "2.00" -> %>
+                    $2
+                  <% "1.00" -> %>
+                    $1
+                  <% "0.50" -> %>
+                    50¢
+                  <% "0.25" -> %>
+                    25¢
+                  <% _ -> %>
+                    ${amount}
+                <% end %>
+              </span>
+            </button>
           </span>
-        </button>
-      <% end %>
+        <% end %>
+      </div>
+      <p class="mt-3 text-center text-xs text-base-content/50">
+        <span class="font-semibold">
+          {QlariusWeb.Money.format_usd(@tip_notice_tippable)}
+        </span>
+        available for tipping. {QlariusWeb.Money.format_usd(@tip_notice_credit)} wallet credit excluded.
+      </p>
     </div>
     """
   end
@@ -1064,9 +1083,25 @@ defmodule QlariusWeb.CoreComponents do
     Decimal.compare(to_tip_decimal(available_to_tip), to_tip_decimal(amount)) != :lt
   end
 
+  defp tip_notice_tippable(nil), do: Decimal.new("0.00")
+  defp tip_notice_tippable(available_to_tip), do: to_tip_decimal(available_to_tip)
+
+  # Real wallet credit = spendable minus tippable activity funds.
+  defp tip_notice_credit(_tippable, nil), do: Decimal.new("0.00")
+
+  defp tip_notice_credit(tippable, wallet_balance) do
+    credit = Decimal.sub(to_tip_decimal(wallet_balance), tippable)
+
+    if Decimal.compare(credit, Decimal.new("0")) == :gt do
+      credit
+    else
+      Decimal.new("0.00")
+    end
+  end
+
   defp credit_excluded(%{available_to_tip: tippable, wallet_balance: wallet})
        when not is_nil(tippable) and not is_nil(wallet) do
-    credit = Decimal.sub(to_tip_decimal(wallet), to_tip_decimal(tippable))
+    credit = tip_notice_credit(to_tip_decimal(tippable), wallet)
 
     if Decimal.compare(credit, Decimal.new("0")) == :gt do
       credit

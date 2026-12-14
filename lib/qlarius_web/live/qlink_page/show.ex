@@ -25,7 +25,7 @@ defmodule QlariusWeb.QlinkPage.Show do
   @arqade_fullpane_close_ms 300
 
   @impl true
-  def mount(%{"alias" => page_alias}, _session, socket) do
+  def mount(%{"alias" => page_alias}, session, socket) do
     page =
       case Qlink.get_page_by_alias(page_alias) do
         nil -> nil
@@ -71,6 +71,7 @@ defmodule QlariusWeb.QlinkPage.Show do
             |> assign_surface_context(page)
             |> assign_auth_referral_context(page)
             |> SponsterRecipientSurface.init_assigns(page.recipient)
+            |> SponsterRecipientSurface.apply_session_resume(session)
             |> assign_in_app_escape_canonical()
             |> maybe_fire_iab_escape_shown_telemetry()
 
@@ -1061,8 +1062,7 @@ defmodule QlariusWeb.QlinkPage.Show do
   end
 
   # Build the referral context for the AuthSheet. On a creator's Qlink
-  # page the "referrer" is the creator: if a visitor signs up here, we
-  # want the referral row to link back to the creator's me_file (plan
+  # page the preferred referrer is a creator-membership owner (plan
   # §5.4 — drop the referral-code text-entry step).
   #
   # `page.creator.users` is the preloaded many_to_many through
@@ -1070,6 +1070,10 @@ defmodule QlariusWeb.QlinkPage.Show do
   # for creators with multiple members, refining this to prefer the
   # `:owner` role is a follow-up (requires preloading the membership
   # role, not just the user).
+  #
+  # Many published pages have zero memberships, so fall back to the
+  # same recipient referral/split code widgets already use
+  # (`ads_ext` / `insta_tip`) so signup still credits the page recipient.
   defp assign_auth_referral_context(socket, page) do
     context =
       case page.creator do
@@ -1077,9 +1081,16 @@ defmodule QlariusWeb.QlinkPage.Show do
           Qlarius.Referrals.Context.from_creator(owner_user)
 
         _ ->
-          Qlarius.Referrals.Context.none()
+          referral_context_for_recipient(page.recipient)
       end
 
     assign(socket, :auth_referral_context, context)
+  end
+
+  defp referral_context_for_recipient(nil), do: Qlarius.Referrals.Context.none()
+
+  defp referral_context_for_recipient(recipient) do
+    code = recipient.referral_code || recipient.split_code
+    Qlarius.Referrals.Context.from_url(code) || Qlarius.Referrals.Context.none()
   end
 end

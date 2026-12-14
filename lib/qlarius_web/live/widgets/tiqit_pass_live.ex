@@ -182,6 +182,15 @@ defmodule QlariusWeb.Widgets.TiqitPassLive do
   end
 
   def handle_event("purchase-tiqit", %{"tiqit-class-id" => tiqit_class_id}, socket) do
+    socket =
+      case Integer.parse(to_string(tiqit_class_id)) do
+        {class_id, ""} ->
+          assign(socket, :surface_resume, Qlarius.Accounts.SurfaceDraft.encode(:tiqit, class_id))
+
+        _ ->
+          socket
+      end
+
     with {:cont, socket} <- maybe_intercept_for_unauth(socket) do
       tiqit_class = Arcade.get_tiqit_class_for_catalog!(tiqit_class_id, socket.assigns.catalog)
 
@@ -518,6 +527,7 @@ defmodule QlariusWeb.Widgets.TiqitPassLive do
           referral_context={@auth_referral_context}
           client_ip={assigns[:user_ip] || "0.0.0.0"}
           connect_brand={:tiqit}
+          resume={assigns[:surface_resume]}
           on_cancel={Phoenix.LiveView.JS.push("close_auth_sheet")}
         />
       <% end %>

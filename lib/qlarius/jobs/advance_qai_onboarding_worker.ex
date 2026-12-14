@@ -28,6 +28,7 @@ defmodule Qlarius.Jobs.AdvanceQaiOnboardingWorker do
   require Logger
 
   alias Qlarius.Accounts.User
+  alias Qlarius.Onboarding.SetupPause
   alias Qlarius.Qai.Messaging
   alias Qlarius.Qai.Messaging.Connection
   alias Qlarius.Qai.{Onboarding, Sessions}
@@ -44,6 +45,7 @@ defmodule Qlarius.Jobs.AdvanceQaiOnboardingWorker do
 
     with %Connection{} = conn <- Repo.get(Connection, conn_id),
          true <- Connection.active?(conn),
+         true <- not SetupPause.connection_paused?(conn, now),
          %{"status" => "in_progress"} <- conn.onboarding_state || %{},
          {:ok, true_user, active_user, me_file} <- resolve_deliverable_persona(conn) do
       case trigger do

@@ -35,7 +35,7 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     trait.(%{id: 1, trait_name: "Sex"})
     trait.(%{id: 93, trait_name: "Age"})
     trait.(%{id: 200_002, parent_trait_id: 1, trait_name: "Female"})
-    trait.(%{id: 200_001, parent_trait_id: 1, trait_name: "Male", display_order: 2})
+    trait.(%{id: 3, parent_trait_id: 1, trait_name: "Male", display_order: 2})
     trait.(%{id: 200_093, parent_trait_id: 93, trait_name: "25-34"})
 
     :ok
@@ -121,10 +121,10 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     click.("signup_next", %{})
     assert has_element?(view, "#signup-sensitivity-notice", Acknowledgements.notice().title)
     refute has_element?(view, "#auth-sex-select")
-    view |> element("#signup-sensitivity-notice-start", "Start tagging") |> render_click()
+    view |> element("#signup-sensitivity-notice-start", "I understand") |> render_click()
     assert has_element?(view, "#auth-sex-select")
     refute has_element?(view, "[data-sensitivity-score]")
-    click.("select_sex", %{"sex_id" => "200001"})
+    click.("select_sex", %{"sex_id" => "3"})
     click.("update_birthdate", %{"month" => "03", "day" => "10", "year" => "1990"})
     click.("lookup_zip_code", %{"zip" => "78701"})
     click.("signup_next", %{})
@@ -191,5 +191,344 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
 
     assert html =~ "Enter a valid 10-digit number."
     assert html =~ "Connect via mobile"
+  end
+
+  test "task-first routing sends a new direct account to the task and skips the chooser",
+       %{conn: conn} do
+    previous = Application.get_env(:qlarius, :task_first_routing)
+    Application.put_env(:qlarius, :task_first_routing, true)
+
+    on_exit(fn ->
+      if is_nil(previous),
+        do: Application.delete_env(:qlarius, :task_first_routing),
+        else: Application.put_env(:qlarius, :task_first_routing, previous)
+    end)
+
+    insert_signup_traits()
+
+    {:ok, view, _} = live(conn, ~p"/connect?return_to=/text/qai&utm_brand=sponster")
+    finish_signup(view, "5550109191", "bright-path", "9191")
+
+    refute render(view) =~ "Meet Qai"
+    assert_push_event(view, "qadabra:finalize-auth", %{defer_reconnect: true})
+    assert_push_event(view, "qadabra:complete-auth-reconnect", %{navigate_to: "/text/qai"})
+    assert Accounts.get_user_by_alias("bright-path-9191")
+  end
+
+  test "task-first routing leaves the popup welcome in place", %{conn: conn} do
+    previous = Application.get_env(:qlarius, :task_first_routing)
+    Application.put_env(:qlarius, :task_first_routing, true)
+
+    on_exit(fn ->
+      if is_nil(previous),
+        do: Application.delete_env(:qlarius, :task_first_routing),
+        else: Application.put_env(:qlarius, :task_first_routing, previous)
+    end)
+
+    insert_signup_traits()
+
+    {:ok, view, _} = live(conn, ~p"/connect?popup=1")
+    html = finish_signup(view, "5550109192", "calm-path", "9192")
+
+    assert html =~ "Welcome"
+    assert html =~ "got funds!"
+    assert html =~ "got ads!"
+    assert html =~ "Back to content"
+    assert html =~ "setting up Qadabra"
+    refute html =~ "Meet Qai"
+    refute html =~ "Open Qai in new tab"
+  end
+
+  test "content welcome content action opens the app handoff without navigating away", %{
+    conn: conn
+  } do
+    insert_signup_traits()
+
+    {:ok, view, _} = live(conn, ~p"/connect?popup=1&return_to=/tiqit/arqade/29")
+    finish_signup(view, "5550109201", "content-path", "9201")
+
+    html =
+      view
+      |> with_target(@sheet)
+      |> render_click("complete_welcome", %{"action" => "content"})
+
+    assert_push_event(view, "qadabra:content-welcome-handoff", %{
+      action: "content",
+      url: url
+    })
+
+    assert url =~ "/home?"
+    assert url =~ "from=content_welcome"
+    assert url =~ "next=content"
+    assert url =~ "return_to=" <> URI.encode_www_form("/tiqit/arqade/29")
+    refute html =~ "Meet Qai"
+    refute_push_event(view, "qadabra:complete-auth-reconnect", %{})
+
+    view |> with_target(@sheet) |> render_click("welcome_handoff_done", %{})
+    assert_push_event(view, "qadabra:complete-auth-reconnect", %{navigate_to: nil})
+  end
+
+  test "content welcome setup action opens the setup handoff URL", %{conn: conn} do
+    insert_signup_traits()
+
+    {:ok, view, _} = live(conn, ~p"/connect?popup=1&return_to=/tiqit/arqade/29")
+    finish_signup(view, "5550109202", "setup-path", "9202")
+
+    view
+    |> with_target(@sheet)
+    |> render_click("complete_welcome", %{"action" => "setup"})
+
+    assert_push_event(view, "qadabra:content-welcome-handoff", %{
+      action: "setup",
+      url: url
+    })
+
+    assert url =~ "next=setup"
+    assert url =~ "return_to=" <> URI.encode_www_form("/tiqit/arqade/29")
+  end
+
+  test "blocked content handoff keeps the welcome sheet with a fallback link", %{conn: conn} do
+    insert_signup_traits()
+
+    {:ok, view, _} = live(conn, ~p"/connect?popup=1&return_to=/tiqit/arqade/29")
+    finish_signup(view, "5550109203", "blocked-path", "9203")
+
+    view
+    |> with_target(@sheet)
+    |> render_click("complete_welcome", %{"action" => "content"})
+
+    html =
+      view
+      |> with_target(@sheet)
+      |> render_click("welcome_handoff_blocked", %{"action" => "content"})
+
+    assert html =~ "The new tab was blocked"
+    assert html =~ "Open Qadabra"
+    assert html =~ "Stay on this page"
+    assert html =~ "from=content_welcome"
+  end
+
+  test "publisher origin_url is preferred over a widget return_to on content handoff", %{
+    conn: conn
+  } do
+    insert_signup_traits()
+
+    origin = "http://127.0.0.1:8765/publisher.html"
+
+    path =
+      "/connect?popup=1&return_to=/widgets/ads_ext/SPLIT&origin_url=" <>
+        URI.encode_www_form(origin)
+
+    {:ok, view, _} = live(conn, path)
+
+    finish_signup(view, "5550109204", "publisher-path", "9204")
+
+    view
+    |> with_target(@sheet)
+    |> render_click("complete_welcome", %{"action" => "content"})
+
+    assert_push_event(view, "qadabra:content-welcome-handoff", %{
+      action: "content",
+      url: url
+    })
+
+    assert url =~ "origin_url=" <> URI.encode_www_form(origin)
+    refute url =~ "widgets"
+    refute url =~ "return_to="
+
+    view
+    |> with_target(@sheet)
+    |> render_click("complete_welcome", %{"action" => "setup"})
+
+    assert_push_event(view, "qadabra:content-welcome-handoff", %{
+      action: "setup",
+      url: setup_url
+    })
+
+    assert setup_url =~ "next=setup"
+    assert setup_url =~ "origin_url=" <> URI.encode_www_form(origin)
+  end
+
+  test "widget-only return_to does not become a handoff destination", %{conn: conn} do
+    insert_signup_traits()
+
+    {:ok, view, _} = live(conn, ~p"/connect?popup=1&return_to=/widgets/ads_ext/SPLIT")
+    finish_signup(view, "5550109205", "widget-path", "9205")
+
+    view
+    |> with_target(@sheet)
+    |> render_click("complete_welcome", %{"action" => "content"})
+
+    assert_push_event(view, "qadabra:content-welcome-handoff", %{
+      action: "content",
+      url: url
+    })
+
+    refute url =~ "return_to="
+    refute url =~ "widgets"
+    assert url =~ "from=content_welcome"
+  end
+
+  test "task-first routing sends a returning direct account back to the task", %{conn: conn} do
+    previous = Application.get_env(:qlarius, :task_first_routing)
+    Application.put_env(:qlarius, :task_first_routing, true)
+
+    on_exit(fn ->
+      if is_nil(previous),
+        do: Application.delete_env(:qlarius, :task_first_routing),
+        else: Application.put_env(:qlarius, :task_first_routing, previous)
+    end)
+
+    {:ok, _} =
+      Accounts.register_new_user(%{
+        alias: "return-#{System.unique_integer([:positive])}",
+        date_of_birth: ~D[1990-01-01],
+        mobile_number: "+15550109193",
+        sex_trait_id: 200_002,
+        age_trait_id: 200_093
+      })
+
+    {:ok, view, _} = live(conn, ~p"/connect?return_to=/wallet")
+    enter_phone(view, "5550109193")
+    html = verify(view)
+
+    assert html =~ "Signing you in"
+    refute html =~ "Meet Qai"
+    assert_push_event(view, "qadabra:finalize-auth", %{defer_reconnect: true})
+    assert_push_event(view, "qadabra:complete-auth-reconnect", %{navigate_to: "/wallet"})
+  end
+
+  test "task-first routing restores a protected page stored before Connect", %{conn: conn} do
+    previous = Application.get_env(:qlarius, :task_first_routing)
+    Application.put_env(:qlarius, :task_first_routing, true)
+
+    on_exit(fn ->
+      if is_nil(previous),
+        do: Application.delete_env(:qlarius, :task_first_routing),
+        else: Application.put_env(:qlarius, :task_first_routing, previous)
+    end)
+
+    insert_signup_traits()
+
+    conn = init_test_session(conn, %{"user_return_to" => "/wallet"})
+    {:ok, view, _} = live(conn, ~p"/connect")
+    finish_signup(view, "5550109194", "steady-path", "9194")
+
+    refute render(view) =~ "Meet Qai"
+    assert_push_event(view, "qadabra:complete-auth-reconnect", %{navigate_to: "/wallet"})
+  end
+
+  test "task-first routing leaves a returning account with no task on the existing sign-in",
+       %{conn: conn} do
+    previous = Application.get_env(:qlarius, :task_first_routing)
+    Application.put_env(:qlarius, :task_first_routing, true)
+
+    on_exit(fn ->
+      if is_nil(previous),
+        do: Application.delete_env(:qlarius, :task_first_routing),
+        else: Application.put_env(:qlarius, :task_first_routing, previous)
+    end)
+
+    {:ok, _} =
+      Accounts.register_new_user(%{
+        alias: "plain-#{System.unique_integer([:positive])}",
+        date_of_birth: ~D[1990-01-01],
+        mobile_number: "+15550109195",
+        sex_trait_id: 200_002,
+        age_trait_id: 200_093
+      })
+
+    {:ok, view, _} = live(conn, ~p"/connect?utm_brand=sponster")
+    enter_phone(view, "5550109195")
+    html = verify(view)
+
+    assert html =~ "Signing you in"
+    refute html =~ "Meet Qai"
+    assert_push_event(view, "qadabra:finalize-auth", payload)
+    refute payload[:defer_reconnect]
+    refute_push_event(view, "qadabra:complete-auth-reconnect", %{})
+  end
+
+  test "a failed finalize stays on the code step", %{conn: conn} do
+    {:ok, view, _} = live(conn, ~p"/connect")
+    enter_phone(view, "5550109196")
+
+    html =
+      view |> with_target(@sheet) |> render_hook("auth:finalize_failed", %{"reason" => "network"})
+
+    assert html =~ "Something went wrong finishing sign-in"
+    refute html =~ "Meet Qai"
+    refute html =~ "Creating your account"
+  end
+
+  test "a new direct account with no task and no ads skips the chooser for Home", %{conn: conn} do
+    previous = Application.get_env(:qlarius, :task_first_routing)
+    Application.put_env(:qlarius, :task_first_routing, true)
+
+    on_exit(fn ->
+      if is_nil(previous),
+        do: Application.delete_env(:qlarius, :task_first_routing),
+        else: Application.put_env(:qlarius, :task_first_routing, previous)
+    end)
+
+    insert_signup_traits()
+
+    {:ok, view, _} = live(conn, ~p"/connect")
+    finish_signup(view, "5550109197", "open-path", "9197")
+
+    refute render(view) =~ "Meet Qai"
+    assert_push_event(view, "qadabra:finalize-auth", %{defer_reconnect: true})
+    assert_push_event(view, "qadabra:complete-auth-reconnect", %{navigate_to: "/home"})
+  end
+
+  defp insert_signup_traits do
+    age = Qlarius.YouData.MeFiles.calculate_age(~D[1990-03-10]) |> to_string()
+
+    unless Repo.get(Trait, 4) do
+      Repo.insert!(%Trait{
+        id: 4,
+        trait_name: "Home Zip Code",
+        input_type: "text",
+        display_order: 1,
+        modified_by: 0,
+        added_by: 0
+      })
+    end
+
+    for {id, parent, name, meta_2} <- [
+          {200_004, 4, "78701", "STANDARD"},
+          {200_094, 93, age, nil}
+        ] do
+      unless Repo.get(Trait, id) do
+        Repo.insert!(%Trait{
+          id: id,
+          parent_trait_id: parent,
+          trait_name: name,
+          meta_1: "Austin, TX",
+          meta_2: meta_2,
+          input_type: "text",
+          display_order: 1,
+          modified_by: 0,
+          added_by: 0
+        })
+      end
+    end
+  end
+
+  defp finish_signup(view, phone, base, number) do
+    enter_phone(view, phone)
+    verify(view)
+    click = fn event, params -> view |> with_target(@sheet) |> render_click(event, params) end
+    click.("signup_intro_continue", %{})
+    click.("select_base_name", %{"base_name" => base})
+    click.("select_number", %{"number" => number})
+    click.("signup_next", %{})
+    click.("select_sex", %{"sex_id" => "3"})
+    click.("update_birthdate", %{"month" => "03", "day" => "10", "year" => "1990"})
+    click.("lookup_zip_code", %{"zip" => "78701"})
+    click.("signup_next", %{})
+    click.("toggle_confirmation", %{"checked" => "true"})
+    click.("toggle_legal_confirmation", %{"checked" => "true"})
+    click.("submit_signup", %{})
   end
 end

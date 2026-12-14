@@ -75,7 +75,17 @@ defmodule QlariusWeb.QaiLive do
   end
 
   def handle_event("enable_qai", params, socket) do
-    attrs = %{category_ids: parse_category_ids(params)}
+    selected = parse_category_ids(params)
+    all_ids = Enum.map(socket.assigns.categories, & &1.id)
+
+    # All checked (the default) → full scope. Any tap-off → explicit allowlist
+    # of the remaining checked categories (empty list = none).
+    attrs =
+      if MapSet.new(selected) == MapSet.new(all_ids) do
+        %{}
+      else
+        %{category_ids: selected}
+      end
 
     case Qai.enable(me_file(socket).id, socket.assigns.current_scope.true_user.id, attrs) do
       {:ok, _grant} ->
@@ -1057,15 +1067,31 @@ defmodule QlariusWeb.QaiLive do
           <h3 class="detail-section-label">What Qai can see</h3>
           <.surface_panel>
             <p class="qai-optin__hint">
-              Leave all unchecked to include all categories. Very personal tags are off by default.
+              Every category starts on. Open to turn any off. Very personal tags stay off.
             </p>
-            <div class="qai-cats">
-              <label :for={cat <- @categories} class="qai-cat">
-                <input type="checkbox" name="category_ids[]" value={cat.id} class="sr-only" />
-                <.icon name="hero-check" class="qai-cat__check size-4" />
-                {cat.name}
-              </label>
-            </div>
+            <details class="qai-cats-accordion group">
+              <summary class="qai-cats-accordion__toggle">
+                Limit categories
+                <.icon
+                  name="hero-chevron-down-mini"
+                  class="size-4 transition-transform group-open:rotate-180"
+                />
+              </summary>
+              <div class="qai-cats">
+                <label :for={cat <- @categories} class="qai-cat">
+                  <input
+                    type="checkbox"
+                    name="category_ids[]"
+                    value={cat.id}
+                    checked
+                    class="sr-only"
+                  />
+                  <.icon name="hero-check" class="qai-cat__check size-4" />
+                  <.icon name="hero-minus" class="qai-cat__minus size-4" />
+                  {cat.name}
+                </label>
+              </div>
+            </details>
           </.surface_panel>
         </section>
 

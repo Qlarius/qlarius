@@ -252,6 +252,8 @@ defmodule QlariusWeb.Components.TiqitArqadeShell do
           referral_context={@auth_referral_context}
           client_ip={@user_ip}
           connect_brand={@auth_sheet_connect_brand}
+          resume={assigns[:surface_resume]}
+          content_return_to={assigns[:current_path]}
           overlay_z_class="z-[160]"
           backdrop_class={modal_backdrop_class()}
           panel_border_class={tiqit_arqade_modal_border_class()}

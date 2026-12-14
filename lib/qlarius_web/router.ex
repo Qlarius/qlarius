@@ -10,6 +10,7 @@ defmodule QlariusWeb.Router do
     plug QlariusWeb.Plugs.EnsureSessionSyncId
     plug QlariusWeb.Plugs.StorePWASession
     plug QlariusWeb.Plugs.StoreReferralCode
+    plug QlariusWeb.Plugs.StoreSignupIntent
     plug :fetch_live_flash
     plug :put_root_layout, html: {QlariusWeb.Layouts, :root}
     plug :protect_from_forgery
@@ -32,6 +33,7 @@ defmodule QlariusWeb.Router do
     plug :accepts, ["html"]
     plug :fetch_session
     plug QlariusWeb.Plugs.EnsureSessionSyncId, accept_query: true
+    plug QlariusWeb.Plugs.StoreSignupIntent
     plug :fetch_live_flash
     plug :put_root_layout, html: {QlariusWeb.Layouts, :root}
     plug :protect_from_forgery
@@ -320,6 +322,7 @@ defmodule QlariusWeb.Router do
 
       post "/lv-debug", QlariusWeb.Dev.LiveViewDebugController, :create
       live "/qai_messages", QlariusWeb.Dev.QaiMessagesSimulatorLive, :index
+      live "/content_welcome_handoff", QlariusWeb.Dev.ContentWelcomeHandoffLive, :index
 
       live_dashboard "/dashboard", metrics: QlariusWeb.Telemetry
       forward "/mailbox", Plug.Swoosh.MailboxPreview
@@ -447,6 +450,7 @@ defmodule QlariusWeb.Router do
     pipe_through [:browser]
 
     get "/popup_done", PopupDoneController, :show
+    post "/signup_intent/cancel", SignupIntentController, :cancel
   end
 
   scope "/api", QlariusWeb do
@@ -763,6 +767,7 @@ defmodule QlariusWeb.Router do
         {QlariusWeb.Layouts, :set_current_path}
       ] do
       live "/home", HomeLive, :index
+      live "/qlink/support", QlinkSupportLive, :index
       live "/settings", UserSettingsLive, :index
       live "/wallet", WalletLive, :index
       live "/tiqits", TiqitLive, :index
@@ -927,6 +932,14 @@ defmodule QlariusWeb.Router do
     get "/traits_index", TraitsIndexController, :index
     get "/mefile_tags_index", MeFileTagsIndexController, :index
     resources "/recipients", RecipientController
+
+    live_session :admin_registration_walkthrough,
+      on_mount: [
+        {QlariusWeb.UserAuth, :ensure_admin},
+        {QlariusWeb.Layouts, :set_current_path}
+      ] do
+      live "/registration_walkthrough", RegistrationWalkthroughLive, :index
+    end
 
     live_session :admin_promo_sequences,
       on_mount: [

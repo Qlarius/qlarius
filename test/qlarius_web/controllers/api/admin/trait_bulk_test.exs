@@ -416,7 +416,7 @@ defmodule QlariusWeb.Api.Admin.TraitBulkTest do
     for {id, name, parent_id} <- [
           {1, "Sex", nil},
           {93, "Age", nil},
-          {200_001, "Male", 1},
+          {3, "Male", 1},
           {200_093, "25-34", 93}
         ] do
       Repo.insert!(%Trait{
@@ -434,7 +434,7 @@ defmodule QlariusWeb.Api.Admin.TraitBulkTest do
       Accounts.register_new_user(%{
         alias: "bulk-lv-#{System.unique_integer([:positive])}",
         date_of_birth: ~D[1990-01-01],
-        sex_trait_id: 200_001,
+        sex_trait_id: 3,
         age_trait_id: 200_093
       })
 
@@ -465,7 +465,7 @@ defmodule QlariusWeb.Api.Admin.TraitBulkTest do
     for {id, name, parent_id} <- [
           {1, "Sex", nil},
           {93, "Age", nil},
-          {200_001, "Male", 1},
+          {3, "Male", 1},
           {200_093, "25-34", 93}
         ] do
       Repo.insert!(%Trait{
@@ -483,7 +483,7 @@ defmodule QlariusWeb.Api.Admin.TraitBulkTest do
       Accounts.register_new_user(%{
         alias: "bulk-lv-#{System.unique_integer([:positive])}",
         date_of_birth: ~D[1990-01-01],
-        sex_trait_id: 200_001,
+        sex_trait_id: 3,
         age_trait_id: 200_093
       })
 

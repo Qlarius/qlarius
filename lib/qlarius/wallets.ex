@@ -9,6 +9,7 @@ defmodule Qlarius.Wallets do
   alias Qlarius.Sponster.Ads.MediaPiecePhase
   alias Qlarius.Wallets.MeFileStatsBroadcaster
   # Added User alias for get_user_current_balance function
+  alias Qlarius.Accounts.SignupEvents
   alias Qlarius.Accounts.User
   alias Qlarius.Tiqit.Arcade.Tiqit
   alias Qlarius.Sponster.Recipient
@@ -622,25 +623,46 @@ defmodule Qlarius.Wallets do
       from_ledger = quote.header
       to_ledger = get_or_create_recipient_ledger_header(to_recipient)
 
-      ledger_event =
-        %LedgerEvent{}
-        |> LedgerEvent.changeset(%{
-          from_ledger_id: from_ledger.id,
-          to_ledger_id: to_ledger.id,
-          amount: amount,
-          credit_backed_amount: quote.credit_backed_amount,
-          status: "pending",
-          description: "InstaTip to #{to_recipient.name}",
-          requested_by_user_id: requested_by_user.id
-        })
-        |> Repo.insert!()
+      case pending_tip(from_ledger.id, to_ledger.id, amount) do
+        %LedgerEvent{} = existing ->
+          existing
 
-      %{ledger_event_id: ledger_event.id}
-      |> Qlarius.Jobs.ProcessInstaTip.new()
-      |> Oban.insert()
+        nil ->
+          ledger_event =
+            %LedgerEvent{}
+            |> LedgerEvent.changeset(%{
+              from_ledger_id: from_ledger.id,
+              to_ledger_id: to_ledger.id,
+              amount: amount,
+              credit_backed_amount: quote.credit_backed_amount,
+              status: "pending",
+              description: "InstaTip to #{to_recipient.name}",
+              requested_by_user_id: requested_by_user.id
+            })
+            |> Repo.insert!()
 
-      ledger_event
+          %{ledger_event_id: ledger_event.id}
+          |> Qlarius.Jobs.ProcessInstaTip.new()
+          |> Oban.insert()
+
+          SignupEvents.task_completed("tip", "tip-#{ledger_event.id}")
+          ledger_event
+      end
     end)
+  end
+
+  defp pending_tip(from_ledger_id, to_ledger_id, amount) do
+    cutoff = DateTime.utc_now() |> DateTime.add(-120, :second) |> DateTime.truncate(:second)
+
+    Repo.one(
+      from e in LedgerEvent,
+        where: e.from_ledger_id == ^from_ledger_id,
+        where: e.to_ledger_id == ^to_ledger_id,
+        where: e.amount == ^amount,
+        where: e.status == "pending",
+        where: e.inserted_at >= ^cutoff,
+        limit: 1
+    )
   end
 
   @doc """

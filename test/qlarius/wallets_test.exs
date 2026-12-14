@@ -197,6 +197,26 @@ defmodule Qlarius.WalletsTest do
       assert event.description == "InstaTip to #{recipient.name}"
     end
 
+    test "a second confirm of the same tip does not create another request" do
+      %{user: user, header: header} = register_consumer!()
+      recipient = recipient_fixture!(user)
+
+      header
+      |> Ecto.Changeset.change(balance: Decimal.new("2.00"), balance_payable: Decimal.new("0.00"))
+      |> Repo.update!()
+
+      assert {:ok, first} = Wallets.create_insta_tip_request(user, recipient, "0.50", user)
+      assert Qlarius.Accounts.SignupEvents.recorded?(:task_completed, "tip-#{first.id}")
+      assert {:ok, second} = Wallets.create_insta_tip_request(user, recipient, "0.50", user)
+      assert second.id == first.id
+      assert Qlarius.Accounts.SignupEvents.recorded?(:task_completed, "tip-#{first.id}")
+
+      assert Repo.aggregate(
+               from(e in Qlarius.Wallets.LedgerEvent, where: e.from_ledger_id == ^header.id),
+               :count
+             ) == 1
+    end
+
     test "credit cannot cover a tip when activity is zero" do
       %{user: user} = register_consumer!()
       recipient = recipient_fixture!(user)

@@ -29,7 +29,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
 
     sex = trait.(%{id: 1, trait_name: "Sex"})
     age = trait.(%{id: 93, trait_name: "Age"})
-    male = trait.(%{id: 200_001, parent_trait_id: sex.id, trait_name: "Male"})
+    male = trait.(%{id: 3, parent_trait_id: sex.id, trait_name: "Male"})
     age_25_34 = trait.(%{id: 200_093, parent_trait_id: age.id, trait_name: "25-34"})
 
     case Repo.query!("SELECT pg_get_serial_sequence('traits', 'id')") do
@@ -238,7 +238,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
         Accounts.register_new_user(%{
           alias: "proxy-#{System.unique_integer([:positive])}",
           date_of_birth: ~D[1990-01-01],
-          sex_trait_id: 200_001,
+          sex_trait_id: 3,
           age_trait_id: 200_093,
           true_user_id: ctx.user.id
         })

@@ -19,6 +19,7 @@ defmodule Qlarius.Qai.Onboarding do
 
   import Ecto.Query
 
+  alias Qlarius.Accounts.SignupEvents
   alias Qlarius.Accounts.User
   alias Qlarius.Jobs.AdvanceQaiOnboardingWorker
   alias Qlarius.Notifications
@@ -316,6 +317,7 @@ defmodule Qlarius.Qai.Onboarding do
       |> Map.put("awaiting_event", nil)
 
     {:ok, updated} = Messaging.update_connection(connection, %{onboarding_state: state})
+    SignupEvents.milestone_completed("qai", "qai-#{updated.id}")
 
     {:ok, updated, wrap_up_reply(:completed)}
   end
@@ -337,6 +339,11 @@ defmodule Qlarius.Qai.Onboarding do
       |> maybe_capture_offer_snapshot_for_step(step, me_file)
 
     {:ok, updated} = Messaging.update_connection(connection, %{onboarding_state: state})
+
+    if step_status == "done" do
+      SignupEvents.milestone_completed("setup", "step-#{me_file.id}-#{step}")
+    end
+
     eval = evaluate(me_file, connection: updated, true_user: Keyword.get(opts, :true_user))
 
     if is_nil(eval.next_step) and eval.status == "in_progress" do
