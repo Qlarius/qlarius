@@ -402,6 +402,90 @@ defmodule QlariusWeb.HomeLive do
               </.link>
             </section>
 
+            <section
+              :if={@setup_followup && @setup_offer && setup_qai?(@setup_offer)}
+              class="home-setup"
+              aria-labelledby="home-setup-title"
+            >
+              <div class="home-products home-setup__products">
+                <div class="home-product home-product--qai">
+                  <div class="home-product__head">
+                    <span class="home-product__chip">
+                      <.icon name="hero-chat-bubble-left-ellipsis" class="h-5 w-5" />
+                    </span>
+                    <div class="min-w-0 flex-1">
+                      <.link
+                        navigate={@setup_offer.href}
+                        id="home-setup-title"
+                        class="home-product__link"
+                      >
+                        {setup_title(@setup_offer)}
+                      </.link>
+                      <p class="home-product__tagline">{setup_tagline(@setup_offer)}</p>
+                    </div>
+                    <img
+                      src={setup_logo(@setup_offer)}
+                      alt="Qai"
+                      class="home-product__logo"
+                    />
+                    <div class="home-product__value">
+                      <span class="home-product__v">{setup_action(@setup_offer)}</span>
+                    </div>
+                    <span class="home-product__chev">
+                      <.icon name="hero-chevron-right" class="h-4 w-4" />
+                    </span>
+                  </div>
+                  <div class="home-setup__actions">
+                    <.link
+                      navigate={@setup_offer.href}
+                      class="btn btn-primary rounded-full text-lg home-product__inner-link"
+                    >
+                      {setup_action(@setup_offer)}
+                    </.link>
+                    <button
+                      type="button"
+                      phx-click="setup_later"
+                      class="btn btn-ghost rounded-full home-product__inner-link"
+                    >
+                      Later
+                    </button>
+                    <p
+                      :if={setup_legend(@setup_offer)}
+                      class="home-setup__legend home-product__inner-link"
+                    >
+                      {setup_legend(@setup_offer)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section
+              :if={@setup_followup && @setup_offer && not setup_qai?(@setup_offer)}
+              class="home-setup"
+              aria-labelledby="home-setup-title"
+            >
+              <.surface_panel>
+                <h2 id="home-setup-title" class="text-base font-bold text-base-content">
+                  {setup_title(@setup_offer)}
+                </h2>
+                <p
+                  :if={setup_meta(@setup_offer)}
+                  class="mt-1 text-sm text-base-content/70"
+                >
+                  {setup_meta(@setup_offer)}
+                </p>
+                <div class="mt-4 flex flex-col gap-2 sm:flex-row">
+                  <.link navigate={@setup_offer.href} class="btn btn-primary rounded-full text-lg">
+                    {setup_action(@setup_offer)}
+                  </.link>
+                  <button type="button" phx-click="setup_later" class="btn btn-ghost rounded-full">
+                    Later
+                  </button>
+                </div>
+              </.surface_panel>
+            </section>
+
             <div>
               <div class="home-section-head">
                 <h2 id="home-overview-title">Overview</h2>
@@ -524,90 +608,6 @@ defmodule QlariusWeb.HomeLive do
                 </.home_product>
               </section>
             </div>
-
-            <section
-              :if={@setup_followup && @setup_offer && setup_qai?(@setup_offer)}
-              class="home-setup"
-              aria-labelledby="home-setup-title"
-            >
-              <div class="home-products home-setup__products">
-                <div class="home-product home-product--qai">
-                  <div class="home-product__head">
-                    <span class="home-product__chip">
-                      <.icon name="hero-chat-bubble-left-ellipsis" class="h-5 w-5" />
-                    </span>
-                    <div class="min-w-0 flex-1">
-                      <.link
-                        navigate={@setup_offer.href}
-                        id="home-setup-title"
-                        class="home-product__link"
-                      >
-                        {setup_title(@setup_offer)}
-                      </.link>
-                      <p class="home-product__tagline">{setup_tagline(@setup_offer)}</p>
-                    </div>
-                    <img
-                      src={setup_logo(@setup_offer)}
-                      alt="Qai"
-                      class="home-product__logo"
-                    />
-                    <div class="home-product__value">
-                      <span class="home-product__v">{setup_action(@setup_offer)}</span>
-                    </div>
-                    <span class="home-product__chev">
-                      <.icon name="hero-chevron-right" class="h-4 w-4" />
-                    </span>
-                  </div>
-                  <div class="home-setup__actions">
-                    <.link
-                      navigate={@setup_offer.href}
-                      class="btn btn-primary rounded-full text-lg home-product__inner-link"
-                    >
-                      {setup_action(@setup_offer)}
-                    </.link>
-                    <button
-                      type="button"
-                      phx-click="setup_later"
-                      class="btn btn-ghost rounded-full home-product__inner-link"
-                    >
-                      Later
-                    </button>
-                    <p
-                      :if={setup_legend(@setup_offer)}
-                      class="home-setup__legend home-product__inner-link"
-                    >
-                      {setup_legend(@setup_offer)}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <section
-              :if={@setup_followup && @setup_offer && not setup_qai?(@setup_offer)}
-              class="home-setup"
-              aria-labelledby="home-setup-title"
-            >
-              <.surface_panel>
-                <h2 id="home-setup-title" class="text-base font-bold text-base-content">
-                  {setup_title(@setup_offer)}
-                </h2>
-                <p
-                  :if={setup_meta(@setup_offer)}
-                  class="mt-1 text-sm text-base-content/70"
-                >
-                  {setup_meta(@setup_offer)}
-                </p>
-                <div class="mt-4 flex flex-col gap-2 sm:flex-row">
-                  <.link navigate={@setup_offer.href} class="btn btn-primary rounded-full text-lg">
-                    {setup_action(@setup_offer)}
-                  </.link>
-                  <button type="button" phx-click="setup_later" class="btn btn-ghost rounded-full">
-                    Later
-                  </button>
-                </div>
-              </.surface_panel>
-            </section>
 
             <NudgeStrip.nudge_strip id="home-nudges" nudges={@nudges} />
 
