@@ -1087,7 +1087,7 @@ defmodule QlariusWeb.CoreComponents do
   defp disabled_tip_amount_notice(nil), do: nil
 
   defp disabled_tip_amount_notice(available_to_tip) do
-    "Only #{QlariusWeb.Money.format_usd(to_tip_decimal(available_to_tip))} is available for tipping."
+    "Only #{QlariusWeb.Money.format_usd(to_tip_decimal(available_to_tip))} is available for tipping. Wallet credit is excluded."
   end
 
   defp credit_excluded(%{available_to_tip: tippable, wallet_balance: wallet})

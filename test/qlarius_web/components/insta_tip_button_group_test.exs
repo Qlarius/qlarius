@@ -15,7 +15,7 @@ defmodule QlariusWeb.Components.InstaTipButtonGroupTest do
       )
 
     expected =
-      "Only #{QlariusWeb.Money.format_usd(Decimal.new("0.30"))} is available for tipping."
+      "Only #{QlariusWeb.Money.format_usd(Decimal.new("0.30"))} is available for tipping. Wallet credit is excluded."
 
     assert html =~ expected
     assert html =~ ~s(phx-value-amount="0.25")
@@ -34,6 +34,7 @@ defmodule QlariusWeb.Components.InstaTipButtonGroupTest do
       )
 
     refute html =~ "is available for tipping."
+    refute html =~ "Wallet credit is excluded."
     refute html =~ "disabled"
     refute html =~ ~s(title=)
   end
