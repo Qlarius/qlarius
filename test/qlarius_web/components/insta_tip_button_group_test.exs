@@ -5,43 +5,39 @@ defmodule QlariusWeb.Components.InstaTipButtonGroupTest do
 
   alias QlariusWeb.CoreComponents
 
-  test "shows tippable-balance notice under coins when any amount is disabled" do
+  test "always shows tippable amount and excluded wallet credit under the coins" do
     html =
       render_component(&CoreComponents.insta_tip_button_group/1,
         amounts: ["0.25", "0.50", "1.00", "2.00"],
-        wallet_balance: Decimal.new("2.30"),
-        available_to_tip: Decimal.new("0.30"),
+        wallet_balance: Decimal.new("2.12"),
+        available_to_tip: Decimal.new("0.12"),
         recipient_id: 42
       )
 
-    expected =
-      "Only #{QlariusWeb.Money.format_usd(Decimal.new("0.30"))} is available for tipping. Wallet credit is excluded."
-
-    assert html =~ expected
-    assert html =~ ~s(phx-value-amount="0.25")
+    assert html =~ ~s(<span class="font-semibold text-base-content">)
+    assert html =~ "$0.12"
+    assert html =~ "available for tipping."
+    assert html =~ "$2.00 wallet credit excluded."
     assert html =~ ~s(disabled)
-    refute html =~ ~s(aria-hidden="true")
     refute html =~ "invisible"
-    refute html =~ ~s(title="#{expected}")
-    refute html =~ "Only $2.30 is available for tipping."
+    refute html =~ ~s(aria-hidden="true")
+    refute html =~ "Only $"
   end
 
-  test "reserves notice height but hides it when every amount is affordable" do
+  test "still shows the notice when every amount is affordable" do
     html =
       render_component(&CoreComponents.insta_tip_button_group/1,
         amounts: ["0.25", "0.50"],
         wallet_balance: Decimal.new("5.00"),
-        available_to_tip: Decimal.new("1.00"),
+        available_to_tip: Decimal.new("5.00"),
         recipient_id: 7
       )
 
-    expected =
-      "Only #{QlariusWeb.Money.format_usd(Decimal.new("1.00"))} is available for tipping. Wallet credit is excluded."
-
-    assert html =~ expected
-    assert html =~ "invisible"
-    assert html =~ ~s(aria-hidden="true")
+    assert html =~ "$5.00"
+    assert html =~ "available for tipping."
+    assert html =~ "$0.00 wallet credit excluded."
     refute html =~ "disabled"
-    refute html =~ ~s(title=)
+    refute html =~ "invisible"
+    refute html =~ ~s(aria-hidden="true")
   end
 end
