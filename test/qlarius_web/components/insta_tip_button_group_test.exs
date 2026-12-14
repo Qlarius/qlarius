@@ -14,7 +14,8 @@ defmodule QlariusWeb.Components.InstaTipButtonGroupTest do
         recipient_id: 42
       )
 
-    assert html =~ ~s(<span class="font-semibold text-base-content">)
+    assert html =~ ~s(class="mt-3 text-center text-xs text-base-content/50")
+    assert html =~ ~s(<span class="font-semibold">)
     assert html =~ "$0.12"
     assert html =~ "available for tipping."
     assert html =~ "$2.00 wallet credit excluded."
@@ -33,6 +34,8 @@ defmodule QlariusWeb.Components.InstaTipButtonGroupTest do
         recipient_id: 7
       )
 
+    assert html =~ ~s(class="mt-3 text-center text-xs text-base-content/50")
+    assert html =~ ~s(<span class="font-semibold">)
     assert html =~ "$5.00"
     assert html =~ "available for tipping."
     assert html =~ "$0.00 wallet credit excluded."

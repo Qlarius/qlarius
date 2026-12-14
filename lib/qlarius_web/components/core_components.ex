@@ -1037,8 +1037,8 @@ defmodule QlariusWeb.CoreComponents do
           </button>
         <% end %>
       </div>
-      <p class="mt-3 text-center text-sm text-base-content/60">
-        <span class="font-semibold text-base-content">
+      <p class="mt-3 text-center text-xs text-base-content/50">
+        <span class="font-semibold">
           {QlariusWeb.Money.format_usd(@tip_notice_tippable)}
         </span>
         available for tipping. {QlariusWeb.Money.format_usd(@tip_notice_credit)} wallet credit excluded.
