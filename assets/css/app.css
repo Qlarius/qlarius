@@ -3141,11 +3141,7 @@
       @apply items-start p-0;
     }
 
-    /* Wide cards carry the brand wordmark; the colour chip is for phone rows. */
-    .home-product__chip {
-      display: none;
-    }
-
+    /* Wide cards keep the colour chip and show the brand wordmark. */
     .home-product__logo {
       display: block;
       margin-top: 0.25rem;
