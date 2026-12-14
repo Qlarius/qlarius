@@ -322,6 +322,7 @@ defmodule QlariusWeb.Router do
 
       post "/lv-debug", QlariusWeb.Dev.LiveViewDebugController, :create
       live "/qai_messages", QlariusWeb.Dev.QaiMessagesSimulatorLive, :index
+      live "/content_welcome_handoff", QlariusWeb.Dev.ContentWelcomeHandoffLive, :index
 
       live_dashboard "/dashboard", metrics: QlariusWeb.Telemetry
       forward "/mailbox", Plug.Swoosh.MailboxPreview

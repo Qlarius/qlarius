@@ -97,6 +97,7 @@ defmodule QlariusWeb.Components.AuthSheet do
   # Time to keep the overlay mounted after the parent sets `show: false`,
   # so backdrop + panel exit animations can finish before unmounting.
   @auth_sheet_exit_ms 360
+  @dev_routes? Application.compile_env(:qlarius, :dev_routes, false)
 
   @impl true
   def mount(socket) do
@@ -133,7 +134,8 @@ defmodule QlariusWeb.Components.AuthSheet do
      |> assign(:content_return_to, nil)
      |> assign(:content_origin_url, nil)
      |> assign(:essentials_survey_id, nil)
-     |> assign(:signup_intent, nil)}
+     |> assign(:signup_intent, nil)
+     |> assign(:dev_content_welcome_fixture?, false)}
   end
 
   @impl true
@@ -215,6 +217,7 @@ defmodule QlariusWeb.Components.AuthSheet do
         Map.get(assigns, :overlay_z_class, socket.assigns[:overlay_z_class]) || "z-[70]"
       )
       |> maybe_apply_iframe_hint(Map.get(assigns, :iframe_hint, :not_provided))
+      |> maybe_apply_dev_content_welcome_fixture(assigns)
 
     socket =
       cond do
@@ -292,6 +295,46 @@ defmodule QlariusWeb.Components.AuthSheet do
   end
 
   defp normalize_connect_brand(_), do: :qadabra
+
+  # Dev-routes-only: jump straight to the embedded content welcome so local
+  # browsers can exercise AuthFinalize window.open without signup/OTP.
+  defp maybe_apply_dev_content_welcome_fixture(socket, assigns) do
+    enabled? = @dev_routes? and Map.get(assigns, :fixture_content_welcome) == true
+
+    if enabled? and socket.assigns[:state] != :signup_welcome do
+      destination =
+        ContentWelcome.resolve_destination(
+          intent: Map.get(assigns, :signup_intent, socket.assigns[:signup_intent]),
+          path: Map.get(assigns, :content_return_to, socket.assigns[:content_return_to]),
+          origin_url: Map.get(assigns, :content_origin_url, socket.assigns[:content_origin_url])
+        )
+
+      snapshot =
+        Map.get(assigns, :fixture_welcome_snapshot) ||
+          %{
+            funds: Decimal.new("3.00"),
+            funds_positive?: true,
+            ads_amount: Decimal.new("1.25"),
+            ads_count: 2,
+            ads_positive?: true,
+            ads_pending?: false
+          }
+
+      socket
+      |> assign(:state, :signup_welcome)
+      |> assign(:created_user_alias, Map.get(assigns, :fixture_alias) || "FixtureUser")
+      |> assign(:created_me_file_id, nil)
+      |> assign(:welcome_show_qai_card, false)
+      |> assign(:welcome_snapshot, snapshot)
+      |> assign(:welcome_destination, destination)
+      |> assign(:welcome_return_to, ContentWelcome.destination_href(destination))
+      |> assign(:welcome_handoff_blocked, false)
+      |> assign(:welcome_handoff_fallback_url, nil)
+      |> assign(:dev_content_welcome_fixture?, true)
+    else
+      socket
+    end
+  end
 
   defp connect_brand_header_logo(:sponster) do
     %{
@@ -662,10 +705,15 @@ defmodule QlariusWeb.Components.AuthSheet do
   end
 
   def handle_event("welcome_handoff_done", _params, socket) do
-    {:noreply,
-     socket
-     |> assign(:state, :finalizing)
-     |> push_event("qadabra:complete-auth-reconnect", %{navigate_to: nil})}
+    if socket.assigns[:dev_content_welcome_fixture?] do
+      # Keep the welcome sheet mounted so a second action can be clicked.
+      {:noreply, assign(socket, :welcome_handoff_blocked, false)}
+    else
+      {:noreply,
+       socket
+       |> assign(:state, :finalizing)
+       |> push_event("qadabra:complete-auth-reconnect", %{navigate_to: nil})}
+    end
   end
 
   def handle_event("submit_signup", _params, socket) do

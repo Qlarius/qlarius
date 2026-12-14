@@ -4329,7 +4329,15 @@ Hooks.AuthFinalize = {
       let opened = null
       if (typeof url === "string" && url.length > 0) {
         try {
-          opened = window.open(url, "_blank", "noopener,noreferrer")
+          // Do not pass noopener/noreferrer as window features: browsers then
+          // return null even when the tab opened, which falsely triggers the
+          // blocked-open fallback. Sever opener after a successful open instead.
+          opened = window.open(url, "_blank")
+          if (opened) {
+            try {
+              opened.opener = null
+            } catch (_e) {}
+          }
         } catch (_e) {
           opened = null
         }
