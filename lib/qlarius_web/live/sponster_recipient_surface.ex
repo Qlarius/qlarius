@@ -3,6 +3,7 @@ defmodule QlariusWeb.SponsterRecipientSurface do
   import Phoenix.LiveView, only: [put_flash: 3, push_event: 3]
 
   alias Qlarius.Accounts.Scope
+  alias Qlarius.Onboarding.IntroOnboard
   alias Qlarius.Sponster.Ads.PublisherCredit
   alias Qlarius.Sponster.Offers
   alias Qlarius.Sponster.Recipients
@@ -42,6 +43,7 @@ defmodule QlariusWeb.SponsterRecipientSurface do
     set_split
     split_reminder_dismiss
     refresh_offers
+    pause_intro_onboard
   )
 
   @doc "Split pct applied to ad collections; 0 on Tiqit (tip-only) pages."
@@ -108,10 +110,54 @@ defmodule QlariusWeb.SponsterRecipientSurface do
     |> assign(:connect_modal_brand, :tiqit)
     |> assign(:show_auth_sheet, false)
     |> assign(:auth_sheet_connect_brand, :qadabra)
+    |> assign(:intro_onboard_active, IntroOnboard.active?(socket.assigns[:current_scope]))
+    |> assign(:intro_onboard_paused, false)
     |> assign(:surface_resume, nil)
     |> assign(:surface_fallback, nil)
     |> assign(:surface_resume_applied, false)
   end
+
+  @doc """
+  Returns true when the announcer bar should run the `intro_onboard` peeking
+  callout loop on the current surface.
+  """
+  def intro_onboard_visible?(assigns) when is_map(assigns) do
+    scope = assigns[:current_scope]
+    authed? = not is_nil(scope) and not is_nil(Map.get(scope, :user))
+
+    authed? and
+      assigns[:intro_onboard_active] == true and
+      assigns[:intro_onboard_paused] != true and
+      assigns[:show_sponster_drawer] != true and
+      assigns[:show_auth_sheet] != true and
+      assigns[:show_connect_modal] != true and
+      assigns[:show_insta_tip_modal] != true and
+      assigns[:show_insta_tip_thanks_modal] != true and
+      assigns[:show_video_player] != true and
+      has_any_intro_beat?(scope)
+  end
+
+  def intro_onboard_visible?(_), do: false
+
+  defp has_any_intro_beat?(scope) do
+    funds_positive?(Map.get(scope, :wallet_balance)) or
+      ads_positive?(Map.get(scope, :ads_count), Map.get(scope, :offered_amount))
+  end
+
+  defp funds_positive?(%Decimal{} = balance), do: Decimal.gt?(balance, Decimal.new(0))
+  defp funds_positive?(balance) when is_number(balance), do: balance > 0
+  defp funds_positive?(_), do: false
+
+  defp ads_positive?(ads_count, offered_amount) when is_integer(ads_count) and ads_count > 0 do
+    case offered_amount do
+      %Decimal{} = amt -> Decimal.gt?(amt, Decimal.new(0))
+      amt when is_number(amt) -> amt > 0
+      nil -> true
+      _ -> false
+    end
+  end
+
+  defp ads_positive?(_, _), do: false
 
   def apply_session_resume(socket, session) when is_map(session) do
     resume = session["qadabra_resume"] || session[:qadabra_resume]
@@ -351,6 +397,10 @@ defmodule QlariusWeb.SponsterRecipientSurface do
 
   def handle_info(_msg, _socket), do: :unhandled
 
+  defp do_handle_event("pause_intro_onboard", _params, socket) do
+    assign(socket, :intro_onboard_paused, true)
+  end
+
   defp do_handle_event("toggle_sponster_drawer", _params, socket) do
     if socket.assigns.show_sponster_drawer do
       socket
@@ -522,6 +572,8 @@ defmodule QlariusWeb.SponsterRecipientSurface do
             |> assign(:show_replay_button, false)
             |> assign(:video_payment_collected, true)
             |> assign(:completed_video_offers, completed_ids)
+            |> assign(:intro_onboard_active, false)
+            |> assign(:intro_onboard_paused, true)
 
           {:error, _reason} ->
             put_flash(socket, :error, "Failed to collect payment")
@@ -680,6 +732,8 @@ defmodule QlariusWeb.SponsterRecipientSurface do
           :insta_tip_thanks_recipient,
           recipient.name || "Recipient"
         )
+        |> assign(:intro_onboard_active, false)
+        |> assign(:intro_onboard_paused, true)
 
       {:error, _reason} ->
         requested = socket.assigns[:insta_tip_requested_amount] || amount
@@ -788,6 +842,7 @@ defmodule QlariusWeb.SponsterRecipientSurface do
     socket
     |> ensure_offers_loading()
     |> assign(:show_sponster_drawer, true)
+    |> assign(:intro_onboard_paused, true)
     |> assign(:show_split_reminder, false)
     |> then(fn s ->
       if !s.assigns[:tip_only?] && me_file && MeFile.should_show_split_reminder?(me_file) do

@@ -1909,6 +1909,9 @@ Hooks.SponsterWidgetBridge = {
       if (e.data?.type === "open_sponster_drawer") {
         this.pushEvent("open-sponster-drawer", {})
       }
+      if (e.data?.type === "sponster_host_interaction") {
+        window.dispatchEvent(new CustomEvent("sponster:host-interaction"))
+      }
     }
     window.addEventListener("message", this.onMessage)
     this.reportCollapsedHeight()
@@ -1975,6 +1978,196 @@ Hooks.SponsterWidgetBridge = {
     }
 
     reconnectLiveSocket()
+  }
+}
+
+// Alternates two peeking speech-bubble callouts above the bottom Sponster
+// announcer bar during `intro_onboard` mode ("You have funds ready to spend"
+// over the wallet pill, then "...and more where that came from." over the
+// drawer toggle), jiggling each target as its callout arrives. Repeats until
+// the user interacts anywhere on the page (or on the host page in an embed).
+Hooks.IntroOnboardAnnouncer = {
+  mounted() {
+    this.timers = []
+    this.paused = false
+    this.beatIndex = 0
+    this.currentBeat = null
+    this.reducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+    this.onInteract = (e) => {
+      if (this.paused) return
+      // Let direct taps on a peeking pill complete their own phx-click
+      // (opening the drawer or dismissing) without unmounting on pointerdown.
+      if (e?.target?.closest?.("[data-intro-beat]")) {
+        this.clearTimers()
+        return
+      }
+      this.pauseAndDismiss()
+    }
+
+    this.onHostInteraction = () => {
+      if (!this.paused) this.pauseAndDismiss()
+    }
+
+    this.onResize = () => this.positionPills()
+
+    window.addEventListener("pointerdown", this.onInteract, { passive: true, capture: true })
+    window.addEventListener("keydown", this.onInteract, { passive: true, capture: true })
+    window.addEventListener("sponster:host-interaction", this.onHostInteraction)
+    window.addEventListener("resize", this.onResize, { passive: true })
+
+    this.positionPills()
+    this.schedule(() => this.runBeat(), 800)
+  },
+
+  updated() {
+    if (this.paused) return
+    this.positionPills()
+    if (this.currentBeat) {
+      const pill = this.el.querySelector(`[data-intro-beat="${this.currentBeat}"]`)
+      if (pill) pill.classList.add("is-peeking")
+    }
+  },
+
+  destroyed() {
+    this.cleanup()
+  },
+
+  beats() {
+    const list = []
+    if (this.el.dataset.hasFunds === "true" && this.el.querySelector('[data-intro-beat="funds"]')) {
+      list.push("funds")
+    }
+    if (this.el.dataset.hasAds === "true" && this.el.querySelector('[data-intro-beat="ads"]')) {
+      list.push("ads")
+    }
+    return list
+  },
+
+  targetFor(beat) {
+    const prefix = this.el.dataset.idPrefix || "sponster"
+    if (beat === "funds") {
+      return document.getElementById(`${prefix}-announcer-wallet-balance`)
+    }
+    if (beat === "ads") {
+      return document.getElementById(`${prefix}-sponster-drawer-toggle`)
+    }
+    return null
+  },
+
+  positionPills() {
+    const stage = this.el.querySelector(".sponster-intro-stage")
+    if (!stage) return
+    const stageRect = stage.getBoundingClientRect()
+    if (!stageRect.width) return
+
+    for (const beat of ["funds", "ads"]) {
+      const pill = this.el.querySelector(`[data-intro-beat="${beat}"]`)
+      const target = this.targetFor(beat)
+      if (!pill || !target) continue
+
+      const targetRect = target.getBoundingClientRect()
+      const pillWidth = pill.offsetWidth
+      if (!pillWidth || !targetRect.width) continue
+
+      const targetCenterX = targetRect.left + targetRect.width / 2 - stageRect.left
+      const minLeft = 8
+      const maxLeft = Math.max(minLeft, stageRect.width - pillWidth - 8)
+      const left = Math.min(Math.max(targetCenterX - pillWidth / 2, minLeft), maxLeft)
+      const caretLeft = Math.min(Math.max(targetCenterX - left, 18), Math.max(18, pillWidth - 18))
+
+      pill.style.left = `${Math.round(left)}px`
+      pill.style.setProperty("--caret-left", `${Math.round(caretLeft)}px`)
+    }
+  },
+
+  runBeat() {
+    if (this.paused) return
+    const activeBeats = this.beats()
+    if (activeBeats.length === 0) return
+
+    this.positionPills()
+
+    const beat = activeBeats[this.beatIndex % activeBeats.length]
+    this.beatIndex = (this.beatIndex + 1) % activeBeats.length
+
+    this.hideAllPills()
+    const pill = this.el.querySelector(`[data-intro-beat="${beat}"]`)
+    if (!pill) return
+
+    this.currentBeat = beat
+    pill.classList.add("is-peeking")
+
+    if (!this.reducedMotion) {
+      this.schedule(() => this.jiggleTarget(beat), 140)
+    }
+
+    const visibleMs = 3200
+    const gapMs = activeBeats.length > 1 ? 450 : 1400
+
+    this.schedule(() => {
+      this.currentBeat = null
+      pill.classList.remove("is-peeking")
+      this.schedule(() => this.runBeat(), gapMs)
+    }, visibleMs)
+  },
+
+  jiggleTarget(beat) {
+    if (this.paused) return
+    const target = this.targetFor(beat)
+    if (!target) return
+    target.classList.remove("sponster-intro-jiggle")
+    // Force reflow so subsequent beats re-trigger the keyframe cleanly.
+    void target.offsetWidth
+    target.classList.add("sponster-intro-jiggle")
+    this.schedule(() => {
+      target.classList.remove("sponster-intro-jiggle")
+    }, 500)
+  },
+
+  hideAllPills() {
+    this.el.querySelectorAll("[data-intro-beat]").forEach((pill) => {
+      pill.classList.remove("is-peeking")
+    })
+  },
+
+  clearJiggles() {
+    for (const beat of ["funds", "ads"]) {
+      const target = this.targetFor(beat)
+      if (target) target.classList.remove("sponster-intro-jiggle")
+    }
+  },
+
+  pauseAndDismiss() {
+    this.paused = true
+    this.cleanup()
+    this.pushEvent("pause_intro_onboard", {})
+  },
+
+  schedule(fn, delayMs) {
+    const id = setTimeout(() => {
+      this.timers = this.timers.filter((t) => t !== id)
+      fn()
+    }, delayMs)
+    this.timers.push(id)
+    return id
+  },
+
+  clearTimers() {
+    this.timers.forEach((id) => clearTimeout(id))
+    this.timers = []
+  },
+
+  cleanup() {
+    this.clearTimers()
+    this.hideAllPills()
+    this.clearJiggles()
+    window.removeEventListener("pointerdown", this.onInteract, { capture: true })
+    window.removeEventListener("keydown", this.onInteract, { capture: true })
+    window.removeEventListener("sponster:host-interaction", this.onHostInteraction)
+    window.removeEventListener("resize", this.onResize)
   }
 }
 

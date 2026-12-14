@@ -6597,6 +6597,107 @@ html[data-theme="dark"] .sponster-announcer-bar:not([data-theme="light"]) .spons
   overflow: hidden;
 }
 
+/* Intro-onboard peeking callouts above the 50px announcer bar.
+   Clipped flush with the bar's top seam (`bottom: 50px`) so each speech bubble
+   glides up from behind the bar and recedes cleanly back underneath it. */
+.sponster-intro-layer {
+  bottom: 50px;
+  overflow: hidden;
+}
+
+.sponster-intro-pill {
+  position: absolute;
+  bottom: 9px;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.4375rem 0.875rem;
+  border-radius: 0.75rem;
+  border: 1px solid color-mix(in oklch, var(--color-base-content) 14%, transparent);
+  background-color: var(--color-base-100);
+  color: var(--color-base-content);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(calc(100% + 18px));
+  transition:
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms ease;
+  will-change: transform, opacity;
+}
+
+.sponster-intro-pill::after {
+  content: "";
+  position: absolute;
+  bottom: -5px;
+  left: var(--caret-left, 50%);
+  width: 9px;
+  height: 9px;
+  transform: translateX(-50%) rotate(45deg);
+  background-color: var(--color-base-100);
+  border-right: 1px solid color-mix(in oklch, var(--color-base-content) 14%, transparent);
+  border-bottom: 1px solid color-mix(in oklch, var(--color-base-content) 14%, transparent);
+  pointer-events: none;
+}
+
+.sponster-intro-pill.is-peeking {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+html[data-theme="dark"] .sponster-announcer-bar:not([data-theme="light"]) .sponster-intro-pill {
+  border-color: color-mix(in oklch, var(--color-base-content) 22%, transparent);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+html[data-theme="dark"] .sponster-announcer-bar:not([data-theme="light"]) .sponster-intro-pill::after {
+  border-right-color: color-mix(in oklch, var(--color-base-content) 22%, transparent);
+  border-bottom-color: color-mix(in oklch, var(--color-base-content) 22%, transparent);
+}
+
+@keyframes sponster-intro-jiggle {
+  0% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  20% {
+    transform: translateY(-1.5px) rotate(-2.2deg) scale(1.03);
+  }
+  45% {
+    transform: translateY(-1px) rotate(2.2deg) scale(1.03);
+  }
+  70% {
+    transform: translateY(-0.5px) rotate(-1.2deg) scale(1.015);
+  }
+  88% {
+    transform: translateY(0) rotate(0.6deg) scale(1.005);
+  }
+  100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+}
+
+.sponster-intro-jiggle {
+  animation: sponster-intro-jiggle 460ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  transform-origin: center center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sponster-intro-pill {
+    transform: translateY(0);
+    transition: opacity 220ms ease;
+  }
+
+  .sponster-intro-jiggle {
+    animation: none;
+  }
+}
+
 /* Promo-mode coin bounce layer inside the shared announcer bar.
    80px tall (50px bar + 30px headroom), clipped so the coin slides in
    from below, hides behind the bar surface (z-index above this layer),

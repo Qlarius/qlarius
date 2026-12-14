@@ -37,6 +37,7 @@ defmodule QlariusWeb.Components.SponsterPublicPage do
   attr :announcer_id_prefix, :string, default: "sponster"
   attr :split_panel_id, :string, default: "sponster-split-settings-panel"
   attr :info_context, :atom, default: :default
+  attr :intro_onboard, :boolean, default: false
 
   attr :promo_wide_slides, :list, default: nil
   attr :promo_narrow_slides, :list, default: nil
@@ -440,6 +441,7 @@ defmodule QlariusWeb.Components.SponsterPublicPage do
         id_prefix={@announcer_id_prefix}
         current_scope={@current_scope}
         show_sponster_drawer={@show_sponster_drawer}
+        intro_onboard={@intro_onboard}
         on_auth_click={@on_auth_click}
         connect_href={@connect_href}
         connect_link_target={@connect_link_target}

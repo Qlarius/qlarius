@@ -71,4 +71,101 @@ defmodule QlariusWeb.Components.SponsterAnnouncerBarTest do
     assert html =~ "$0.00"
     refute html =~ "+$0.00"
   end
+
+  describe "intro_onboard peeking callouts" do
+    test "renders both beats when authenticated with positive balance and ads" do
+      html =
+        render_component(&QlariusWeb.Components.SponsterAnnouncerBar.sponster_announcer_bar/1, %{
+          id_prefix: "qlink",
+          intro_onboard: true,
+          current_scope: %Scope{
+            user: %{id: 1},
+            wallet_balance: Decimal.new("2.00"),
+            ads_count: 5,
+            offered_amount: Decimal.new("1.65")
+          }
+        })
+
+      assert html =~ ~s(id="qlink-intro-onboard")
+      assert html =~ ~s(phx-hook="IntroOnboardAnnouncer")
+      assert html =~ ~s(data-intro-beat="funds")
+      assert html =~ "You have funds ready to spend"
+      assert html =~ ~s(data-intro-beat="ads")
+      assert html =~ "...and more where that came from."
+    end
+
+    test "skips the funds beat when wallet balance is zero" do
+      html =
+        render_component(&QlariusWeb.Components.SponsterAnnouncerBar.sponster_announcer_bar/1, %{
+          intro_onboard: true,
+          current_scope: %Scope{
+            user: %{id: 1},
+            wallet_balance: Decimal.new("0.00"),
+            ads_count: 5,
+            offered_amount: Decimal.new("1.65")
+          }
+        })
+
+      refute html =~ ~s(data-intro-beat="funds")
+      assert html =~ ~s(data-intro-beat="ads")
+    end
+
+    test "skips the ads beat when ads_count is zero" do
+      html =
+        render_component(&QlariusWeb.Components.SponsterAnnouncerBar.sponster_announcer_bar/1, %{
+          intro_onboard: true,
+          current_scope: %Scope{
+            user: %{id: 1},
+            wallet_balance: Decimal.new("2.00"),
+            ads_count: 0,
+            offered_amount: Decimal.new("0.00")
+          }
+        })
+
+      assert html =~ ~s(data-intro-beat="funds")
+      refute html =~ ~s(data-intro-beat="ads")
+    end
+
+    test "omits the intro layer when both guards fail, drawer is open, or intro_onboard is false" do
+      zero_html =
+        render_component(&QlariusWeb.Components.SponsterAnnouncerBar.sponster_announcer_bar/1, %{
+          intro_onboard: true,
+          current_scope: %Scope{
+            user: %{id: 1},
+            wallet_balance: Decimal.new("0.00"),
+            ads_count: 0,
+            offered_amount: Decimal.new("0.00")
+          }
+        })
+
+      refute zero_html =~ "IntroOnboardAnnouncer"
+
+      open_drawer_html =
+        render_component(&QlariusWeb.Components.SponsterAnnouncerBar.sponster_announcer_bar/1, %{
+          intro_onboard: true,
+          show_sponster_drawer: true,
+          current_scope: %Scope{
+            user: %{id: 1},
+            wallet_balance: Decimal.new("2.00"),
+            ads_count: 5,
+            offered_amount: Decimal.new("1.65")
+          }
+        })
+
+      refute open_drawer_html =~ "IntroOnboardAnnouncer"
+
+      disabled_html =
+        render_component(&QlariusWeb.Components.SponsterAnnouncerBar.sponster_announcer_bar/1, %{
+          intro_onboard: false,
+          current_scope: %Scope{
+            user: %{id: 1},
+            wallet_balance: Decimal.new("2.00"),
+            ads_count: 5,
+            offered_amount: Decimal.new("1.65")
+          }
+        })
+
+      refute disabled_html =~ "IntroOnboardAnnouncer"
+    end
+  end
 end

@@ -31,6 +31,7 @@ defmodule QlariusWeb.Components.SponsterAnnouncerBar do
   attr :connect_href, :string, default: nil
   attr :connect_link_target, :string, default: "_self"
   attr :toggle_event, :string, default: "toggle_sponster_drawer"
+  attr :intro_onboard, :boolean, default: false
 
   attr :anon_display, :atom,
     default: :connect,
@@ -57,6 +58,23 @@ defmodule QlariusWeb.Components.SponsterAnnouncerBar do
         _ -> false
       end
 
+    wallet_balance =
+      if authed, do: assigns.current_scope.wallet_balance || Decimal.new("0"), else: nil
+
+    funds_positive? =
+      case wallet_balance do
+        %Decimal{} = amt -> Decimal.gt?(amt, 0)
+        amt when is_number(amt) -> amt > 0
+        _ -> false
+      end
+
+    ads_count_int = if authed, do: assigns.current_scope.ads_count || 0, else: 0
+    ads_positive? = ads_count_int > 0 and offered_positive?
+
+    show_intro_onboard? =
+      authed && assigns.intro_onboard && !assigns.show_sponster_drawer &&
+        (funds_positive? || ads_positive?)
+
     assigns =
       assigns
       |> assign(:authed, authed)
@@ -67,16 +85,54 @@ defmodule QlariusWeb.Components.SponsterAnnouncerBar do
       |> assign(:bounce_src, assigns.promo_bounce_url || "/images/sponster_us_quarter.png")
       |> assign(
         :ads_count,
-        if(authed, do: to_string(assigns.current_scope.ads_count || 0), else: "")
+        if(authed, do: to_string(ads_count_int), else: "")
       )
       |> assign(:offered, if(authed, do: format_usd(offered_amount), else: ""))
       |> assign(:offered_positive?, offered_positive?)
+      |> assign(:funds_positive?, funds_positive?)
+      |> assign(:ads_positive?, ads_positive?)
+      |> assign(:show_intro_onboard?, show_intro_onboard?)
 
     ~H"""
     <div
       class="sponster-announcer-bar fixed inset-x-0 bottom-0 flex justify-center isolate"
       style="z-index: 63;"
     >
+      <%!-- Intro-onboard peeking callouts: clipped right at the top seam of the 50px bar
+           so each speech bubble glides up from behind the bar and recedes back beneath it. --%>
+      <%= if @show_intro_onboard? do %>
+        <div
+          id={"#{@id_prefix}-intro-onboard"}
+          phx-hook="IntroOnboardAnnouncer"
+          data-id-prefix={@id_prefix}
+          data-has-funds={to_string(@funds_positive?)}
+          data-has-ads={to_string(@ads_positive?)}
+          class="sponster-intro-layer pointer-events-none absolute inset-x-0 z-10 flex justify-center"
+        >
+          <div class="sponster-intro-stage relative h-[58px] w-full max-w-3xl">
+            <%= if @funds_positive? do %>
+              <button
+                type="button"
+                data-intro-beat="funds"
+                phx-click="pause_intro_onboard"
+                class="sponster-intro-pill"
+              >
+                <span>You have funds ready to spend</span>
+              </button>
+            <% end %>
+            <%= if @ads_positive? do %>
+              <button
+                type="button"
+                data-intro-beat="ads"
+                phx-click={@toggle_event}
+                class="sponster-intro-pill"
+              >
+                <span>...and more where that came from.</span>
+              </button>
+            <% end %>
+          </div>
+        </div>
+      <% end %>
       <%!-- Coin bounce layer (promo only): 80px tall, clipped, painted behind
            the bar surface so the coin hides behind the bar and peeks above it. --%>
       <%= if @promo? do %>

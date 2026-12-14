@@ -176,4 +176,12 @@
       iframe.contentWindow.postMessage({ type: "open_sponster_drawer" }, qlariusOrigin);
     }
   });
+
+  function notifyHostInteraction() {
+    if (!expanded && iframe.contentWindow) {
+      iframe.contentWindow.postMessage({ type: "sponster_host_interaction" }, qlariusOrigin);
+    }
+  }
+  window.addEventListener("pointerdown", notifyHostInteraction, { passive: true, capture: true });
+  window.addEventListener("keydown", notifyHostInteraction, { passive: true, capture: true });
 })();

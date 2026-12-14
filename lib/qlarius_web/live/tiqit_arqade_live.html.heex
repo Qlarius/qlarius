@@ -38,6 +38,8 @@
   auth_sheet_connect_brand={@auth_sheet_connect_brand}
   auth_referral_context={@auth_referral_context}
   show_logout_modal={assigns[:show_logout_modal]}
+  intro_onboard_active={assigns[:intro_onboard_active] || false}
+  intro_onboard_paused={assigns[:intro_onboard_paused] || false}
 >
   <div class="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden px-4 pt-3">
     <.arqade_breadcrumbs

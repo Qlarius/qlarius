@@ -232,25 +232,37 @@ defmodule QlariusWeb.Widgets.AdsExtLive do
   end
 
   # The coin layer is 80px. Taller artwork needs a taller collapsed iframe.
-  defp collapsed_height(true, _height), do: "60"
+  # During intro_onboard, authed viewers need 108px (50px bar + 58px peek stage)
+  # so speech-bubble callouts glide cleanly above the bar without clipping.
+  defp collapsed_height(true, _height, true), do: "108"
+  defp collapsed_height(true, _height, false), do: "60"
 
-  defp collapsed_height(false, height) when is_integer(height) do
+  defp collapsed_height(false, height, _intro?) when is_integer(height) do
     height |> max(80) |> Integer.to_string()
   end
 
-  defp collapsed_height(false, _height), do: "80"
+  defp collapsed_height(false, _height, _intro?), do: "80"
 
   @impl true
   def render(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :intro_onboard_visible,
+        SponsterRecipientSurface.intro_onboard_visible?(assigns)
+      )
+
     ~H"""
     <%!-- Embed root: fills the host iframe so the announcer can use
          absolute positioning (see `.sponster-embed-root` in app.css).
-         Collapsed height: 60px authed (bar + shadow), 80px anon (promo/coin). --%>
+         Collapsed height: 60px authed (108px during intro_onboard), 80px anon (promo/coin). --%>
     <div class="sponster-embed-root">
       <div
         id="ads-ext-postmessage-bridge"
         phx-hook="SponsterWidgetBridge"
-        data-collapsed-height={collapsed_height(authed?(@current_scope), @promo.max_height)}
+        data-collapsed-height={
+          collapsed_height(authed?(@current_scope), @promo.max_height, @intro_onboard_visible)
+        }
         class="hidden"
         aria-hidden="true"
       >
@@ -282,6 +294,7 @@ defmodule QlariusWeb.Widgets.AdsExtLive do
           info_context={:default}
           current_scope={@current_scope}
           show_sponster_drawer={@show_sponster_drawer}
+          intro_onboard={@intro_onboard_visible}
           show_split_drawer={@show_split_drawer}
           show_split_reminder={@show_split_reminder}
           sponster_disclaimer_dock_visible={@sponster_disclaimer_dock_visible}

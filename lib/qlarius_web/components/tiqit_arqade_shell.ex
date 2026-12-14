@@ -61,6 +61,8 @@ defmodule QlariusWeb.Components.TiqitArqadeShell do
   attr :auth_sheet_connect_brand, :atom, default: :tiqit
   attr :auth_referral_context, :any, default: nil
   attr :show_logout_modal, :boolean, default: false
+  attr :intro_onboard_active, :boolean, default: false
+  attr :intro_onboard_paused, :boolean, default: false
   attr :main_class, :string, default: nil
   attr :announcer_id_prefix, :string, default: "tiqit-arqade"
 
@@ -97,6 +99,7 @@ defmodule QlariusWeb.Components.TiqitArqadeShell do
           current_scope={@current_scope}
           tip_only={true}
           show_sponster_drawer={@show_sponster_drawer}
+          intro_onboard={QlariusWeb.SponsterRecipientSurface.intro_onboard_visible?(assigns)}
           show_split_drawer={@show_split_drawer}
           show_split_reminder={@show_split_reminder}
           sponster_disclaimer_dock_visible={@sponster_disclaimer_dock_visible}
