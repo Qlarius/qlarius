@@ -62,8 +62,7 @@ defmodule QlariusWeb.HomeLive do
   end
 
   def handle_async(:home_extras, {:ok, extras}, socket) do
-    open_qai_popover? =
-      extras.setup_followup and setup_qai?(extras.setup_offer) and not extras.qai_connected
+    {open_qai_popover?, extras} = Map.pop(extras, :qai_popover_auto_open?, false)
 
     socket =
       socket
@@ -71,7 +70,7 @@ defmodule QlariusWeb.HomeLive do
       |> assign(:home_extras_loading, false)
       |> then(fn s ->
         if open_qai_popover? do
-          assign(s, qai_popover_open: true, qai_popover_source: :followup)
+          assign(s, qai_popover_open: true, qai_popover_source: :auto)
         else
           s
         end
@@ -144,11 +143,12 @@ defmodule QlariusWeb.HomeLive do
   end
 
   def handle_event("dismiss_qai_popover", _params, socket) do
-    if socket.assigns.qai_popover_source == :followup and not socket.assigns.qai_connected do
-      {:noreply, defer_setup(socket)}
-    else
-      {:noreply, assign(socket, qai_popover_open: false, qai_popover_source: nil)}
+    if not socket.assigns.qai_connected do
+      me_file = socket.assigns.current_scope.user.me_file
+      Nudges.dismiss_qai_popover(me_file.id)
     end
+
+    {:noreply, assign(socket, qai_popover_open: false, qai_popover_source: nil)}
   end
 
   def handle_event("close_qai_popover", _params, socket) do
@@ -158,6 +158,9 @@ defmodule QlariusWeb.HomeLive do
   def handle_event("nudge_dismiss", %{"key" => key}, socket) do
     case find_nudge(socket, key) do
       nil ->
+        {:noreply, socket}
+
+      %{dismissible: false} ->
         {:noreply, socket}
 
       nudge ->
@@ -206,6 +209,12 @@ defmodule QlariusWeb.HomeLive do
     offer = if followup? and not paused?, do: List.first(nudges)
     Nudges.record_shown(me_file.id, nudges)
 
+    qai_connected? = Messaging.connected?(me_file)
+
+    qai_popover_auto_open? =
+      Messaging.configured?() and not qai_connected? and
+        not Nudges.qai_popover_dismissed?(me_file.id, now)
+
     if offer do
       SignupEvents.record(:setup_offered, %{
         attempt_id: "mefile:#{me_file.id}:#{Date.utc_today()}",
@@ -226,7 +235,8 @@ defmodule QlariusWeb.HomeLive do
       nudges: strip_nudges,
       setup_offer: offer,
       setup_followup: followup?,
-      qai_connected: Messaging.connected?(me_file),
+      qai_connected: qai_connected?,
+      qai_popover_auto_open?: qai_popover_auto_open?,
       active_tiqits_count: Arcade.count_active_tiqits(scope),
       fleeting_tiqits_count: Arcade.count_fleeting_tiqits(scope),
       home_wallet_summary: Wallets.consumer_wallet_summary(me_file),
@@ -634,8 +644,7 @@ defmodule QlariusWeb.HomeLive do
 
   defp home_stat_value(assigns) do
     ~H"""
-    <span :if={@loading} class="skeleton inline-block h-[0.8em] w-[1.2em] rounded-md align-middle">
-    </span>
+    <span :if={@loading} class="skeleton inline-block h-[0.8em] w-[1.2em] rounded-md align-middle"></span>
     <span :if={not @loading}>{@value}</span>
     """
   end

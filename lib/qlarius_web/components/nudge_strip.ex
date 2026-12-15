@@ -25,7 +25,7 @@ defmodule QlariusWeb.Components.NudgeStrip do
         >
           <button
             type="button"
-            class="nudge-card__open"
+            class={["nudge-card__open", not Map.get(nudge, :dismissible, true) && "!pr-3"]}
             phx-click={@on_tap}
             phx-value-key={nudge.key}
           >
@@ -39,6 +39,7 @@ defmodule QlariusWeb.Components.NudgeStrip do
             <span style={"width: #{progress_percent(nudge.progress)}%"}></span>
           </span>
           <button
+            :if={Map.get(nudge, :dismissible, true)}
             type="button"
             class="nudge-card__dismiss"
             phx-click={@on_dismiss}

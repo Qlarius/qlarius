@@ -22,6 +22,8 @@ defmodule Qlarius.Nudges do
   alias Qlarius.YouData.Traits.Trait
 
   @home_limit 6
+  @qai_popover_key "qai_connect_popover"
+  @qai_popover_dismiss_seconds 24 * 60 * 60
 
   @doc "Nudges to show on Home, most important first."
   def for_home(me_file, trait_count, now \\ DateTime.utc_now(), opts \\ []) do
@@ -34,7 +36,9 @@ defmodule Qlarius.Nudges do
     me_file
     |> context(trait_count, opts)
     |> Catalog.nudges()
-    |> Enum.filter(&visible?(Map.get(states, &1.key), now))
+    |> Enum.filter(fn nudge ->
+      not nudge.dismissible or visible?(Map.get(states, nudge.key), now)
+    end)
     |> Enum.sort_by(& &1.priority)
     |> Enum.take(@home_limit)
   end
@@ -96,7 +100,11 @@ defmodule Qlarius.Nudges do
   end
 
   @doc "Hides a nudge until its `return_after_days` pass, or for good when that is nil."
-  def dismiss(me_file_id, %Nudge{} = nudge, now \\ DateTime.utc_now()) do
+  def dismiss(me_file_id, nudge, now \\ DateTime.utc_now())
+
+  def dismiss(_me_file_id, %Nudge{dismissible: false}, _now), do: {:ok, :persistent}
+
+  def dismiss(me_file_id, %Nudge{} = nudge, now) do
     now = DateTime.truncate(now, :second)
 
     dismissed_until =
@@ -113,6 +121,39 @@ defmodule Qlarius.Nudges do
       on_conflict: [
         inc: [dismissed_count: 1],
         set: [dismissed_at: now, dismissed_until: dismissed_until, updated_at: now]
+      ],
+      conflict_target: [:me_file_id, :nudge_key]
+    )
+  end
+
+  @doc "Returns true while the Home Qai Connect popover is within its 24-hour dismissal window."
+  def qai_popover_dismissed?(me_file_id, now \\ DateTime.utc_now()) when is_integer(me_file_id) do
+    case Repo.one(
+           from n in MeFileNudge,
+             where: n.me_file_id == ^me_file_id and n.nudge_key == ^@qai_popover_key,
+             select: n.dismissed_until
+         ) do
+      %DateTime{} = until -> DateTime.compare(now, until) == :lt
+      _ -> false
+    end
+  end
+
+  @doc "Dismisses the Home Qai Connect auto-popover for 24 hours."
+  def dismiss_qai_popover(me_file_id, now \\ DateTime.utc_now()) when is_integer(me_file_id) do
+    now = DateTime.truncate(now, :second)
+    until = DateTime.add(now, @qai_popover_dismiss_seconds, :second)
+
+    %MeFileNudge{
+      me_file_id: me_file_id,
+      nudge_key: @qai_popover_key,
+      dismissed_at: now,
+      dismissed_until: until,
+      dismissed_count: 1
+    }
+    |> Repo.insert(
+      on_conflict: [
+        inc: [dismissed_count: 1],
+        set: [dismissed_at: now, dismissed_until: until, updated_at: now]
       ],
       conflict_target: [:me_file_id, :nudge_key]
     )

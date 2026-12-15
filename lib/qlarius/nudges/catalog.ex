@@ -33,7 +33,7 @@ defmodule Qlarius.Nudges.Catalog do
       meta: "AI-powered guides & alerts",
       href: "/text/qai",
       priority: 5,
-      return_after_days: 14
+      dismissible: false
     }
   end
 

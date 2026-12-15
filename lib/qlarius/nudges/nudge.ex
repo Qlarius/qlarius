@@ -22,7 +22,8 @@ defmodule Qlarius.Nudges.Nudge do
     :return_after_days,
     icon: "hero-sparkles",
     priority: 100,
-    complete_on_tap: false
+    complete_on_tap: false,
+    dismissible: true
   ]
 
   @type brand :: :qai | :youdata | :sponster | :tiqit
@@ -39,6 +40,7 @@ defmodule Qlarius.Nudges.Nudge do
           graphic_dark: String.t() | nil,
           priority: integer(),
           return_after_days: pos_integer() | nil,
-          complete_on_tap: boolean()
+          complete_on_tap: boolean(),
+          dismissible: boolean()
         }
 end

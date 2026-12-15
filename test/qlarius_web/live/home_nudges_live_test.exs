@@ -70,44 +70,16 @@ defmodule QlariusWeb.HomeNudgesLiveTest do
     assert has_element?(view, "#home-nudges-invite")
   end
 
-  test "tapping the Qai nudge opens the Message Qai popover and dismissing closes it", %{
-    conn: conn
-  } do
-    {:ok, view, _html} = live(conn, ~p"/home")
-    render_async(view)
-
-    refute has_element?(view, "#home-qai-connect-modal")
-
-    view |> element("#home-nudges-connect_qai_messaging .nudge-card__open") |> render_click()
-
-    assert has_element?(view, "#home-qai-connect-modal", "Message Qai")
-    assert has_element?(view, "#home-qai-connect-open-messages")
-
-    view |> element("#home-qai-connect-modal button", "Later") |> render_click()
-
-    refute has_element?(view, "#home-qai-connect-modal")
-    assert has_element?(view, "#home-nudges-invite")
-  end
-
-  test "followup Qai nudge opens as a dismissable Message Qai popover instead of an inline card",
+  test "unconnected user sees the Message Qai popover automatically regardless of followup flag, dismisses it for 24h, and keeps the persistent Qai nudge card",
        %{conn: conn} do
-    previous = Application.get_env(:qlarius, :task_first_followup)
-    Application.put_env(:qlarius, :task_first_followup, true)
-
-    on_exit(fn ->
-      if is_nil(previous),
-        do: Application.delete_env(:qlarius, :task_first_followup),
-        else: Application.put_env(:qlarius, :task_first_followup, previous)
-    end)
-
     {:ok, view, _html} = live(conn, ~p"/home")
     html = render_async(view)
 
     assert has_element?(view, "#home-qai-connect-modal", "Message Qai")
-
+    assert has_element?(view, "#home-qai-connect-open-messages")
     assert has_element?(view, "#home-nudges-connect_qai_messaging", "Connect with Qai")
+    refute has_element?(view, "#home-nudges-connect_qai_messaging .nudge-card__dismiss")
     assert html =~ ~s(src="/images/nudges/qai.svg")
-
     assert has_element?(view, "#home-nudges-tag_goal", "Reach 25 tags")
     refute html =~ "Power your AI"
     refute html =~ "home-product--qai"
@@ -117,26 +89,23 @@ defmodule QlariusWeb.HomeNudgesLiveTest do
     assert has_element?(view, "#home-nudges-connect_qai_messaging")
     assert has_element?(view, "#home-nudges-tag_goal")
 
+    # Reload stays dismissed for 24h, while the in-page Qai nudge remains and can reopen it.
     {:ok, reloaded, _html} = live(conn, ~p"/home")
     render_async(reloaded)
     refute has_element?(reloaded, "#home-qai-connect-modal")
     assert has_element?(reloaded, "#home-nudges-connect_qai_messaging")
-    assert has_element?(reloaded, "#home-nudges-tag_goal")
+
+    reloaded
+    |> element("#home-nudges-connect_qai_messaging .nudge-card__open")
+    |> render_click()
+
+    assert has_element?(reloaded, "#home-qai-connect-modal", "Message Qai")
   end
 
   test "open Message Qai popover flips live to connected on PubSub update", %{
     conn: conn,
     user: user
   } do
-    previous = Application.get_env(:qlarius, :task_first_followup)
-    Application.put_env(:qlarius, :task_first_followup, true)
-
-    on_exit(fn ->
-      if is_nil(previous),
-        do: Application.delete_env(:qlarius, :task_first_followup),
-        else: Application.put_env(:qlarius, :task_first_followup, previous)
-    end)
-
     me_file = Repo.preload(user, :me_file).me_file
 
     {:ok, view, _html} = live(conn, ~p"/home")
@@ -153,6 +122,7 @@ defmodule QlariusWeb.HomeNudgesLiveTest do
     Messaging.broadcast_connection_updated(connection)
 
     assert has_element?(view, "#home-qai-connect-modal", "We're connected")
+    refute has_element?(view, "#home-nudges-connect_qai_messaging")
 
     view |> element("#home-qai-connect-modal button", "Continue to Qadabra") |> render_click()
     refute has_element?(view, "#home-qai-connect-modal")

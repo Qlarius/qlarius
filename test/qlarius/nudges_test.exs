@@ -46,6 +46,20 @@ defmodule Qlarius.NudgesTest do
   } do
     alias Qlarius.Qai.Messaging.Connection
 
+    qai = nudge(me_file, "connect_qai_messaging")
+    assert qai.dismissible == false
+
+    # Stays visible even if dismissed or if a prior dismissal row exists.
+    assert {:ok, :persistent} = Nudges.dismiss(me_file.id, qai, @now)
+
+    Repo.insert!(%MeFileNudge{
+      me_file_id: me_file.id,
+      nudge_key: "connect_qai_messaging",
+      dismissed_at: @now,
+      dismissed_until: DateTime.add(@now, 14, :day),
+      dismissed_count: 1
+    })
+
     assert "connect_qai_messaging" in keys(Nudges.for_home(me_file, 3, @now))
 
     Repo.insert!(%Connection{
@@ -56,6 +70,15 @@ defmodule Qlarius.NudgesTest do
     })
 
     refute "connect_qai_messaging" in keys(Nudges.for_home(me_file, 3, @now))
+  end
+
+  test "dismiss_qai_popover hides the popover for exactly 24 hours", %{me_file: me_file} do
+    refute Nudges.qai_popover_dismissed?(me_file.id, @now)
+
+    {:ok, _} = Nudges.dismiss_qai_popover(me_file.id, @now)
+
+    assert Nudges.qai_popover_dismissed?(me_file.id, DateTime.add(@now, 23 * 60 + 59, :minute))
+    refute Nudges.qai_popover_dismissed?(me_file.id, DateTime.add(@now, 24, :hour))
   end
 
   test "the tag goal leaves once it is reached", %{me_file: me_file} do
