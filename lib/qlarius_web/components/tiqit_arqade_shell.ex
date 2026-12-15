@@ -252,6 +252,7 @@ defmodule QlariusWeb.Components.TiqitArqadeShell do
           id="tiqit-arqade-auth-sheet"
           show={@show_auth_sheet}
           surface={:on_qlink_page}
+          intro_context={:publisher}
           referral_context={@auth_referral_context}
           client_ip={@user_ip}
           connect_brand={@auth_sheet_connect_brand}

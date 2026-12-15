@@ -497,6 +497,31 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     assert_push_event(view, "qadabra:complete-auth-reconnect", %{navigate_to: "/home"})
   end
 
+  test "signup intro adapts copy for direct, publisher, and qlink entry contexts", %{conn: conn} do
+    {:ok, direct_view, _} = live(conn, ~p"/connect")
+    enter_phone(direct_view, "5550109201")
+    direct_html = verify(direct_view)
+
+    assert direct_html =~ "Let&#39;s set you up and fund your wallet."
+    assert direct_html =~ "connect to the entire Qadabra suite."
+
+    {:ok, pub_view, _} =
+      live(conn, ~p"/connect?origin_url=https://publisher.example/article/1")
+
+    enter_phone(pub_view, "5550109202")
+    pub_html = verify(pub_view)
+
+    assert pub_html =~ "get you right back to the great content you came for."
+    assert pub_html =~ "connects you here and anywhere else you see Qadabra."
+
+    {:ok, qlink_view, _} = live(conn, ~p"/connect?return_to=/@creator-demo")
+    enter_phone(qlink_view, "5550109203")
+    qlink_html = verify(qlink_view)
+
+    assert qlink_html =~ "get you right back to supporting this creator."
+    assert qlink_html =~ "connects you with creators and publishers anywhere you see Qadabra."
+  end
+
   defp insert_signup_traits do
     age = Qlarius.YouData.MeFiles.calculate_age(~D[1990-03-10]) |> to_string()
 

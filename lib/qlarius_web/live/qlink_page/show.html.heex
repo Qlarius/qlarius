@@ -366,6 +366,7 @@
             do: :on_qlinkin_bio,
             else: :on_qlink_page
         }
+        intro_context={:qlink}
         referral_context={@auth_referral_context}
         client_ip={assigns[:user_ip] || "0.0.0.0"}
         resume={assigns[:surface_resume]}

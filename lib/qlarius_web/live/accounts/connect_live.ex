@@ -40,12 +40,15 @@ defmodule QlariusWeb.ConnectLive do
         session["user_return_to"] || session[:user_return_to]
       )
 
+    intro_context = infer_intro_context(return_to, origin_url, popup?, signup_intent)
+
     socket =
       socket
       |> assign(:page_title, "Connect")
       |> assign(:return_to, return_to)
       |> assign(:content_origin_url, origin_url)
       |> assign(:popup?, popup?)
+      |> assign(:intro_context, intro_context)
       |> assign(:show_auth_sheet, true)
       |> assign(:auth_referral_context, referral_context)
       |> assign(:signup_intent, signup_intent)
@@ -95,6 +98,22 @@ defmodule QlariusWeb.ConnectLive do
     end
   end
 
+  defp infer_intro_context(return_to, origin_url, popup?, signup_intent) do
+    brand = is_map(signup_intent) && Map.get(signup_intent, "brand")
+
+    cond do
+      (is_binary(return_to) and String.starts_with?(return_to, "/@")) or brand == "qlink" ->
+        :qlink
+
+      popup? or is_binary(origin_url) or
+          (is_binary(return_to) and String.starts_with?(return_to, "/tiqit/")) ->
+        :publisher
+
+      true ->
+        :direct
+    end
+  end
+
   def render(assigns) do
     ~H"""
     <div id="connect-page" phx-hook="ConnectPage" class="min-h-screen flex flex-col bg-base-200/40">
@@ -112,6 +131,7 @@ defmodule QlariusWeb.ConnectLive do
         id="connect-auth-sheet"
         show={@show_auth_sheet}
         surface={:on_connect_page}
+        intro_context={@intro_context}
         referral_context={@auth_referral_context}
         signup_intent={@signup_intent}
         content_return_to={@return_to}

@@ -188,6 +188,13 @@ defmodule QlariusWeb.Components.AuthSheet do
       |> assign(:show, parent_show)
       |> assign(:surface, Map.get(assigns, :surface, socket.assigns[:surface]))
       |> assign(
+        :intro_context,
+        resolve_intro_context(
+          Map.get(assigns, :intro_context, socket.assigns[:intro_context]),
+          Map.get(assigns, :surface, socket.assigns[:surface])
+        )
+      )
+      |> assign(
         :referral_context,
         Map.get(assigns, :referral_context, socket.assigns[:referral_context])
       )
@@ -307,6 +314,16 @@ defmodule QlariusWeb.Components.AuthSheet do
   end
 
   defp normalize_connect_brand(_), do: :qadabra
+
+  defp resolve_intro_context(context, _surface) when context in [:direct, :publisher, :qlink],
+    do: context
+
+  defp resolve_intro_context(_context, :on_widget_standalone), do: :publisher
+
+  defp resolve_intro_context(_context, surface) when surface in [:on_qlink_page, :on_qlinkin_bio],
+    do: :qlink
+
+  defp resolve_intro_context(_context, _surface), do: :direct
 
   # Dev-routes-only: jump straight to the embedded content welcome so local
   # browsers can exercise AuthFinalize window.open without signup/OTP.
@@ -2031,7 +2048,11 @@ defmodule QlariusWeb.Components.AuthSheet do
   defp render_state(%{state: :signup_intro} = assigns) do
     ~H"""
     <div class="space-y-5">
-      <AuthSteps.signup_intro_panel mobile_number={@mobile_number} target={@myself} />
+      <AuthSteps.signup_intro_panel
+        mobile_number={@mobile_number}
+        target={@myself}
+        intro_context={@intro_context}
+      />
     </div>
     """
   end

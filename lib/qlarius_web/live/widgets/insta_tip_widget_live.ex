@@ -281,6 +281,7 @@ defmodule QlariusWeb.Widgets.InstaTipWidgetLive do
         id="insta-tip-auth-sheet"
         show={@show_auth_sheet}
         surface={:on_widget_standalone}
+        intro_context={:publisher}
         iframe_hint={true}
         referral_context={@auth_referral_context}
         client_ip={assigns[:user_ip] || "0.0.0.0"}

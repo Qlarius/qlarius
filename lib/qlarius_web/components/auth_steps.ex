@@ -166,8 +166,16 @@ defmodule QlariusWeb.Components.AuthSteps do
   """
   attr :mobile_number, :string, required: true
   attr :target, :any, required: true
+  attr :intro_context, :atom, default: :direct, values: [:direct, :publisher, :qlink]
 
   def signup_intro_panel(assigns) do
+    {lead_copy, detail_copy} = signup_intro_copy(assigns.intro_context)
+
+    assigns =
+      assigns
+      |> assign(:lead_copy, lead_copy)
+      |> assign(:detail_copy, detail_copy)
+
     ~H"""
     <div class="space-y-5">
       <div class="flex flex-col items-center gap-3 text-center">
@@ -186,10 +194,10 @@ defmodule QlariusWeb.Components.AuthSteps do
           <span class="whitespace-nowrap">{format_phone_number(@mobile_number)}</span> is new here!
         </h2>
         <p class="text-[15px] leading-snug text-base-content/70 md:text-base">
-          Let's set you up and fund your wallet.
+          {@lead_copy}
         </p>
         <p class="text-[15px] leading-snug text-base-content/70 md:text-base">
-          Going forward, your mobile number is all you need to connect to the entire Qadabra suite.
+          {@detail_copy}
         </p>
       </div>
 
@@ -895,6 +903,27 @@ defmodule QlariusWeb.Components.AuthSteps do
       nil -> ""
       %{name: name} -> name
     end
+  end
+
+  defp signup_intro_copy(:publisher) do
+    {
+      "Let's set you up, fund your wallet, and get you right back to the great content you came for.",
+      "Going forward, your mobile number connects you here and anywhere else you see Qadabra."
+    }
+  end
+
+  defp signup_intro_copy(:qlink) do
+    {
+      "Let's set you up, fund your wallet, and get you right back to supporting this creator.",
+      "Going forward, your mobile number connects you with creators and publishers anywhere you see Qadabra."
+    }
+  end
+
+  defp signup_intro_copy(_) do
+    {
+      "Let's set you up and fund your wallet.",
+      "Going forward, your mobile number is all you need to connect to the entire Qadabra suite."
+    }
   end
 
   @doc """
