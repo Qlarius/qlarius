@@ -51,11 +51,9 @@ defmodule QlariusWeb.AdsLiveTest do
       assert html =~ "No video ads available"
       assert html =~ ~s(href="/me_file_builder")
       assert html =~ "What the marks mean"
-      assert html =~ "Geo-based"
-      assert html =~ "(on zip code)"
-      assert html =~ "Directory ad"
-      assert html =~ "(demo)"
-      assert html =~ "(for cashout after Beta)"
+      assert html =~ "Zip-based"
+      assert html =~ "Directory demo ad"
+      assert html =~ "Cashable (post-Beta)"
       refute html =~ "ads-board__tabs"
     end
   end

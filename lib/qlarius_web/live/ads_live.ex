@@ -458,7 +458,7 @@ defmodule QlariusWeb.AdsLive do
             <.icon name="hero-map-pin-solid" class="size-5 text-blue-400" />
           </span>
           <span class="ads-legend__label">
-            Geo-based <span class="ads-legend__note">(on zip code)</span>
+            Zip-based
           </span>
         </li>
         <li class="ads-legend__item">
@@ -468,7 +468,7 @@ defmodule QlariusWeb.AdsLive do
             </span>
           </span>
           <span class="ads-legend__label">
-            Directory ad <span class="ads-legend__note">(demo)</span>
+            Directory demo ad
           </span>
         </li>
         <li class="ads-legend__item">
@@ -481,7 +481,7 @@ defmodule QlariusWeb.AdsLive do
             </span>
           </span>
           <span class="ads-legend__label">
-            Payable <span class="ads-legend__note">(for cashout after Beta)</span>
+            Cashable <span class="ads-legend__note">(post-Beta)</span>
           </span>
         </li>
       </ul>
