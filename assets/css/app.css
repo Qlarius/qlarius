@@ -2880,15 +2880,11 @@
   }
 
   .home-product {
-    @apply relative transition-colors;
+    @apply relative;
   }
 
   .home-product + .home-product {
     border-top: 1px solid var(--home-hair);
-  }
-
-  .home-product:hover {
-    background-color: color-mix(in oklab, var(--color-base-content) 3%, transparent);
   }
 
   .home-product:has(.home-product__link:focus-visible) {

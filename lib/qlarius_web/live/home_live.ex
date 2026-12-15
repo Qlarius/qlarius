@@ -441,10 +441,13 @@ defmodule QlariusWeb.HomeLive do
                       (is_integer(@review_trait_count) and @review_trait_count > 0) &&
                         "home-stat-grid--2"
                     ]}>
-                      <div class="home-stat">
+                      <.link
+                        navigate={~p"/me_file"}
+                        class="home-stat home-stat--interactive home-product__inner-link"
+                      >
                         <span class="home-stat__value">{@current_scope.trait_count}</span>
                         <span class="home-stat__label">tags</span>
-                      </div>
+                      </.link>
                       <.link
                         :if={is_integer(@review_trait_count) and @review_trait_count > 0}
                         navigate={~p"/me_file?#{[status: @review_status]}"}
@@ -478,16 +481,22 @@ defmodule QlariusWeb.HomeLive do
                   </:value>
                   <:stats>
                     <div class="home-stat-grid--2">
-                      <div class="home-stat">
+                      <.link
+                        navigate={~p"/ads"}
+                        class="home-stat home-stat--interactive home-product__inner-link"
+                      >
                         <span class="home-stat__value">{@current_scope.ads_count || 0}</span>
                         <span class="home-stat__label">ads</span>
-                      </div>
-                      <div class="home-stat">
+                      </.link>
+                      <.link
+                        navigate={~p"/ads"}
+                        class="home-stat home-stat--interactive home-product__inner-link"
+                      >
                         <span class="home-stat__value">
                           {format_usd(@current_scope.offered_amount)}
                         </span>
                         <span class="home-stat__label">offered</span>
-                      </div>
+                      </.link>
                     </div>
                   </:stats>
                 </.home_product>
@@ -601,7 +610,7 @@ defmodule QlariusWeb.HomeLive do
 
   # A phone row (chip, name, one figure) that becomes a card with full stats in
   # the three-column wide layout. The title link stretches over the whole block;
-  # inner links (Stash filters) sit above it.
+  # metric links sit above it so each figure gets the same hover as Stash.
   defp home_product(assigns) do
     ~H"""
     <div class={["home-product", "home-product--#{@brand}"]}>
