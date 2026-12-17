@@ -20,22 +20,13 @@ defmodule QlariusWeb.Admin.RecipientHTML do
   Copy/paste HTML for third-party sites. Loads the Sponster tipjar widget
   script, which injects a full-function bottom iframe (`/widgets/ads_ext/:split_code`).
 
-  Script URL follows the page hostname (localhost → local Phoenix, otherwise
-  production) so the same snippet works for local demosite testing and live
-  publisher pages.
+  The script host is the public app origin for the running environment
+  (`https://qadabra.app` in production, `https://localhost:4001` in dev).
   """
   def sponster_embed_code(%{split_code: split_code}) when is_binary(split_code) do
     """
     <div id="sponster-tipjar-widget" sponster-split-code="#{split_code}"></div>
-    <script>
-      (function () {
-        var host = window.location.hostname;
-        var base = (host === "localhost" || host === "127.0.0.1")
-          ? "https://localhost:4001"
-          : "https://qadabra.app";
-        document.write('<script src="' + base + '/sponster-tipjar-widget-ext-script.js"><\\/script>');
-      })();
-    </script>
+    <script src="#{Urls.public_app_url("/sponster-tipjar-widget-ext-script.js")}"></script>
     """
     |> String.trim()
   end
