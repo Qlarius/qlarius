@@ -338,11 +338,14 @@ defmodule QlariusWeb.CreatorDashboard.Show do
                       <p :if={@creator.bio in [nil, ""]} class="text-sm text-base-content/50">
                         No bio yet.
                       </p>
-                      <p class="text-sm text-base-content/70">
-                        Ad strip {Qlarius.Widgets.Theme.label(@creator.ad_strip_theme)} · Tip jar {Qlarius.Widgets.Theme.label(
-                          @creator.tip_jar_theme
-                        )} · Arqade {Qlarius.Widgets.Theme.label(@creator.arqade_theme)}
-                      </p>
+                      <div id="creator-widget-themes" class="flex flex-wrap items-center gap-2">
+                        <span class="mr-1 text-xs font-medium text-base-content/50">
+                          Widget themes
+                        </span>
+                        <.theme_chip label="Ad strip" theme={@creator.ad_strip_theme} />
+                        <.theme_chip label="Tip jar" theme={@creator.tip_jar_theme} />
+                        <.theme_chip label="Arqade" theme={@creator.arqade_theme} />
+                      </div>
                       <div class="grid max-w-md grid-cols-2 gap-3">
                         <.stat_tile label="Qlink pages" icon="hero-link">
                           {length(@creator.qlink_pages)}
@@ -623,6 +626,27 @@ defmodule QlariusWeb.CreatorDashboard.Show do
       "#{field} #{Enum.join(messages, ", ")}"
     end)
   end
+
+  attr :label, :string, required: true
+  attr :theme, :string, default: nil
+
+  defp theme_chip(assigns) do
+    assigns = assign(assigns, :theme, Qlarius.Widgets.Theme.normalize(assigns.theme))
+
+    ~H"""
+    <span class="inline-flex items-center gap-1.5 rounded-full border border-base-300 bg-base-200/50 py-1 pl-3 pr-1 text-xs">
+      <span class="text-base-content/70">{@label}</span>
+      <span class="inline-flex items-center gap-1 rounded-full bg-base-100 px-2 py-0.5 font-medium text-base-content shadow-sm ring-1 ring-base-300">
+        <.icon name={theme_icon(@theme)} class="size-3.5" />
+        {Qlarius.Widgets.Theme.label(@theme)}
+      </span>
+    </span>
+    """
+  end
+
+  defp theme_icon("light"), do: "hero-sun"
+  defp theme_icon("dark"), do: "hero-moon"
+  defp theme_icon(_), do: "hero-computer-desktop"
 
   attr :name, :string, default: nil
   attr :class, :any, default: nil
