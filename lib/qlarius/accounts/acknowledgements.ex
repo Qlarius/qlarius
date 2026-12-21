@@ -8,8 +8,8 @@ defmodule Qlarius.Accounts.Acknowledgements do
   alias Qlarius.YouData.Traits.Trait
 
   # App revision identifiers. Bump the corresponding version when the linked text changes.
-  @privacy %{url: "https://qadabra.co/app/privacy", version: "1"}
-  @terms %{url: "https://qadabra.co/app/terms", version: "1"}
+  @privacy %{url: "https://qadabra.co/docs/privacy-policy/", version: "1"}
+  @terms %{url: "https://qadabra.co/docs/consumer-terms/", version: "1"}
   @notice %{
     version: "1",
     title: "Tag to your comfort level",

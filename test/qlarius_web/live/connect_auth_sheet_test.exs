@@ -131,6 +131,19 @@ defmodule QlariusWeb.ConnectAuthSheetTest do
     click.("toggle_confirmation", %{"checked" => "true"})
     click.("submit_signup", %{})
     refute Repo.exists?(UserAcknowledgement)
+
+    assert has_element?(
+             view,
+             "a[href='#{Acknowledgements.privacy_policy().url}']",
+             "Privacy Policy"
+           )
+
+    assert has_element?(
+             view,
+             "a[href='#{Acknowledgements.terms().url}']",
+             "Terms of Service"
+           )
+
     click.("toggle_legal_confirmation", %{"checked" => "true"})
     click.("submit_signup", %{})
 
