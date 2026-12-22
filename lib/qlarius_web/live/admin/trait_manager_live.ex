@@ -1066,7 +1066,7 @@ defmodule QlariusWeb.Admin.TraitManagerLive do
           field={@form[:nudge_text]}
           type="textarea"
           label="Nudge"
-          placeholder="This helps you see more relevant offers"
+          placeholder="Your tastes may have changed since you skipped this one."
         />
         <p class="text-xs text-base-content/60">
           Shown once in the Builder after a skip passes the ripen days. Leave blank to stay quiet.

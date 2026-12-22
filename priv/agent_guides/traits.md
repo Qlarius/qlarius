@@ -59,7 +59,10 @@ children, the survey question, and the answers in one transaction.
 - `mode`: `create` or `reform` (reform needs `parent.id`).
 - `parent`: `trait_name`, `input_type` (`single_select` or `multi_select`),
   `trait_category_id` or `category_name_hint`, `has_search_filter`.
-- `survey_question.text`: the question people see.
+- `parent.builder_headline` and `parent.builder_description`: the
+  conversational version of the question for the Builder card. Write both for
+  every new parent. See "Builder cards" for the style.
+- `survey_question.text`: the full question, shown in the Edit Tag window.
 - `children[]`: `trait_name`, `survey_answer_text`, `display_order`, and `id`
   when reforming an existing child.
 - `children[].is_exclusive`: optional warning flag for non-skip answers like "None".
@@ -377,7 +380,7 @@ order because they have no direction.
 `PATCH /api/admin/traits/bulk_rules`
 
 ```json
-{"items": [{"trait_id": 1, "ideal_min_tags": 2, "nudge_text": "This helps you see more relevant offers"}], "dry_run": false}
+{"items": [{"trait_id": 1, "ideal_min_tags": 2, "nudge_text": "Your tastes may have changed since you skipped this one."}], "dry_run": false}
 ```
 
 Same rules as a single parent PATCH. A missing field is kept. `null` clears
@@ -407,10 +410,11 @@ actual changes, including resets to zero.
 
 ## Nudges
 
-`nudge_text` on a parent is one plain sentence about why the answer helps,
-such as "This helps you see more relevant offers". After a skip ages past
-`ripen_days`, the Builder shows that sentence once. A later save of the
-skip can earn one more showing after it ripens again. Leave `nudge_text`
+`nudge_text` on a parent is one plain sentence about why the tag is worth
+another look, such as "Your tastes may have changed since you skipped this
+one." Like card text, it never promises ads, offers or money. After a skip
+ages past `ripen_days`, the Builder shows that sentence once. A later save of
+the skip can earn one more showing after it ripens again. Leave `nudge_text`
 blank to stay quiet. People can always skip again.
 
 Set `skip_exempt` on a parent that must be answered, so it never receives
@@ -429,7 +433,7 @@ parents at once with `PATCH /api/admin/traits/bulk_rules`.
   text.
 - `builder_description` (up to 160 characters): one supporting line. Use "tag"
   as noun and verb. Never promise ads, offers or money for an answer, and never
-  hint at which answer is wanted.
+  hint at which answer is wanted. Blank shows a standard line.
 - `builder_enabled`: `false` keeps the parent out of suggestions. People can
   still find it in the Index and in search.
 
@@ -457,12 +461,28 @@ Changes appear in the audit log as `rules`.
 
 Writing style:
 
+- Rewrite the survey question the way a friend would ask it. Keep its meaning
+  and its scope, such as "currently" or "in your household", when the answers
+  depend on it.
 - Ask one natural question. No "Select all that apply" or "Which of the
   following".
+- Put what the headline drops, such as a time frame or "more than one is fine",
+  in the description, and only if it helps someone answer.
+- One card is one tag, however many values it holds. Say "tag" for the card, and
+  "tags" only for several cards.
 - Never "tell us" or "get to know you". People are building their own data, not
   disclosing it to anyone.
 - For health, money, faith, politics and identity, be plain and neutral. No
   jokes, and make it clear the tag is optional.
+
+Before and after:
+
+| Survey question | `builder_headline` | `builder_description` |
+| --- | --- | --- |
+| Which of the following coffee-based drinks do you enjoy? (Select all that apply.) | What's your coffee shop order? | Tag every drink you enjoy. |
+| Indicate the type of your current home/residence. | What kind of place do you live in? | Apartment, house, dorm or something else. |
+| Which of these video game console platforms are used regularly by someone in your household? | Which game consoles does your household play? | Tag every one that gets regular use. |
+| Which of the choices below best describes your current political party affiliation or preference? | Do you identify with a political party? | Only add this if you want it in your MeFile. |
 
 The first full set of copy is in `priv/trait_copy/builder_headlines.json`,
 ready to send as the body of that request.

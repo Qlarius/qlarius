@@ -20,8 +20,10 @@ These are history, not implementation guidance.
 
 - "Tag" is both the noun and the verb: "Add tag", "Edit tag", "Want to tag something else?"
 - One card is one tag, however many values it holds. Use "tags" only for several cards or topics.
-- Card questions are natural questions: "How do you usually get around? Tags you
-  add can help pull more relevant sponsors for you."
+- Card questions are natural questions: "How do you usually get around?" A card
+  with no description of its own says "Add it now, change it whenever you like."
+  This replaces the feedback's line about more relevant sponsors, so that no card
+  links an answer to offers.
 - Saves are confirmed as ownership: "Nice! Tag saved to your MeFile."
 
 ## Progress and payouts

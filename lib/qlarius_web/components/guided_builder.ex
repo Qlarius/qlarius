@@ -17,7 +17,7 @@ defmodule QlariusWeb.Components.GuidedBuilder do
   alias Qlarius.YouData.TagRecommendations.Deck
 
   @sensitive_description "Add it only if it's worth it to you. You can remove it anytime."
-  @default_description "Tags you add can help pull more relevant sponsors for you."
+  @default_description "Add it now, change it whenever you like."
 
   attr :active, :atom, required: true
 
