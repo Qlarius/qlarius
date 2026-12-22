@@ -102,7 +102,7 @@ defmodule Qlarius.NudgesTest do
 
     essentials = nudge(me_file, "essentials")
     assert essentials.meta == "0 of 1 tagged"
-    assert essentials.href == "/me_file_builder?survey_id=#{survey_id}"
+    assert essentials.href == "/me_file_builder"
 
     insert_tag!(me_file, child, "Dog")
 

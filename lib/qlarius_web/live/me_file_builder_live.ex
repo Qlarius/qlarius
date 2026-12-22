@@ -9,10 +9,13 @@ defmodule QlariusWeb.MeFileBuilderLive do
   alias Qlarius.YouData.Traits
   alias Qlarius.YouData.QualityConfirmations
   alias Qlarius.YouData.TagQuality
+  alias Qlarius.YouData.TagRecommendations.Rollout
   alias Qlarius.YouData.TraitNudges
+  alias QlariusWeb.Live.Helpers.GuidedTagging
   alias QlariusWeb.Live.Helpers.TagSensitivity
   alias QlariusWeb.Live.Helpers.ZipCodeLookup
 
+  import QlariusWeb.Components.GuidedBuilder
   import QlariusWeb.MeFileHTML
   import QlariusWeb.PWAHelpers
 
@@ -27,7 +30,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
     <div id="mefilebuilder-pwa-detect" phx-hook="HiPagePWADetect">
       <Layouts.mobile
         {assigns}
-        title="Tag Index"
+        title={if @builder_view == :builder, do: "Builder", else: "Tag Index"}
         slide_over_active={@editing}
         slide_over_title={(@survey_in_edit && @survey_in_edit.name) || "Survey"}
       >
@@ -37,7 +40,8 @@ defmodule QlariusWeb.MeFileBuilderLive do
             me_file_id={@current_scope.user.me_file.id}
             selected_ids={@selected_child_trait_ids || []}
             show_modal={@show_modal}
-            show_sensitivity_notice={@show_sensitivity_notice}
+            sensitivity_prompt={@sensitivity_prompt}
+            very_personal={if @builder_view == :builder, do: @guided.very_personal}
             show_delete_confirm={@show_delete_confirm}
             show_skip_conflict={@show_skip_conflict}
             show_empty_selection={@show_empty_selection}
@@ -127,8 +131,8 @@ defmodule QlariusWeb.MeFileBuilderLive do
             search_name="q"
             search_form_id="builder-trait-search"
             search_input_id="builder-trait-search-input"
-            search_label="Search topics and tags"
-            search_placeholder="Topics and tags"
+            search_label="Search tags"
+            search_placeholder="Find a tag"
             search_debounce="100"
           />
           <.mefile_floating_toolbar
@@ -141,9 +145,15 @@ defmodule QlariusWeb.MeFileBuilderLive do
           />
         </:floating_actions>
 
+        <.builder_view_switch :if={@builder_mode == :guided} active={@builder_view} />
+
         <Layouts.mobile_page_intro class=" text-xl !mb-6 min-w-0">
-          Tap a topic to add or update tags.
+          {if @builder_view == :builder,
+            do: "Build your MeFile, one tag at a time.",
+            else: "Tap any row to add or edit tags."}
         </Layouts.mobile_page_intro>
+
+        <p id="builder-save-status" role="status" class="guided-status">{@save_message}</p>
 
         <%!-- Hidden while a survey is open: that survey already owns the
              trait-card ids the strobe looks up. --%>
@@ -160,7 +170,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
           </:loading>
           <:failed>
             <p class="mobile-page-intro text-center py-8">
-              Couldn't search topics. Try again.
+              Couldn't search tags. Try again.
             </p>
           </:failed>
           <%!-- A later keystroke keeps these rows (assign_async does) and fades
@@ -178,13 +188,23 @@ defmodule QlariusWeb.MeFileBuilderLive do
           </div>
         </.async_result>
 
-        <.async_result :let={index} :if={not searchable?(@trait_search)} assign={@index}>
+        <.guided_builder
+          :if={@builder_view == :builder and not searchable?(@trait_search)}
+          guided={@guided}
+          review_count={review_count(@index)}
+        />
+
+        <.async_result
+          :let={index}
+          :if={@builder_view == :index and not searchable?(@trait_search)}
+          assign={@index}
+        >
           <:loading>
             <.builder_index_skeleton />
           </:loading>
           <:failed>
             <p class="mobile-page-intro text-center py-8">
-              Couldn't load your topics. Try refreshing.
+              Couldn't load your tags. Try refreshing.
             </p>
           </:failed>
 
@@ -255,7 +275,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
                       </div>
                       <.link
                         :if={related_query(entry)}
-                        patch={~p"/me_file_builder?#{[q: related_query(entry)]}"}
+                        patch={builder_path(@builder_mode, @builder_view, q: related_query(entry))}
                         class="qai-suggestion__related"
                       >
                         Related
@@ -339,6 +359,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
     socket =
       socket
       |> assign(:current_path, "/me_file_builder")
+      |> assign(:hold_offer_stats, true)
       |> assign_async(:index, fn -> {:ok, %{index: load_index(me_file_id)}} end)
       |> assign(:editing, false)
       |> assign(:active_survey_id, nil)
@@ -347,7 +368,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
       |> assign(:trait_in_edit_values, [])
       |> assign(:selected_child_trait_ids, [])
       |> assign(:show_modal, false)
-      |> assign(:show_sensitivity_notice, false)
+      |> assign(:sensitivity_prompt, nil)
       |> assign(:show_delete_confirm, false)
       |> assign(:show_skip_conflict, false)
       |> assign(:show_empty_selection, false)
@@ -362,10 +383,12 @@ defmodule QlariusWeb.MeFileBuilderLive do
       |> assign(:chat_note, nil)
       |> assign(:tag_modal_mode, "edit")
       |> assign(:tag_quality, TagQuality.for_me_file(me_file_id))
-      |> assign(
-        :nudges,
-        TraitNudges.due(me_file_id, DateTime.utc_now(), record: connected?(socket))
-      )
+      |> assign(:nudges, TraitNudges.due(me_file_id))
+      |> assign(:nudges_recorded?, false)
+      |> assign(:builder_mode, Rollout.builder_mode())
+      |> assign(:builder_view, :index)
+      |> assign(:save_message, nil)
+      |> GuidedTagging.init()
       |> assign_tag_display_mode()
       |> ZipCodeLookup.initialize_zip_lookup_assigns()
       |> init_pwa_assigns(session)
@@ -373,19 +396,59 @@ defmodule QlariusWeb.MeFileBuilderLive do
     {:ok, socket, temporary_assigns: [survey_to_open: nil]}
   end
 
-  # ?survey_id= opens a survey, ?q= fills the search, ?trait_id= opens that
+  # ?view=index shows the Index, ?survey_id= opens a survey, ?q= fills the search, ?trait_id= opens that
   # trait's editor directly, and ?suggestion= opens a suggestion's editor
   # (links from Qai land here).
   def handle_params(params, _url, socket) do
     socket =
       socket
+      |> assign(:builder_view, builder_view(socket.assigns.builder_mode, params))
       |> maybe_open_survey(parse_id(params["survey_id"]))
       |> maybe_search(params["q"])
       |> maybe_open_trait(parse_id(params["trait_id"]))
       |> maybe_open_suggestion(parse_id(params["suggestion"]))
+      |> sync_visible()
 
     {:noreply, socket}
   end
+
+  defp builder_view(:guided, %{"view" => "index"}), do: :index
+  defp builder_view(:guided, _params), do: :builder
+  defp builder_view(:index, _params), do: :index
+
+  # The Index needs naming in the URL only while Builder is the default.
+  defp builder_path(mode, view, params \\ []) do
+    params = if mode == :guided and view == :index, do: [{:view, "index"} | params], else: params
+    ~p"/me_file_builder?#{params}"
+  end
+
+  defp own_path(socket), do: builder_path(socket.assigns.builder_mode, socket.assigns.builder_view)
+
+  # Whatever just came into view: load the guided cards the first time they
+  # are needed, count their showing, and use up a Skip nudge only when a list
+  # that prints it is on screen.
+  defp sync_visible(socket) do
+    socket
+    |> GuidedTagging.sync(guided_visible?(socket))
+    |> record_visible_nudges()
+  end
+
+  defp guided_visible?(%{assigns: assigns}) do
+    assigns.builder_view == :builder and not assigns.editing and
+      not searchable?(assigns.trait_search)
+  end
+
+  defp record_visible_nudges(socket) do
+    if connected?(socket) and not socket.assigns.nudges_recorded? and nudges_visible?(socket) do
+      me_file_id = socket.assigns.current_scope.user.me_file.id
+      TraitNudges.record_shown(me_file_id, Map.keys(socket.assigns.nudges))
+      assign(socket, :nudges_recorded?, true)
+    else
+      socket
+    end
+  end
+
+  defp nudges_visible?(socket), do: not guided_visible?(socket)
 
   defp maybe_open_survey(socket, nil), do: socket
   defp maybe_open_survey(socket, survey_id), do: open_survey(socket, survey_id)
@@ -395,7 +458,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
     socket
     |> assign(:show_trait_search, false)
     |> assign_trait_search("")
-    |> push_patch(to: ~p"/me_file_builder")
+    |> push_patch(to: own_path(socket))
   end
 
   defp maybe_search(socket, q) when is_binary(q) and q != "" do
@@ -470,7 +533,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
 
   def handle_event("open_edit", %{"id" => id}, socket) do
     {survey_id, _} = Integer.parse(to_string(id))
-    {:noreply, open_survey(socket, survey_id)}
+    {:noreply, socket |> open_survey(survey_id) |> sync_visible()}
   end
 
   def handle_event("open_suggestion", %{"id" => id}, socket) do
@@ -504,14 +567,32 @@ defmodule QlariusWeb.MeFileBuilderLive do
   end
 
   def handle_event("trait_search", %{"q" => q}, socket) do
-    {:noreply, assign_trait_search(socket, q)}
+    {:noreply, socket |> assign_trait_search(q) |> sync_visible()}
   end
 
   def handle_event("clear_trait_search", _params, socket) do
     {:noreply,
      socket
      |> assign_trait_search("")
-     |> push_patch(to: ~p"/me_file_builder")}
+     |> push_patch(to: own_path(socket))}
+  end
+
+  def handle_event("set_builder_view", %{"mode" => mode}, socket) when mode in ~w(builder index) do
+    view = if mode == "index", do: :index, else: :builder
+    {:noreply, push_patch(socket, to: builder_path(socket.assigns.builder_mode, view))}
+  end
+
+  def handle_event("guided_open", %{"id" => id}, socket) do
+    id = parse_id(id)
+
+    if GuidedTagging.card?(socket, id),
+      do: {:noreply, socket |> open_trait_editor(id) |> GuidedTagging.ask_very_personal(id)},
+      else: {:noreply, socket}
+  end
+
+  def handle_event("guided_" <> _ = event, params, socket) do
+    socket = assign(socket, :save_message, nil)
+    {:noreply, event |> GuidedTagging.handle_event(parse_id(params["id"]), socket) |> sync_visible()}
   end
 
   def handle_event("open_trait", %{"id" => id}, socket) do
@@ -525,7 +606,8 @@ defmodule QlariusWeb.MeFileBuilderLive do
     {:noreply,
      socket
      |> assign(editing: false, active_survey_id: nil)
-     |> assign(:survey_in_edit, nil)}
+     |> assign(:survey_in_edit, nil)
+     |> sync_visible()}
   end
 
   def handle_event("edit_tags", %{"id" => trait_id}, socket) do
@@ -544,7 +626,8 @@ defmodule QlariusWeb.MeFileBuilderLive do
      |> assign(:show_modal, false)
      |> assign(:show_delete_confirm, false)
      |> assign(:show_skip_conflict, false)
-     |> assign(:show_empty_selection, false)}
+     |> assign(:show_empty_selection, false)
+     |> GuidedTagging.focus_card(socket.assigns.trait_in_edit)}
   end
 
   def handle_event("request_delete_confirm", _params, socket) do
@@ -692,7 +775,9 @@ defmodule QlariusWeb.MeFileBuilderLive do
             |> assign(:survey_in_edit, survey_in_edit)
             |> assign(:show_modal, false)
             |> assign(:show_delete_confirm, false)
+            |> assign(:save_message, nil)
             |> assign_tag_quality()
+            |> GuidedTagging.tags_changed(trait_id)
             |> push_event("animate_trait", %{
               trait_id: trait_id,
               delay_ms: 250,
@@ -702,6 +787,10 @@ defmodule QlariusWeb.MeFileBuilderLive do
           {:noreply, socket}
       end
     end
+  end
+
+  def handle_async(:guided, result, socket) do
+    {:noreply, socket |> GuidedTagging.loaded(result) |> sync_visible()}
   end
 
   def handle_info({:clear_skip_conflict, token}, socket) do
@@ -725,6 +814,8 @@ defmodule QlariusWeb.MeFileBuilderLive do
   defp persist_builder_tags(socket, trait_id, child_trait_ids) do
     had_suggestion =
       Suggestions.pending_for_trait?(socket.assigns.current_scope.user.me_file.id, trait_id)
+
+    before = MeFiles.real_tags(socket.assigns.current_scope.user.me_file.id, trait_id)
 
     case MeFiles.create_replace_mefile_tags(
            socket.assigns.current_scope.user.me_file.id,
@@ -765,6 +856,8 @@ defmodule QlariusWeb.MeFileBuilderLive do
         |> assign(:show_delete_confirm, false)
         |> assign(:show_skip_conflict, false)
         |> assign_tag_quality()
+        |> GuidedTagging.saved(trait_id, before)
+        |> sync_visible()
         |> push_event("animate_trait", %{
           trait_id: trait_id,
           delay_ms: 250,
@@ -779,7 +872,9 @@ defmodule QlariusWeb.MeFileBuilderLive do
 
     socket
     |> assign(:tag_quality, TagQuality.for_me_file(me_file_id))
-    |> assign(:nudges, TraitNudges.due(me_file_id, DateTime.utc_now(), record: true))
+    |> assign(:nudges, TraitNudges.due(me_file_id))
+    |> assign(:nudges_recorded?, false)
+    |> record_visible_nudges()
   end
 
   defp modal_skip_child(%{skip_exempt: true}), do: nil
@@ -1041,7 +1136,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
       </div>
       <div class="builder-results__cards">
         <p :if={@parent_traits == []} class="builder-results__empty">
-          No topics match "{@trait_search}".
+          No tags match "{@trait_search}".
         </p>
         <.traits_frame :if={@parent_traits != []} tag_display_mode={@tag_display_mode}>
           <.parent_traits_display
@@ -1175,7 +1270,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
       id="builder-index-skeleton"
       class="builder-index pt-2"
       aria-busy="true"
-      aria-label="Loading topics"
+      aria-label="Loading tags"
     >
       <section :for={rows <- [3, 2, 4, 2, 3, 2]} class="mefile-category" aria-hidden="true">
         <div class="mefile-category__head">
@@ -1239,6 +1334,9 @@ defmodule QlariusWeb.MeFileBuilderLive do
         surveys != [],
         do: %{category | surveys: surveys}
   end
+
+  defp review_count(%AsyncResult{result: %{suggested_traits: traits}}), do: length(traits)
+  defp review_count(_index), do: 0
 
   defp survey_question_total(%{survey_stats: {_answered, total}}), do: total
   defp survey_question_total(_survey), do: 0

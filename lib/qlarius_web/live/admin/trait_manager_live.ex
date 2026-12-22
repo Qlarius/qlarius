@@ -1072,6 +1072,28 @@ defmodule QlariusWeb.Admin.TraitManagerLive do
           Shown once in the Builder after a skip passes the ripen days. Leave blank to stay quiet.
         </p>
 
+        <.input
+          field={@form[:builder_headline]}
+          type="text"
+          label="Builder card question"
+          placeholder="How do you usually get around?"
+          maxlength="90"
+        />
+        <p class="text-xs text-base-content/60">
+          Short and conversational. Leave blank to show the survey question.
+        </p>
+        <.input
+          field={@form[:builder_description]}
+          type="text"
+          label="Builder card supporting line"
+          maxlength="160"
+        />
+        <.input
+          field={@form[:builder_enabled]}
+          type="checkbox"
+          label="Suggest in Builder"
+        />
+
         <div class="mt-4 grid grid-cols-2 gap-x-3">
           <p class="col-span-2 mb-1 text-xs font-medium text-base-content/70">
             Honest answer count

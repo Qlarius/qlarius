@@ -2,6 +2,7 @@ defmodule QlariusWeb.Components.CustomComponentsMobile do
   use QlariusWeb, :html
 
   alias Qlarius.Accounts.Scope
+  alias Qlarius.YouData.TagRecommendations.Rollout
 
   @doc """
   A styled toggle switch for Phoenix LiveView state.
@@ -202,7 +203,7 @@ defmodule QlariusWeb.Components.CustomComponentsMobile do
                     HINT: Don't spend too much time on this now. 5 minutes or so is plenty to get started.
                   </span>
                   <span class="block mt-2">
-                    Start with the "ESSENTIALS" - a bucket of highest-value tags. You can always come back to add tags later and over time.
+                    Start with the "ESSENTIALS" - a good first set of tags. You can always come back to add tags later and over time.
                   </span>
                 </p>
               </div>
@@ -576,8 +577,11 @@ defmodule QlariusWeb.Components.CustomComponentsMobile do
       "/me_file" when few_tags? ->
         %{screen: :me_file, logo: "/images/YouData_logo_color_horiz.svg"}
 
+      # The guided Builder already leads with Essentials, and this box would
+      # cover its cards.
       "/me_file_builder" when few_tags? ->
-        %{screen: :tagger, logo: "/images/YouData_logo_color_horiz.svg"}
+        if Rollout.builder_mode() == :index,
+          do: %{screen: :tagger, logo: "/images/YouData_logo_color_horiz.svg"}
 
       "/ads" when balance_zero? ->
         %{screen: :ads, logo: "/images/Sponster_logo_color_horiz.svg"}

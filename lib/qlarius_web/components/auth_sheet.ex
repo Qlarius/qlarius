@@ -2192,11 +2192,7 @@ defmodule QlariusWeb.Components.AuthSheet do
         :embedded
       end
 
-    essentials_href =
-      case assigns.essentials_survey_id do
-        id when is_integer(id) -> "/me_file_builder?survey_id=#{id}"
-        _ -> "/me_file_builder"
-      end
+    essentials_href = SignupIntent.essentials_path(assigns.essentials_survey_id)
 
     assigns =
       assigns

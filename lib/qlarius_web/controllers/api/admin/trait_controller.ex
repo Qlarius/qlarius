@@ -1,6 +1,7 @@
 defmodule QlariusWeb.Api.Admin.TraitController do
   use QlariusWeb, :controller
 
+  alias Qlarius.YouData.TagRecommendations
   alias Qlarius.YouData.TraitBulk
   alias Qlarius.YouData.TraitDesign
   alias Qlarius.YouData.TraitGuards
@@ -20,6 +21,13 @@ defmodule QlariusWeb.Api.Admin.TraitController do
         include_inactive: truthy?(params["include_inactive"])
       )
 
+    parents =
+      if truthy?(params["missing_builder_headline"]),
+        do: Enum.filter(parents, &is_nil(&1.builder_headline)),
+        else: parents
+
+    questions = TagRecommendations.question_texts(Enum.map(parents, & &1.id))
+
     json(conn, %{
       traits:
         Enum.map(parents, fn trait ->
@@ -35,7 +43,11 @@ defmodule QlariusWeb.Api.Admin.TraitController do
             meta_2: trait.meta_2,
             meta_3: trait.meta_3,
             has_search_filter: trait.has_search_filter,
-            search_terms: trait.search_terms
+            search_terms: trait.search_terms,
+            question_text: TagRecommendations.plain_text(questions[trait.id]),
+            builder_headline: trait.builder_headline,
+            builder_description: trait.builder_description,
+            builder_enabled: trait.builder_enabled
           }
         end)
     })
@@ -355,6 +367,7 @@ defmodule QlariusWeb.Api.Admin.TraitController do
     |> put_search_terms(params)
     |> put_quality(params)
     |> put_parent_controls(params)
+    |> TraitDesign.put_builder_text(params)
   end
 
   defp put_parent_controls(attrs, params) do

@@ -298,7 +298,7 @@ defmodule Qlarius.Qai.MessagingTest do
 
       [link_bubble, prose | _] = msgs
       assert prose.content =~ "Sign in or create your Qadabra account in under 2 minutes"
-      assert prose.content =~ "Click above."
+      assert prose.content =~ "Tap above to"
       refute prose.content =~ "http"
       refute String.downcase(prose.content) =~ "don't recognize"
       refute String.downcase(prose.content) =~ "not registered"
@@ -328,7 +328,7 @@ defmodule Qlarius.Qai.MessagingTest do
       refute welcome_bubble.content =~ "http"
       assert vcard_bubble.kind == :vcard
       assert kickoff_bubble.content =~ "1 Sponster ad offering $3.91"
-      assert kickoff_bubble.content =~ "Click above."
+      assert kickoff_bubble.content =~ "Tap above to"
       refute kickoff_bubble.content =~ "~$"
       assert kickoff_bubble.content =~ "Later"
       refute kickoff_bubble.content =~ "http"
@@ -381,7 +381,7 @@ defmodule Qlarius.Qai.MessagingTest do
       assert Enum.at(outbound, 1).media_url =~ "/qai/contact.vcf"
       assert Enum.at(outbound, 2).content =~ ~r|^https?://[^/]+/go/|
       assert Enum.at(outbound, 3).content =~ "Later"
-      assert Enum.at(outbound, 3).content =~ "Click above."
+      assert Enum.at(outbound, 3).content =~ "Tap above to"
 
       # PAUSE command disables alerts
       assert :ok =
@@ -569,7 +569,7 @@ defmodule Qlarius.Qai.MessagingTest do
       assert welcome.content =~ "Yo #{proxy.alias}"
       assert vcard.kind == :vcard
       assert kickoff.content =~ "[Proxy: @#{proxy.alias}]"
-      assert kickoff.content =~ "Click above."
+      assert kickoff.content =~ "Tap above to"
       assert link_card.content =~ ~r|^https?://[^/]+/go/|
     end
 
@@ -704,7 +704,7 @@ defmodule Qlarius.Qai.MessagingTest do
       assert Agent.get(step, & &1) == 2
       confirmation_reply = List.last(Local.list_messages(phone)).content
       assert confirmation_reply =~ "Tagged Pets: Dog in your MeFile."
-      assert confirmation_reply =~ "switching gears" or confirmation_reply =~ "While we're on"
+      assert confirmation_reply =~ "in your MeFile.\n\n"
 
       # Natural short confirmations like "yes add it" are accepted, while questions/injections are not
       assert Qlarius.Qai.Messaging.Tools.affirmative_confirmation?("yes add it")
@@ -1144,7 +1144,7 @@ defmodule Qlarius.Qai.MessagingTest do
       assert length(messages) == 2
       [link_bubble, prose] = messages
       assert prose.content =~ "$1.50"
-      assert prose.content =~ "Click above."
+      assert prose.content =~ "Tap above to"
       refute prose.content =~ "($"
       refute prose.content =~ "http"
       assert link_bubble.content =~ ~r|^https?://[^/]+/go/ads$|
@@ -1270,7 +1270,7 @@ defmodule Qlarius.Qai.MessagingTest do
       [link_bubble, alert] = Local.list_messages(admin_phone)
       assert alert.content =~ "[Proxy: @#{active_proxy.alias}]"
       assert alert.content =~ "$2.25"
-      assert alert.content =~ "Click above."
+      assert alert.content =~ "Tap above to"
       refute alert.content =~ "($"
       refute alert.content =~ "http"
       refute alert.content =~ "$9.99"
@@ -1325,7 +1325,7 @@ defmodule Qlarius.Qai.MessagingTest do
       refute bubble_1 =~ "[Proxy:"
 
       assert bubble_2 ==
-               "Ha, it is! Might be easiest to knock it out in the app — just tap what fits and come back when done.\n\nClick above.\n\n[Proxy: @big-bend-male]"
+               "Ha, it is! Might be easiest to knock it out in the app — just tap what fits and come back when done.\n\nTap above to add your tags.\n\n[Proxy: @big-bend-male]"
     end
 
     test "cleans parenthesized URLs and keeps messages without internal URLs as a single bubble" do
@@ -1339,7 +1339,7 @@ defmodule Qlarius.Qai.MessagingTest do
                )
 
       assert b1 =~ ~r|^https?://[^/]+/go/warnings$|
-      assert b2 == "Too many tags — trim in app or reply Confirm all.\n\nClick above."
+      assert b2 == "Too many tags — trim in app or reply Confirm all.\n\nTap above to review your tags."
 
       assert ["Tagged Daily Diet: Balanced in your MeFile."] =
                Messaging.prepare_outbound_messages(
@@ -1356,7 +1356,37 @@ defmodule Qlarius.Qai.MessagingTest do
                )
 
       assert c1 =~ ~r|^https?://[^/]+/go/connectors$|
-      assert c2 == "Link Claude via MeCP so I stay your private source.\n\nClick above."
+      assert c2 == "Link Claude via MeCP so I stay your private source.\n\nTap above to open it."
+    end
+  end
+
+  describe "prepare_outbound_messages/3 chat preview" do
+    setup do
+      %{user: %Qlarius.Accounts.User{id: 1, alias: "alex"}}
+    end
+
+    test "every link reply puts the card first and ends in words with one cue", %{user: user} do
+      for {text, cue} <- [
+            {"Want to add a tag?\nhttps://qadabra.app/go/mefile", "Tap above to add your tags."},
+            {"https://qadabra.app/go/ads", "Tap above to see your ads."},
+            {"Tap above to pick a tag.\nhttps://qadabra.app/go/mefile", "Tap above to pick a tag."},
+            {"Tap the link below to finish.\nhttps://qadabra.app/go/mefile",
+             "Tap the link above to finish."}
+          ] do
+        assert [card, last] = Messaging.prepare_outbound_messages(text, user, user)
+        assert card =~ ~r|^https?://[^/]+/go/|
+        assert String.ends_with?(last, cue)
+        refute last =~ "http"
+        assert length(Regex.scan(~r/above/i, last)) == 1
+      end
+    end
+
+    test "keeps one choice per line and blank lines between parts", %{user: user} do
+      text =
+        "Nice! Tagged Pets: Dog in your MeFile.\n\nWant to tag something else?\n\n- Diet\n- Commute\n\nReply with one.\nhttps://qadabra.app/go/mefile"
+
+      assert [_card, last] = Messaging.prepare_outbound_messages(text, user, user)
+      assert last =~ "MeFile.\n\nWant to tag something else?\n\n- Diet\n- Commute\n\nReply with one."
     end
   end
 
@@ -1702,7 +1732,7 @@ defmodule Qlarius.Qai.MessagingTest do
 
       [invite_link, invite] = Local.list_messages(unreg_phone)
       assert invite.content =~ "Sign in or create your Qadabra account"
-      assert invite.content =~ "Click above."
+      assert invite.content =~ "Tap above to"
       refute invite.content =~ "http"
       assert invite_link.content =~ ~r|^https?://[^/]+/go/connect$|
 
@@ -1964,7 +1994,7 @@ defmodule Qlarius.Qai.MessagingTest do
 
       [reply] = Local.list_messages(phone)
       assert reply.content =~ "Tagged Daily Diet: Omnivore"
-      assert reply.content =~ "Next up from what you mentioned — want to tag Health Goals now?"
+      assert reply.content =~ "Next up from what you mentioned: want to tag Health Goals now?"
       refute reply.content =~ "Weekly Dining Out Frequency"
     end
   end

@@ -16,11 +16,12 @@ defmodule QlariusWeb.Live.Helpers.TagSensitivity do
 
   def check_editor(%{assigns: %{tag_modal_mode: "edit", trait_in_edit: %{id: id}}} = socket) do
     me_file_id = socket.assigns.current_scope.user.me_file.id
-    assign(socket, :show_sensitivity_notice, Acknowledgements.notice_required?(me_file_id, id))
+    required? = Acknowledgements.notice_required?(me_file_id, id)
+    assign(socket, :sensitivity_prompt, if(required?, do: :notice))
   end
 
   def check_editor(socket) do
-    assign(socket, :show_sensitivity_notice, false)
+    assign(socket, :sensitivity_prompt, nil)
   end
 
   def blocked_save(socket, trait_id, selected_ids) do
@@ -33,28 +34,27 @@ defmodule QlariusWeb.Live.Helpers.TagSensitivity do
     |> assign(:selected_child_trait_ids, selected_ids)
     |> assign(:tag_modal_mode, "edit")
     |> assign(:show_modal, true)
-    |> assign(:show_sensitivity_notice, true)
+    |> assign(:sensitivity_prompt, :notice)
   end
 
   def start_tagging(
-        %{assigns: %{show_modal: true, show_sensitivity_notice: true}} = socket,
+        %{assigns: %{show_modal: true, sensitivity_prompt: :notice}} = socket,
         screen
       ) do
     scope = socket.assigns.current_scope
-
     metadata = %{ip: socket.assigns[:user_ip], user_agent: socket.assigns[:user_agent]}
 
-    case Acknowledgements.record_notice(
+    case Acknowledgements.record_acceptance(
            scope.user.me_file.id,
            scope.true_user.id,
            screen,
            metadata
          ) do
       {:ok, _row} ->
-        assign(socket, :show_sensitivity_notice, false)
+        assign(socket, :sensitivity_prompt, nil)
 
       {:error, _reason} ->
-        put_flash(socket, :error, "Could not mark the notice as seen. Please try again.")
+        put_flash(socket, :error, "Could not save that. Please try again.")
     end
   end
 

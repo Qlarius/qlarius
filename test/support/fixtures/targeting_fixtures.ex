@@ -8,11 +8,20 @@ defmodule Qlarius.TargetingFixtures do
   that noise out of the tests.
   """
 
+  import Ecto.Query
+
   alias Qlarius.Accounts.Marketer
+  alias Qlarius.AdCategoryFixtures
   alias Qlarius.Creators.Creator
   alias Qlarius.Repo
 
+  alias Qlarius.Sponster.Offer
+
   alias Qlarius.Sponster.Campaigns.{
+    Bid,
+    Campaign,
+    MediaRun,
+    MediaSequence,
     Target,
     TargetBand,
     TargetBandTraitGroup,
@@ -147,6 +156,72 @@ defmodule Qlarius.TargetingFixtures do
     end
 
     target
+  end
+
+  @doc """
+  A live campaign on `target` with one media run and a bid on every band.
+  """
+  def live_campaign_fixture(target, attrs \\ %{}) do
+    now = NaiveDateTime.utc_now(:second)
+    piece = AdCategoryFixtures.media_piece_fixture(AdCategoryFixtures.row_fixture())
+
+    sequence =
+      Repo.insert!(%MediaSequence{title: unique("Sequence"), marketer_id: target.marketer_id})
+
+    run =
+      Repo.insert!(%MediaRun{
+        marketer_id: target.marketer_id,
+        media_piece_id: piece.id,
+        media_sequence_id: sequence.id,
+        frequency: 1,
+        is_active: true
+      })
+
+    campaign =
+      %Campaign{
+        title: unique("Campaign"),
+        marketer_id: target.marketer_id,
+        target_id: target.id,
+        media_sequence_id: sequence.id,
+        start_date: NaiveDateTime.add(now, -2, :day),
+        launched_at: NaiveDateTime.add(now, -1, :day),
+        is_payable: true,
+        is_throttled: false
+      }
+      |> struct!(attrs)
+      |> Repo.insert!()
+
+    for band <- Repo.all(from b in TargetBand, where: b.target_id == ^target.id) do
+      Repo.insert!(%Bid{
+        campaign_id: campaign.id,
+        media_run_id: run.id,
+        target_band_id: band.id,
+        offer_amt: Decimal.new("0.10"),
+        marketer_cost_amt: Decimal.new("0.20")
+      })
+    end
+
+    %{campaign: campaign, run: run, piece: piece}
+  end
+
+  def offer_fixture(me_file, %{campaign: campaign, run: run, piece: piece}, attrs \\ %{}) do
+    band = Repo.one!(from b in TargetBand, where: b.target_id == ^campaign.target_id, limit: 1)
+
+    %Offer{
+      campaign_id: campaign.id,
+      me_file_id: me_file.id,
+      media_run_id: run.id,
+      media_piece_id: piece.id,
+      target_band_id: band.id,
+      offer_amt: Decimal.new("0.10"),
+      marketer_cost_amt: Decimal.new("0.20"),
+      is_payable: true,
+      ad_phase_count_to_complete: 2,
+      is_throttled: false,
+      is_current: true
+    }
+    |> struct!(attrs)
+    |> Repo.insert!()
   end
 
   def me_file_fixture(traits \\ []) do

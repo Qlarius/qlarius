@@ -29,6 +29,9 @@ defmodule Qlarius.YouData.Traits.Trait do
     field :is_exclusive, :boolean, default: false
     field :skip_exempt, :boolean, default: false
     field :nudge_text, :string
+    field :builder_headline, :string
+    field :builder_description, :string
+    field :builder_enabled, :boolean, default: true
     field :sensitivity_score, :integer, default: 0
     field :search_terms, {:array, :string}, default: []
     field :inserted_children, {:array, :map}, virtual: true, default: []
@@ -71,6 +74,10 @@ defmodule Qlarius.YouData.Traits.Trait do
 
   def quality_fields, do: @quality_fields
 
+  @builder_fields [:builder_headline, :builder_description, :builder_enabled]
+  @builder_headline_max 90
+  @builder_description_max 160
+
   def changeset(trait, attrs) do
     trait
     |> cast(split_search_terms(blank_quality_inputs(attrs)), [
@@ -91,12 +98,20 @@ defmodule Qlarius.YouData.Traits.Trait do
       :is_exclusive,
       :skip_exempt,
       :nudge_text,
+      :builder_headline,
+      :builder_description,
+      :builder_enabled,
       :search_terms
       | @quality_fields
     ])
     # A blank score must not silently reset a parent to the schema default.
     |> cast(attrs, [:sensitivity_score], empty_values: [])
     |> update_change(:nudge_text, &blank_to_nil/1)
+    |> update_change(:builder_headline, &blank_to_nil/1)
+    |> update_change(:builder_description, &blank_to_nil/1)
+    |> validate_length(:builder_headline, max: @builder_headline_max)
+    |> validate_length(:builder_description, max: @builder_description_max)
+    |> validate_builder_scope()
     |> force_skip_exclusive()
     |> validate_required([
       :trait_name,
@@ -116,6 +131,18 @@ defmodule Qlarius.YouData.Traits.Trait do
     |> check_constraint(:sensitivity_score, name: :traits_sensitivity_score_check)
     |> foreign_key_constraint(:parent_trait_id)
     |> foreign_key_constraint(:trait_category_id)
+  end
+
+  defp validate_builder_scope(changeset) do
+    if get_field(changeset, :parent_trait_id) do
+      Enum.reduce(@builder_fields, changeset, fn field, acc ->
+        if Map.has_key?(acc.changes, field),
+          do: add_error(acc, field, "only parent traits have Builder text"),
+          else: acc
+      end)
+    else
+      validate_required(changeset, [:builder_enabled])
+    end
   end
 
   defp validate_parent_sensitivity(changeset) do

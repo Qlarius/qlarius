@@ -12,17 +12,16 @@ defmodule Qlarius.Qai.TagPolicy do
 
   def check(_me_file_id, %{sensitivity_score: 0}), do: :ok
 
-  # Keep Personal proposals in Builder before the notice, even though only
-  # Very personal traits trigger the notice there.
+  # The notice is accepted in a tag editor, so the first Personal tag goes there.
   def check(me_file_id, %{id: id, sensitivity_score: 1}) do
-    if Acknowledgements.notice_seen?(me_file_id), do: :ok, else: {:builder, id}
+    if Acknowledgements.accepted?(me_file_id), do: :ok, else: {:builder, id}
   end
 
   def check(_me_file_id, %{id: id}), do: {:builder, id}
 
   # Unsolicited follow-ups must not start a sensitive answer in chat.
   def proactive_max_score(me_file_id) do
-    if Acknowledgements.notice_seen?(me_file_id), do: 1, else: 0
+    if Acknowledgements.accepted?(me_file_id), do: 1, else: 0
   end
 
   # Old prose may paraphrase a value without naming its trait. Keep saved
@@ -173,7 +172,7 @@ defmodule Qlarius.Qai.TagPolicy do
   # MeCP search records observed gaps as it runs. An exact-name check alone
   # misses searches by keyword, alias or partial answer.
   def search_handoff(me_file_id, grant, query) do
-    with false <- Acknowledgements.notice_seen?(me_file_id),
+    with false <- Acknowledgements.accepted?(me_file_id),
          {:ok, tokens} <- TraitSearch.tokenize(query) do
       ranked = TraitSearch.rank(tokens)
       allowed = Grants.allowed_trait_ids(grant, Enum.map(ranked, & &1.trait_id))

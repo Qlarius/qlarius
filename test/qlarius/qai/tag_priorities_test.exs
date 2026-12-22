@@ -20,6 +20,7 @@ defmodule Qlarius.Qai.TagPrioritiesTest do
 
   alias Qlarius.System, as: QlariusSystem
   alias Qlarius.YouData.MeFiles.MeFile
+  alias Qlarius.YouData.TagRecommendations.{History, Pause}
   alias Qlarius.YouData.Surveys.{Survey, SurveyQuestion, SurveyQuestionSurvey}
 
   setup do
@@ -248,24 +249,97 @@ defmodule Qlarius.Qai.TagPrioritiesTest do
           me_file.id
         )
 
-      assert reply =~ "Looks like you're all set on #{travel_cat.name}"
-      assert reply =~ "Essentials tag like Education Level"
+      assert reply =~ "You're all set on #{travel_cat.name}"
+      assert reply =~ "one of your Essentials tags?\n\n- Education Level\n\n"
 
-      # get_high_value_tags tool and both system prompts surface Essentials + survey link
+      # get_suggested_tags tool and both system prompts surface Essentials + survey link
       handler = Tools.handler(user, me_file, grant, connection)
-      {tool_text, false} = handler.("get_high_value_tags", %{})
-      assert tool_text =~ "HIGH-VALUE UNANSWERED TAGS"
+      {tool_text, false} = handler.("get_suggested_tags", %{})
+      assert tool_text =~ "SUGGESTED NEXT TAGS"
       assert tool_text =~ "Education Level"
       assert tool_text =~ "/go/survey/#{essentials_survey_id}"
 
       {:ok, web_prompt} = Qai.system_prompt(grant)
-      assert web_prompt =~ "HIGH-VALUE UNANSWERED TAGS"
+      assert web_prompt =~ "SUGGESTED NEXT TAGS"
       assert web_prompt =~ "Education Level"
       assert web_prompt =~ "/me_file_builder?survey_id=#{essentials_survey_id}"
 
       {:ok, msg_prompt} = Qai.messages_system_prompt(grant)
-      assert msg_prompt =~ "HIGH-VALUE UNANSWERED TAGS"
+      assert msg_prompt =~ "SUGGESTED NEXT TAGS"
       assert msg_prompt =~ "Education Level"
+    end
+  end
+
+  describe "pacing" do
+    setup %{travel_cat: travel_cat} do
+      topics =
+        for name <- ["Flights", "Hotels", "Trains", "Cruises"] do
+          topic = travel_cat |> insert_trait!(name) |> survey_trait!()
+          insert_trait!(nil, "#{name} yes", parent_trait_id: topic.id)
+          topic
+        end
+
+      %{topics: topics}
+    end
+
+    test "the shared switch gives a menu of three, and counts each as shown", ctx do
+      QlariusSystem.set_global_variable("MEFILE_SUGGESTIONS_QAI", "on")
+      [flights | _] = ctx.topics
+
+      reply = confirm(ctx, flights)
+      choices = Regex.scan(~r/^- (.+)$/m, reply, capture: :all_but_first) |> List.flatten()
+
+      assert length(choices) == 3
+      assert reply =~ "in your MeFile.\n\n"
+      assert reply =~ "\n\nReply with one, or say Done for now."
+
+      shown = for t <- ctx.topics, t.trait_name in choices, do: t.id
+      assert ctx.me_file.id |> History.by_trait() |> Map.keys() |> Enum.sort() == Enum.sort(shown)
+    end
+
+    test "later, not interested and done for today are all kept", ctx do
+      [flights, hotels | _] = ctx.topics
+      handler = Tools.handler(ctx.user, ctx.me_file, ctx.grant, ctx.connection)
+      pace = &handler.("pace_tag_suggestions", &1)
+
+      assert {_, false} = pace.(%{"action" => "later", "trait" => "Flights"})
+      assert {_, false} = pace.(%{"action" => "not_interested", "trait" => "Hotels"})
+      assert {_, true} = pace.(%{"action" => "later"})
+
+      history = History.by_trait(ctx.me_file.id)
+      assert history[flights.id].snooze_count == 1
+      assert history[hotels.id].not_interested_at
+
+      refute Pause.tagging_paused?(ctx.me_file.id)
+      assert {_, false} = pace.(%{"action" => "done_for_today"})
+      assert Pause.tagging_paused?(ctx.me_file.id)
+    end
+
+    test "a paused day drops the menu from replies and prompts", ctx do
+      assert Tools.finish_tagging(ctx.user, ctx.me_file, ctx.grant, ctx.connection) =~
+               "whenever you want"
+
+      assert confirm(ctx, hd(ctx.topics)) == "Nice! Tagged Flights: Yes in your MeFile."
+
+      {:ok, web} = Qai.system_prompt(ctx.grant)
+      {:ok, messages} = Qai.messages_system_prompt(ctx.grant)
+
+      for prompt <- [web, messages] do
+        assert prompt =~ "TAG SUGGESTIONS PAUSED"
+        refute prompt =~ "SUGGESTED NEXT TAGS ("
+      end
+    end
+
+    test "only a plain sign-off ends tagging" do
+      for text <- ["Done for now", "done for now!", "I'm done"], do: assert(Tools.done_for_now?(text))
+      for text <- ["done", "I'm done with my commute tag", "no"], do: refute(Tools.done_for_now?(text))
+    end
+
+    defp confirm(ctx, topic) do
+      Tools.format_fast_confirmation_reply(
+        %{parent_id: topic.id, trait_name: topic.trait_name, names: "Yes", integrity_warning: nil},
+        ctx.me_file.id
+      )
     end
   end
 

@@ -23,10 +23,15 @@ defmodule Qlarius.YouData.TraitNudges do
       end)
 
     if Keyword.get(opts, :record, false) do
-      Enum.each(due, &record(me_file_id, &1.parent_id, now))
+      record_shown(me_file_id, Enum.map(due, & &1.parent_id), now)
     end
 
     Map.new(due, &{&1.parent_id, &1.nudge_text})
+  end
+
+  @doc "Uses up the one showing for these parents, once their line is on screen."
+  def record_shown(me_file_id, parent_ids, now \\ DateTime.utc_now()) do
+    Enum.each(parent_ids, &record(me_file_id, &1, now))
   end
 
   defp skip_parents(me_file_id) do

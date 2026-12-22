@@ -392,6 +392,27 @@ defmodule QlariusWeb.QaiLiveTest do
     refute html =~ ">https://localhost:4001/"
   end
 
+  test "keeps paragraphs apart and gives each choice its own line", %{conn: conn, user: user} do
+    {:ok, _grant} = Qai.enable(me_file(user).id, user.id)
+    {:ok, session} = Sessions.get_or_create_messages_session(me_file(user).id)
+
+    {:ok, _} =
+      Sessions.add_message(
+        session,
+        "assistant",
+        "Nice! Tagged Diet: Vegan in your MeFile.\n\nWant to tag something else?\n\n- Pets\n- Music\n\nReply with one, or say Done for now."
+      )
+
+    {:ok, view, _html} = live(conn, ~p"/qai")
+    view |> element("button[phx-click=toggle_history]") |> render_click()
+    view |> element("button[phx-click=open_messages_thread]") |> render_click()
+
+    assert has_element?(view, ".qai-md > p", "Nice! Tagged Diet: Vegan in your MeFile.")
+    assert has_element?(view, ".qai-md > p", "Want to tag something else?")
+    assert has_element?(view, ".qai-md > ul > li", "Pets")
+    assert has_element?(view, ".qai-md > ul > li", "Music")
+  end
+
   test "progressively refines chat title on turn 3 when topic evolves", %{
     conn: conn,
     user: user

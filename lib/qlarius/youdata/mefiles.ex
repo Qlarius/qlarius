@@ -258,6 +258,38 @@ defmodule Qlarius.YouData.MeFiles do
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end
 
+  @doc "Tags on file for one parent as `{trait_id, name}`, without a saved Skip."
+  def real_tags(me_file_id, parent_id) do
+    from(mt in MeFileTag,
+      join: t in Trait,
+      on: mt.trait_id == t.id,
+      where: mt.me_file_id == ^me_file_id and t.parent_trait_id == ^parent_id,
+      where: t.is_skipped_tag == false,
+      order_by: [asc: t.display_order, asc: t.trait_name],
+      select: {t.id, t.trait_name}
+    )
+    |> Repo.all()
+  end
+
+  @doc "True while a saved change is still being matched to sponsors and content."
+  def matching_in_progress?(me_file_id) do
+    workers =
+      Enum.map(
+        [
+          Qlarius.Jobs.SyncMeFileToTargetPopulationsWorker,
+          Qlarius.Jobs.ReconcileOffersForMeFileWorker
+        ],
+        &inspect/1
+      )
+
+    Repo.exists?(
+      from j in Oban.Job,
+        where: j.worker in ^workers,
+        where: j.state in ["available", "scheduled", "executing", "retryable"],
+        where: fragment("? @> ?", j.args, ^%{me_file_id: me_file_id})
+    )
+  end
+
   @doc """
   Search terms and meta tags for these traits, keyed by trait id.
   Unknown ids are absent.
@@ -306,6 +338,8 @@ defmodule Qlarius.YouData.MeFiles do
     )
   end
 
+  @rapid_reversal_minutes 10
+
   def create_replace_mefile_tags(me_file_id, parent_trait_id, child_trait_ids, user_id)
       when is_list(child_trait_ids) do
     create_replace_mefile_tags(me_file_id, parent_trait_id, child_trait_ids, user_id, %{})
@@ -335,21 +369,23 @@ defmodule Qlarius.YouData.MeFiles do
 
         if length(answers) != length(child_trait_ids), do: Repo.rollback(:invalid_trait_answer)
 
-        very_personal? =
+        sensitive? =
           Enum.any?(answers, fn {_, _, skip, score} ->
-            score == Acknowledgements.notice_score() and skip != true
+            score > 0 and skip != true
           end)
 
-        if very_personal? and not Acknowledgements.notice_seen?(me_file_id) do
+        if sensitive? and not Acknowledgements.accepted?(me_file_id) do
           Repo.rollback(:sensitivity_notice_required)
         end
 
-        from(mt in MeFileTag,
-          join: t in Trait,
-          on: mt.trait_id == t.id,
-          where: mt.me_file_id == ^me_file_id and t.parent_trait_id == ^parent_trait_id
-        )
-        |> Repo.delete_all()
+        {_count, replaced} =
+          from(mt in MeFileTag,
+            join: t in Trait,
+            on: mt.trait_id == t.id,
+            where: mt.me_file_id == ^me_file_id and t.parent_trait_id == ^parent_trait_id,
+            select: {mt.trait_id, mt.added_date}
+          )
+          |> Repo.delete_all()
 
         trait_names = Map.new(answers, fn {id, name, _, _} -> {id, name} end)
 
@@ -364,16 +400,36 @@ defmodule Qlarius.YouData.MeFiles do
           })
           |> Repo.insert!()
         end)
+
+        replaced
       end)
 
     case result do
-      {:ok, _} ->
+      {:ok, replaced} ->
+        measure_save(replaced, child_trait_ids)
         QualityConfirmations.clear_for_parent(me_file_id, parent_trait_id)
         finish_tag_save(me_file_id, parent_trait_id)
 
       {:error, _} = error ->
         error
     end
+  end
+
+  # Swapping a fresh answer for another is the sign of someone trying answers
+  # for offers. Counted without saying whose tag it was, or which.
+  defp measure_save(replaced, child_trait_ids) do
+    recent = NaiveDateTime.add(NaiveDateTime.utc_now(), -@rapid_reversal_minutes, :minute)
+
+    reversed? =
+      Enum.any?(replaced, fn {id, added} ->
+        id not in child_trait_ids and NaiveDateTime.compare(added, recent) == :gt
+      end)
+
+    :telemetry.execute(
+      [:qlarius, :tagging, :save],
+      %{count: 1, rapid_reversal: if(reversed?, do: 1, else: 0)},
+      %{}
+    )
   end
 
   defp finish_tag_save(me_file_id, parent_trait_id) do

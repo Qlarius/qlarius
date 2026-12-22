@@ -1,6 +1,7 @@
 defmodule Qlarius.Sponster.Campaigns do
   import Ecto.Query
   alias Ecto.Multi
+  alias Qlarius.Jobs.RefreshTargetingSnapshotWorker
   alias Qlarius.Repo
   alias Qlarius.Sponster.Campaigns.{AgeGate, Campaign, Bid, Target, MediaSequence, Targets}
   alias Qlarius.Sponster.{Offer, Offers}
@@ -229,6 +230,7 @@ defmodule Qlarius.Sponster.Campaigns do
             Offers.mark_campaign_me_files_due_now(updated.id)
           end
 
+          RefreshTargetingSnapshotWorker.request()
           {:ok, updated}
 
         {:error, changeset} ->
@@ -273,6 +275,7 @@ defmodule Qlarius.Sponster.Campaigns do
         |> freed_throttled_me_file_ids()
         |> Offers.mark_me_files_due_now()
 
+        RefreshTargetingSnapshotWorker.request()
         {:ok, updated_campaign}
 
       {:error, _failed_operation, changeset, _changes} ->
@@ -290,6 +293,7 @@ defmodule Qlarius.Sponster.Campaigns do
            |> Repo.update() do
         {:ok, updated} ->
           if updated.is_throttled, do: Offers.mark_campaign_me_files_due_now(updated.id)
+          RefreshTargetingSnapshotWorker.request()
           {:ok, updated}
 
         error ->
@@ -333,6 +337,7 @@ defmodule Qlarius.Sponster.Campaigns do
              %{"campaign_id" => updated_campaign.id}
              |> Qlarius.Jobs.CreateInitialPendingOffersWorker.new()
              |> Oban.insert() do
+        RefreshTargetingSnapshotWorker.request()
         {:ok, updated_campaign}
       else
         {:error, reason} -> {:error, reason}

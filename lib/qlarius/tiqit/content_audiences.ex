@@ -17,6 +17,7 @@ defmodule Qlarius.Tiqit.ContentAudiences do
   alias Qlarius.Accounts.{Authz, Scope}
   alias Qlarius.Creators
   alias Qlarius.Creators.Creator
+  alias Qlarius.Jobs.RefreshTargetingSnapshotWorker
   alias Qlarius.Repo
 
   alias Qlarius.Sponster.Campaigns.{
@@ -69,6 +70,7 @@ defmodule Qlarius.Tiqit.ContentAudiences do
           {:error, changeset} -> Repo.rollback(changeset)
         end
       end)
+      |> tap(fn _result -> RefreshTargetingSnapshotWorker.request() end)
     end
   end
 
@@ -84,6 +86,7 @@ defmodule Qlarius.Tiqit.ContentAudiences do
         )
         |> Repo.delete_all()
 
+      RefreshTargetingSnapshotWorker.request()
       {:ok, count}
     end
   end

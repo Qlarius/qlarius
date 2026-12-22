@@ -39,7 +39,7 @@ defmodule Qlarius.Nudges.Catalog do
 
   defp qai_messaging(_context), do: nil
 
-  defp essentials(%{essentials: %{answered: answered, total: total, survey_id: survey_id}})
+  defp essentials(%{essentials: %{answered: answered, total: total}})
        when total > 0 and answered < total do
     %Nudge{
       key: "essentials",
@@ -50,7 +50,7 @@ defmodule Qlarius.Nudges.Catalog do
       title: "Tag your Essentials",
       meta: "#{answered} of #{total} tagged",
       progress: {answered, total},
-      href: "/me_file_builder?survey_id=#{survey_id}",
+      href: "/me_file_builder",
       priority: 10,
       return_after_days: 7
     }
@@ -66,7 +66,7 @@ defmodule Qlarius.Nudges.Catalog do
       graphic: "/images/nudges/tag_goal.svg",
       graphic_dark: "/images/nudges/tag_goal_dark.svg",
       title: "Reach #{goal} tags",
-      meta: "#{count} of #{goal} for better offers",
+      meta: "#{count} of #{goal} tagged",
       progress: {count, goal},
       href: "/me_file_builder",
       priority: 20,

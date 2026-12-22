@@ -2,10 +2,16 @@ defmodule QlariusWeb.HomeNudgesLiveTest do
   use QlariusWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
+  import Qlarius.MeCPFixtures
+  import Qlarius.TargetingFixtures
 
   alias Qlarius.Accounts
   alias Qlarius.Qai.Messaging
   alias Qlarius.Repo
+  alias Qlarius.Sponster.NewSponsorships
+  alias Qlarius.YouData.MeFiles.MeFileTag
+  alias Qlarius.YouData.TagRecommendations
+  alias Qlarius.YouData.TagRecommendations.{History, Pause}
   alias Qlarius.YouData.Traits.Trait
 
   setup %{conn: conn} do
@@ -44,6 +50,105 @@ defmodule QlariusWeb.HomeNudgesLiveTest do
     assert has_element?(view, "#home-nudges-invite", "Invite friends")
     assert html =~ ~s(src="/images/nudges/tag_goal.svg")
     refute html =~ "Finish setting up"
+  end
+
+  test "tag nudges stay away while tagging is paused", %{conn: conn, user: user} do
+    me_file = Repo.preload(user, :me_file).me_file
+    {:ok, _until} = Pause.pause_for_local_day(me_file.id, user)
+
+    {:ok, view, _html} = live(conn, ~p"/home")
+    render_async(view)
+
+    refute has_element?(view, "#home-nudges-tag_goal")
+    assert has_element?(view, "#home-nudges-invite")
+  end
+
+  test "new sponsorships are announced once, until Ads opens", %{conn: conn, user: user} do
+    me_file = Repo.preload(user, :me_file).me_file
+    NewSponsorships.mark_seen(me_file.id, DateTime.add(DateTime.utc_now(), -1, :day))
+
+    {:ok, view, _html} = live(conn, ~p"/home")
+    render_async(view)
+    refute has_element?(view, "#home-new-sponsorships")
+
+    owner = %{marketer_id: marketer_fixture().id}
+    group = trait_group_fixture(owner, [trait_fixture(parent_trait_fixture())])
+    offer_fixture(me_file, live_campaign_fixture(target_fixture(owner, [[group]])))
+
+    Repo.update_all(MeFileTag,
+      set: [modified_date: NaiveDateTime.add(NaiveDateTime.utc_now(:second), -2, :hour)]
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/home")
+    render_async(view)
+    assert has_element?(view, "#home-new-sponsorships", "New sponsorships are available")
+    refute view |> element("#home-new-sponsorships") |> render() =~ "$"
+
+    {:ok, ads, _html} = live(conn, ~p"/ads")
+    render(ads)
+
+    {:ok, view, _html} = live(conn, ~p"/home")
+    render_async(view)
+    refute has_element?(view, "#home-new-sponsorships")
+  end
+
+  describe "one suggested tag" do
+    setup do
+      topic =
+        insert_category!("Getting around")
+        |> insert_trait!("Commute")
+        |> Ecto.Changeset.change(
+          input_type: "single_select",
+          builder_headline: "How do you usually get around?"
+        )
+        |> Repo.update!()
+        |> survey_trait!()
+
+      insert_trait!(nil, "Bus", parent_trait_id: topic.id)
+      %{topic: topic}
+    end
+
+    test "is off until it is switched on", %{conn: conn} do
+      for path <- [~p"/home", ~p"/ads"] do
+        {:ok, view, _html} = live(conn, path)
+        render_async(view)
+        refute render(view) =~ "How do you usually get around?"
+      end
+    end
+
+    test "shows on an empty Ads page, and Maybe later puts it off everywhere",
+         %{conn: conn, user: user, topic: topic} do
+      Qlarius.System.set_global_variable("MEFILE_SUGGESTIONS_CONTEXTUAL", "on")
+      me_file = Repo.preload(user, :me_file).me_file
+
+      {:ok, ads, _html} = live(conn, ~p"/ads")
+      assert has_element?(ads, "#ads-tag-suggestion", "How do you usually get around?")
+      assert History.by_trait(me_file.id)[topic.id].last_channel == "ads"
+
+      ads |> element("#ads-tag-suggestion button", "Maybe later") |> render_click()
+      refute has_element?(ads, "#ads-tag-suggestion")
+      assert History.by_trait(me_file.id)[topic.id].snooze_count == 1
+      assert TagRecommendations.contextual(me_file.id, "home") == nil
+    end
+
+    test "opens the tag from Home, and rests while tagging is paused",
+         %{conn: conn, user: user, topic: topic} do
+      Qlarius.System.set_global_variable("MEFILE_SUGGESTIONS_CONTEXTUAL", "on")
+      me_file = Repo.preload(user, :me_file).me_file
+
+      {:ok, view, _html} = live(conn, ~p"/home")
+      render_async(view)
+
+      assert {:error, {:live_redirect, %{to: to}}} =
+               view |> element("#home-tag-suggestion a", "Add a tag") |> render_click()
+
+      assert to =~ to_string(topic.id) or to =~ "Commute"
+
+      {:ok, _until} = Pause.pause_for_local_day(me_file.id, user)
+      {:ok, view, _html} = live(conn, ~p"/home")
+      render_async(view)
+      refute has_element?(view, "#home-tag-suggestion")
+    end
   end
 
   test "tapping a card opens its page", %{conn: conn} do

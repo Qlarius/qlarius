@@ -146,10 +146,9 @@ defmodule Qlarius.Accounts.SignupIntent do
 
   def same_attempt?(_, _), do: false
 
-  def essentials_path(survey_id) when is_integer(survey_id),
-    do: "/me_file_builder?survey_id=#{survey_id}"
-
-  def essentials_path(_), do: "/me_file_builder"
+  # The guided Builder leads with Essentials. The survey itself opens only from
+  # a link that names it.
+  def essentials_path(_survey_id), do: "/me_file_builder"
 
   defp incoming_fields(params) do
     %{}

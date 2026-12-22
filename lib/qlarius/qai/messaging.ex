@@ -331,9 +331,10 @@ defmodule Qlarius.Qai.Messaging do
     1. Up to 2 standalone short `https://` card bubbles (no proxy prefix or extra
        text) so Apple Messages / RCS replaces each bubble with a rich link card
        and hides the raw URL completely.
-    2. The conversational summary after the card, ending with "Click above."
-       so the text — not the link preview — is what the conversation list and
-       push notification show. Proxy prefix is applied to that summary.
+    2. The dialogue after the card, so words — not the link preview — are what
+       the conversation list and push notification show. It says "above" once:
+       a cue is added only when the text has none. Even a link-only reply gets a
+       closing line. The proxy label is applied to this bubble.
 
   Replies with no internal app links are returned as a single-element list.
   """
@@ -341,18 +342,40 @@ defmodule Qlarius.Qai.Messaging do
     {cleaned, urls} = extract_internal_app_links(text)
     urls = Enum.take(urls, 2)
 
+    body = if urls == [], do: cleaned, else: with_above_cue(cleaned, hd(urls))
+
     text_bubbles =
-      if cleaned != "" do
-        body = if urls == [], do: cleaned, else: cleaned <> "\n\nClick above."
-        [maybe_prefix_proxy(body, true_user, active_user)]
-      else
-        []
-      end
+      if body == "", do: [], else: [maybe_prefix_proxy(body, true_user, active_user)]
 
     urls ++ text_bubbles
   end
 
   def prepare_outbound_messages(other, _true_user, _active_user), do: [to_string(other || "")]
+
+  defp with_above_cue(text, url) do
+    text =
+      Regex.replace(~r/\b((?:tap|click)\b[^.!?\n]*)\bbelow\b/i, text, "\\1above")
+
+    cond do
+      text == "" -> above_cue(url)
+      text =~ ~r/\b(?:tap|click)\b[^.!?\n]*\babove\b/i -> text
+      true -> text <> "\n\n" <> above_cue(url)
+    end
+  end
+
+  defp above_cue(url) do
+    case URI.parse(url).path do
+      "/go/ads" -> "Tap above to see your ads."
+      "/go/mefile" -> "Tap above to add your tags."
+      "/go/trait/" <> _ -> "Tap above to add your tags."
+      "/go/survey/" <> _ -> "Tap above to add your tags."
+      "/go/warnings" -> "Tap above to review your tags."
+      "/go/review" -> "Tap above to review your tags."
+      "/go/signin/" <> _ -> "Tap above to sign in."
+      "/go/connect" -> "Tap above to sign in."
+      _ -> "Tap above to open it."
+    end
+  end
 
   @doc """
   Normalizes an internal Qadabra app URL (with or without `https://`) into its
@@ -517,7 +540,7 @@ defmodule Qlarius.Qai.Messaging do
     |> String.replace(~r/:\s*(?=[—–-]\s)/u, " ")
     # Remove dangling trailing colon before end-of-line or period
     |> String.replace(~r/:\s*\./u, ".")
-    |> String.replace(~r/:\s*$/mu, "")
+    |> String.replace(~r/:[ \t]*$/mu, "")
     # Collapse repeated spaces on each line and tidy space before punctuation
     |> String.split("\n")
     |> Enum.map(fn line ->

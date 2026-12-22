@@ -424,6 +424,10 @@ defmodule QlariusWeb.QaiLive do
           "kind" => "tag_declined_fast_path"
         })
 
+      Tools.done_for_now?(latest_user_message) ->
+        reply = Tools.finish_tagging(active_user, mf, grant, connection)
+        complete_instant_messages_reply(socket, reply, %{"kind" => "tagging_paused"})
+
       true ->
         start_messages_stream(
           socket,

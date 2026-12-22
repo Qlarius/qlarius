@@ -154,7 +154,7 @@ defmodule QlariusWeb.QaiMessagingLiveTest do
   end
 
   describe "AuthSheet :signup_welcome on /connect" do
-    test "shows direct welcome with Qai first step, Essentials survey link, and deferred finalize",
+    test "shows direct welcome with Qai first step, Builder link, and deferred finalize",
          %{conn: conn} do
       Qlarius.System.set_global_variable("STRONG_START_SURVEY_ID", "77")
 
@@ -199,7 +199,7 @@ defmodule QlariusWeb.QaiMessagingLiveTest do
       assert html =~ "Your Qadabra MeFile and wallet are ready."
       assert html =~ "Meet Qai, your Qadabra concierge"
       assert html =~ "Tag the Essentials in your MeFile"
-      assert html =~ "/me_file_builder?survey_id=77"
+      assert html =~ ~s(phx-value-navigate_to="/me_file_builder")
       assert html =~ "Check Sponster ads"
 
       assert_push_event(view, "qadabra:finalize-auth", %{defer_reconnect: true, token: token})

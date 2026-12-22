@@ -543,6 +543,12 @@ defmodule QlariusWeb.Router do
     get "/trait_categories", TraitCategoryController, :index
     post "/trait_categories", TraitCategoryController, :create
     patch "/trait_categories/:id", TraitCategoryController, :update
+    get "/trait_categories/:trait_category_id/artwork", TraitCategoryArtworkController, :index
+    put "/trait_categories/:trait_category_id/artwork/:theme", TraitCategoryArtworkController, :put
+
+    delete "/trait_categories/:trait_category_id/artwork/:theme",
+           TraitCategoryArtworkController,
+           :delete
 
     get "/traits_catalog", TraitController, :catalog
     get "/traits_catalog_with_relationships", TraitController, :catalog_with_relationships
@@ -652,6 +658,11 @@ defmodule QlariusWeb.Router do
     get "/qai_guides/:id", QaiGuideController, :show
     patch "/qai_guides/:id", QaiGuideController, :update
     delete "/qai_guides/:id", QaiGuideController, :delete
+  end
+
+  # Public images: no session, so browsers and proxies can cache them.
+  scope "/", QlariusWeb do
+    get "/tag-category-artwork/:category_id/:theme/:version", CategoryArtworkController, :show
   end
 
   scope "/", QlariusWeb do

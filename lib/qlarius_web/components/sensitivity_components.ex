@@ -4,6 +4,16 @@ defmodule QlariusWeb.SensitivityComponents do
   alias Phoenix.LiveView.JS
   alias Qlarius.Accounts.Acknowledgements
 
+  @very_personal_note %{
+    title: "Want to include very personal tags?",
+    body: [
+      "Some tags cover things like health, faith, politics and orientation, and this is one of them.",
+      "If you say yes, Builder will suggest one now and then, always marked. Skip any you like, and change your mind anytime.",
+      "Your MeFile pulls relevance in. It never flows out to advertisers. We never sell or share your MeFile. Ever."
+    ],
+    footer: "Declared, not shared."
+  }
+
   defp label(0), do: "Everyday"
   defp label(1), do: "Personal"
   defp label(2), do: "Very personal"
@@ -14,6 +24,7 @@ defmodule QlariusWeb.SensitivityComponents do
 
   attr :score, :integer, required: true
   attr :id, :string, required: true
+  attr :very_personal, :atom, default: nil
 
   def sensitivity_editor(assigns) do
     assigns = assign(assigns, :notice, Acknowledgements.notice())
@@ -23,16 +34,7 @@ defmodule QlariusWeb.SensitivityComponents do
       <div class="flex flex-wrap items-center gap-x-2">
         <span class="text-base-content/70">Sensitivity:</span>
         <div class="inline-flex items-center">
-          <span aria-hidden="true" class="mr-1.5 inline-flex gap-1">
-            <span
-              :for={n <- 0..2}
-              class={[
-                "size-2 rounded-full",
-                if(n <= @score, do: dot_color(@score), else: "bg-base-content/15")
-              ]}
-            />
-          </span>
-          <span class="font-medium">{label(@score)}</span>
+          <.sensitivity_level score={@score} />
           <.popover
             id={@id}
             placement="bottom"
@@ -68,7 +70,44 @@ defmodule QlariusWeb.SensitivityComponents do
       <p :if={@score == 2} class="text-sm leading-snug text-base-content/80">
         Add it only if it's worth it to you. You can remove it anytime.
       </p>
+      <button
+        :if={@score == 2 && @very_personal == :included}
+        id="very-personal-off"
+        type="button"
+        class="link text-sm text-base-content/70"
+        phx-click="guided_very_personal_off"
+      >
+        Stop suggesting very personal tags
+      </button>
+      <p
+        :if={@score == 2 && @very_personal == :left_out}
+        id="very-personal-left-out"
+        role="status"
+        class="text-sm leading-snug text-base-content/70"
+      >
+        Builder won't suggest these for now. Your saved tags haven't changed.
+      </p>
     </div>
+    """
+  end
+
+  attr :score, :integer, required: true
+
+  @doc "The dots and the name of a level, as the tag editor shows them."
+  def sensitivity_level(assigns) do
+    ~H"""
+    <span class="inline-flex items-center">
+      <span aria-hidden="true" class="mr-1.5 inline-flex gap-1">
+        <span
+          :for={n <- 0..2}
+          class={[
+            "size-2 rounded-full",
+            if(n <= @score, do: dot_color(@score), else: "bg-base-content/15")
+          ]}
+        />
+      </span>
+      <span class="font-medium">{label(@score)}</span>
+    </span>
     """
   end
 
@@ -93,6 +132,7 @@ defmodule QlariusWeb.SensitivityComponents do
   attr :target, :any, default: nil
   attr :id, :string, default: "sensitivity-notice"
   attr :show_branding, :boolean, default: false
+  attr :decline, :string, default: nil, doc: "Event for Not now, where declining is possible"
 
   def sensitivity_notice(assigns) do
     assigns = assign(assigns, :notice, Acknowledgements.notice())
@@ -127,9 +167,53 @@ defmodule QlariusWeb.SensitivityComponents do
       >
         {@notice.button}
       </button>
+      <button
+        :if={@decline}
+        id={"#{@id}-later"}
+        type="button"
+        phx-click={@decline}
+        phx-target={@target}
+        class="btn btn-ghost mt-2 min-h-12 w-full rounded-full"
+      >
+        Not now
+      </button>
       <p :if={!@show_branding} class="mt-3 text-center text-xs font-medium text-base-content/65">
         {@notice.footer}
       </p>
+    </section>
+    """
+  end
+
+  @doc "Asks once, on the first Very personal card opened in Builder."
+  def very_personal_prompt(assigns) do
+    assigns = assign(assigns, :note, @very_personal_note)
+
+    ~H"""
+    <section
+      id="very-personal-prompt"
+      aria-labelledby="very-personal-prompt-title"
+      aria-describedby="very-personal-prompt-body"
+      phx-mounted={JS.push_focus() |> JS.focus(to: "#very-personal-prompt-title")}
+      phx-remove={JS.pop_focus()}
+      class="mx-auto w-full max-w-md text-left text-base-content"
+    >
+      <.sensitivity_guide id="very-personal-prompt" notice={@note} />
+      <button
+        id="very-personal-yes"
+        type="button"
+        phx-click="guided_very_personal_yes"
+        class="btn btn-primary mt-4 min-h-12 w-full rounded-full"
+      >
+        Yes, include them
+      </button>
+      <button
+        id="very-personal-later"
+        type="button"
+        phx-click="guided_very_personal_later"
+        class="btn btn-ghost mt-2 min-h-12 w-full rounded-full"
+      >
+        Not now
+      </button>
     </section>
     """
   end

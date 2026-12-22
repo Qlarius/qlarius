@@ -39,6 +39,113 @@ defmodule QlariusWeb.Api.Admin.TraitBulkTest do
 
   defp authed(token), do: build_conn() |> put_req_header("authorization", "Bearer #{token}")
 
+  test "sensitivity levels can be set in bulk, guarded by name", ctx do
+    send_level = fn item ->
+      ctx.token
+      |> authed()
+      |> patch(~p"/api/admin/traits/bulk_rules", %{
+        "items" => [Map.put(item, "trait_id", ctx.parent.id)]
+      })
+    end
+
+    level = fn -> Repo.get!(Trait, ctx.parent.id).sensitivity_score end
+
+    assert send_level.(%{"sensitivity_score" => 2, "expect_trait_name" => "Diet"}).status == 200
+    assert level.() == 2
+    assert Repo.exists?(from a in TraitAuditEntry, where: a.action == "sensitivity_score")
+
+    for bad <- [
+          %{"sensitivity_score" => 3},
+          %{"sensitivity_score" => nil},
+          %{"sensitivity_score" => 0, "expect_trait_name" => "Income"}
+        ] do
+      assert send_level.(bad).status == 422
+      assert level.() == 2
+    end
+  end
+
+  test "an agent can find, dry run, write, revise and clear Builder card text", ctx do
+    survey_trait!(ctx.parent, "<p>Which of these describe your diet? (Select all that apply.)</p>")
+    id = ctx.parent.id
+
+    listed = fn params ->
+      ctx.token
+      |> authed()
+      |> get(~p"/api/admin/traits?#{params}")
+      |> json_response(200)
+      |> Map.fetch!("traits")
+      |> Enum.find(&(&1["id"] == id))
+    end
+
+    send_items = fn items, extra ->
+      ctx.token
+      |> authed()
+      |> patch(~p"/api/admin/traits/bulk_rules", Map.put(extra, "items", items))
+    end
+
+    missing = %{missing_builder_headline: true}
+    assert %{"builder_headline" => nil, "builder_enabled" => true} = row = listed.(missing)
+    assert row["question_text"] == "Which of these describe your diet? (Select all that apply.)"
+
+    item = %{
+      "trait_id" => id,
+      "expect_trait_name" => "Diet",
+      "builder_headline" => "How do you usually eat?",
+      "builder_description" => "Tag what fits."
+    }
+
+    assert send_items.([item], %{"dry_run" => true}) |> json_response(200)
+    assert listed.(missing)
+
+    assert send_items.([item], %{}) |> json_response(200)
+    refute listed.(missing)
+
+    assert %{
+             "builder_headline" => "How do you usually eat?",
+             "builder_description" => "Tag what fits."
+           } = listed.(%{})
+
+    wrong = %{item | "expect_trait_name" => "Pets", "builder_headline" => "Any pets?"}
+    long = %{item | "builder_headline" => String.duplicate("a", 91)}
+    unset = Map.put(item, "builder_enabled", nil)
+
+    for bad <- [wrong, long, unset] do
+      assert %{"rolled_back" => true} = send_items.([bad], %{}) |> json_response(422)
+    end
+
+    assert listed.(%{})["builder_headline"] == "How do you usually eat?"
+
+    assert send_items.([%{"trait_id" => id, "builder_headline" => nil}], %{})
+           |> json_response(200)
+
+    assert %{"builder_headline" => nil, "builder_description" => "Tag what fits."} =
+             listed.(missing)
+
+    log =
+      ctx.token |> authed() |> get(~p"/api/admin/audit_log?trait_id=#{id}") |> json_response(200)
+
+    assert inspect(log) =~ "How do you usually eat?"
+  end
+
+  test "the drafted Builder copy fits the limits and house style" do
+    %{"items" => items} =
+      :qlarius
+      |> Application.app_dir("priv/trait_copy/builder_headlines.json")
+      |> File.read!()
+      |> Jason.decode!()
+
+    assert length(Enum.uniq_by(items, & &1["trait_id"])) == length(items)
+
+    for item <- items do
+      assert item["expect_trait_name"] not in [nil, ""]
+      assert String.length(item["builder_headline"]) in 5..90
+      assert String.length(item["builder_description"]) in 5..160
+
+      text = item["builder_headline"] <> " " <> item["builder_description"]
+      refute text =~ ~r/tell us|get to know you|select all|of the following|—|\$/i
+    end
+  end
+
   test "make_exclusive is idempotent and unmake removes only sibling conflicts", ctx do
     body =
       ctx.token

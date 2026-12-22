@@ -446,6 +446,9 @@ defmodule Qlarius.YouData.TraitDesign do
       expired_days: parent.expired_days,
       skip_exempt: parent.skip_exempt,
       nudge_text: parent.nudge_text,
+      builder_headline: parent.builder_headline,
+      builder_description: parent.builder_description,
+      builder_enabled: parent.builder_enabled,
       exclusive_child_ids: Qlarius.YouData.TraitRelationships.exclusive_child_ids(parent.id),
       survey_question: question_json(Map.get(parent, :survey_question)),
       children: Enum.map(parent.child_traits || [], &child_json/1),
@@ -461,6 +464,13 @@ defmodule Qlarius.YouData.TraitDesign do
     attrs
     |> put_flag(params, "skip_exempt")
     |> put_nudge(params)
+    |> put_builder_text(params)
+  end
+
+  @doc "Copies only the Builder card fields that were sent. `null` clears text."
+  def put_builder_text(attrs, params) do
+    sent = Map.take(params, ~w(builder_headline builder_description))
+    attrs |> Map.merge(sent) |> put_flag(params, "builder_enabled")
   end
 
   defp put_flag(attrs, params, key) do

@@ -802,6 +802,18 @@ defmodule Qlarius.Jobs.ProcessQaiInboundMessageWorker do
                   metadata: %{"kind" => "tag_declined_fast_path"}
                 )
 
+              Tools.done_for_now?(content) and
+                  (connection.onboarding_state || %{})["status"] != "in_progress" ->
+                deliver_assistant_reply(
+                  true_user,
+                  active_user,
+                  connection,
+                  session,
+                  from_number,
+                  Tools.finish_tagging(active_user, me_file, grant, connection),
+                  metadata: %{"kind" => "tagging_paused"}
+                )
+
               id = TagPolicy.mentioned_topic(content) ->
                 deliver_assistant_reply(
                   true_user,

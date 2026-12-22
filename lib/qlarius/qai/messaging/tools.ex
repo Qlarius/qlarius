@@ -28,6 +28,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
   alias Qlarius.Sponster.{Offer, Offers}
   alias Qlarius.YouData.MeFiles
   alias Qlarius.YouData.QualityConfirmations
+  alias Qlarius.YouData.TagRecommendations.{History, Pause, Rollout}
   alias Qlarius.YouData.Surveys.{SurveyAnswer, SurveyQuestion}
   alias Qlarius.YouData.Traits.Trait
   alias Qlarius.YouData.TraitSearch
@@ -144,24 +145,40 @@ defmodule Qlarius.Qai.Messaging.Tools do
           }
         },
         %{
-          name: "get_high_value_tags",
+          name: "get_suggested_tags",
           description:
-            "Find the highest-value unanswered MeFile traits to suggest next, prioritizing the core onboarding survey first and then traits actively targeted by live Sponster offers (plus a direct survey link when applicable).",
+            "Get a short menu of unanswered MeFile tags to suggest next, best first (plus a direct survey link when one applies).",
           input_schema: %{
             type: "object",
             properties: %{
               category: %{
                 type: "string",
                 description:
-                  "Optional trait category name to focus on high-value traits within one topic."
+                  "Optional trait category name to stay within one part of the MeFile."
               }
             }
           }
         },
         %{
+          name: "pace_tag_suggestions",
+          description:
+            "Record that the user does not want tag suggestions right now: 'done_for_today' when they are done tagging, 'later' to hold one tag back for a while, or 'not_interested' to stop suggesting one tag. Never changes saved tags.",
+          input_schema: %{
+            type: "object",
+            properties: %{
+              action: %{type: "string", enum: ["done_for_today", "later", "not_interested"]},
+              trait: %{
+                type: "string",
+                description: "Exact parent trait name. Required for 'later' and 'not_interested'."
+              }
+            },
+            required: ["action"]
+          }
+        },
+        %{
           name: "get_onboarding_status",
           description:
-            "Inspect the user's live onboarding progress across all 7 milestones (initial ads, core survey, newly unlocked ads after tags, optional 25-tag goal + best remaining tag picks, notifications, referrals + personal referral link, and mobile app install).",
+            "Inspect the user's live onboarding progress across all milestones (initial ads, core survey, optional 25-tag goal + best remaining tag picks, notifications, referrals + personal referral link, and mobile app install).",
           input_schema: %{
             type: "object",
             properties: %{
@@ -310,8 +327,11 @@ defmodule Qlarius.Qai.Messaging.Tools do
             latest_user_message
           )
 
-        "get_high_value_tags" ->
-          handle_get_high_value_tags(me_file, grant, input)
+        "get_suggested_tags" ->
+          handle_get_suggested_tags(me_file, grant, input)
+
+        "pace_tag_suggestions" ->
+          handle_pace_tag_suggestions(user, me_file, input)
 
         "get_onboarding_status" ->
           handle_get_onboarding_status(me_file, true_user, grant, connection, input)
@@ -452,7 +472,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
             "Trait: #{parent.trait_name}",
             current_line,
             if(question, do: "Survey question: #{question}"),
-            "Valid tag options: #{options}",
+            "Valid tag options:\n#{options}",
             "Edit in app: #{builder_url}",
             if(survey_id,
               do: "Full survey in app: #{TagIntegrity.survey_builder_url(survey_id, :absolute)}"
@@ -540,7 +560,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
     end
   end
 
-  defp handle_get_high_value_tags(me_file, grant, input) do
+  defp handle_get_suggested_tags(me_file, grant, input) do
     category_id =
       case Map.get(input, "category") do
         name when is_binary(name) and name != "" ->
@@ -569,12 +589,42 @@ defmodule Qlarius.Qai.Messaging.Tools do
     case TagPriorities.format_prompt_section(data) do
       nil ->
         survey_name = data.essentials_survey_name || "ESSENTIALS"
-        {"All #{survey_name} and high-demand offer tags are already filled in.", false}
+        {"Nothing to suggest right now: the #{survey_name} tags and current picks are filled in.",
+         false}
 
       rendered ->
         {rendered, false}
     end
   end
+
+  defp handle_pace_tag_suggestions(user, me_file, %{"action" => "done_for_today"}) do
+    {:ok, _until} = Pause.pause_for_local_day(me_file.id, user)
+    {"Tag suggestions are paused until tomorrow. Close warmly without a question.", false}
+  end
+
+  defp handle_pace_tag_suggestions(_user, me_file, %{"action" => action, "trait" => name})
+       when action in ["later", "not_interested"] do
+    case resolve_parent_trait(me_file.id, name) do
+      {:ok, parent} ->
+        pace(action, me_file.id, parent.id)
+        {"Noted. That tag will not be suggested for now.", false}
+
+      {:builder, id} ->
+        pace(action, me_file.id, id)
+        {"Noted. That tag will not be suggested for now.", false}
+
+      {:error, _reason} ->
+        {"Could not resolve that trait. Use its exact name.", true}
+    end
+  end
+
+  defp handle_pace_tag_suggestions(_user, _me_file, _input),
+    do: {"Pass an action, and a trait unless the user is done for today.", true}
+
+  defp pace("later", me_file_id, trait_id), do: History.snooze(me_file_id, trait_id, "qai")
+
+  defp pace("not_interested", me_file_id, trait_id),
+    do: History.not_interested(me_file_id, trait_id, "qai")
 
   defp handle_get_onboarding_status(me_file, true_user, grant, connection, input) do
     fresh_conn = Messaging.get_connection_by_me_file(connection.me_file_id) || connection
@@ -595,10 +645,6 @@ defmodule Qlarius.Qai.Messaging.Tools do
         ad_count: eval.live_ads.ad_count,
         total_value: eval.live_ads.total_value,
         ads_url: eval.live_ads.ads_url
-      },
-      new_offers_after_tags: %{
-        count: eval.new_offers_after_tags.count,
-        total_value: eval.new_offers_after_tags.total_value
       },
       survey: eval.essentials,
       tags: eval.tags,
@@ -915,19 +961,18 @@ defmodule Qlarius.Qai.Messaging.Tools do
 
     answer_texts = answer_texts || survey_answer_texts_by_trait_id(children)
 
-    Enum.map_join(children, "; ", fn child ->
-      case Map.get(answer_texts, child.id) do
-        ext when is_binary(ext) ->
-          if normalize_label(ext) != normalize_label(child.trait_name) do
-            "#{child.trait_name} (#{ext})"
-          else
-            child.trait_name
-          end
-
-        _ ->
-          child.trait_name
-      end
+    Enum.map_join(children, "\n", fn child ->
+      "- " <> option_label(child, answer_texts)
     end)
+  end
+
+  defp option_label(child, answer_texts) do
+    with ext when is_binary(ext) <- Map.get(answer_texts, child.id),
+         true <- normalize_label(ext) != normalize_label(child.trait_name) do
+      "#{child.trait_name} (#{ext})"
+    else
+      _ -> child.trait_name
+    end
   end
 
   defp match_values_with_answers(child_traits, proposed_values, answer_texts) do
@@ -1067,6 +1112,24 @@ defmodule Qlarius.Qai.Messaging.Tools do
                    "queue it",
                    "builder"
                  ])
+
+  @done_phrases MapSet.new([
+                  "done for now",
+                  "done for today",
+                  "im done",
+                  "i m done",
+                  "im done for now",
+                  "i m done for now",
+                  "thats it for now",
+                  "that s it for now",
+                  "thats all for now",
+                  "that s all for now",
+                  "all for now",
+                  "no more tags",
+                  "good for now",
+                  "im good for now",
+                  "i m good for now"
+                ])
 
   @negative_phrases MapSet.new([
                       "n",
@@ -1211,12 +1274,42 @@ defmodule Qlarius.Qai.Messaging.Tools do
         is_binary(result[:next_trait]) and result[:next_trait] != "" ->
           {:user_hinted_next, result[:next_trait]}
 
+        Pause.active?(me_file_id) ->
+          :paused
+
         true ->
-          follow_up_context(me_file_id, parent_trait_id_or(parent_id), 2)
+          follow_up_context(me_file_id, parent_trait_id_or(parent_id), menu_size())
       end
 
+    record_offered(me_file_id, followup)
     confirmation_reply(Map.put(result, :followup, followup))
   end
+
+  defp menu_size, do: if(Rollout.qai?(), do: 3, else: 2)
+
+  defp record_offered(me_file_id, followup) do
+    names = offered_names(followup)
+
+    if names != [] do
+      ids =
+        Repo.all(
+          from t in Trait,
+            where: is_nil(t.parent_trait_id) and t.is_active == true and t.trait_name in ^names,
+            select: t.id
+        )
+
+      History.record_shown(me_file_id, ids, "qai")
+    end
+  end
+
+  defp offered_names({:same_context, _category, names}), do: names
+  defp offered_names({:switch_context_essentials, _category, names, _url}), do: names
+
+  defp offered_names({kind, _category, names})
+       when kind in [:switch_context_suggestions, :switch_context_high_value],
+       do: names
+
+  defp offered_names(_followup), do: []
 
   defp parent_trait_id_or(id) when is_integer(id), do: id
   defp parent_trait_id_or(_), do: nil
@@ -1234,11 +1327,11 @@ defmodule Qlarius.Qai.Messaging.Tools do
   def negative_confirmation?(_), do: false
 
   def confirmation_reply(%{kind: :confirm_count, trait_name: trait_name, count: count}) do
-    "Confirmed — I marked all #{count} #{trait_name} tags as accurate and equal priority in your MeFile."
+    "Confirmed. All #{count} #{trait_name} tags are marked accurate and equal priority in your MeFile."
   end
 
   def confirmation_reply(%{kind: :confirm_conflict, trait_name: trait_name}) do
-    "Confirmed — I marked your #{trait_name} combination as verified in your MeFile."
+    "Confirmed. Your #{trait_name} tags are marked accurate in your MeFile."
   end
 
   def confirmation_reply(
@@ -1249,8 +1342,11 @@ defmodule Qlarius.Qai.Messaging.Tools do
           integrity_warning: warning
         } = result
       ) do
-    base = "Refreshed #{trait_name}: #{names} as current in your MeFile."
-    append_integrity_followup(base, warning, result[:followup])
+    append_followup(
+      "Refreshed #{trait_name}: #{names} as current in your MeFile.",
+      warning,
+      result[:followup]
+    )
   end
 
   def confirmation_reply(%{
@@ -1259,141 +1355,93 @@ defmodule Qlarius.Qai.Messaging.Tools do
         integrity_warning: warning,
         followup: followup
       }) do
-    base = "Tagged #{trait_name}: #{names} in your MeFile."
-    append_integrity_followup(base, warning, followup)
+    append_followup("Nice! Tagged #{trait_name}: #{names} in your MeFile.", warning, followup)
   end
 
-  def confirmation_reply(%{
-        trait_name: trait_name,
-        names: names,
-        integrity_warning: warning,
-        related: related
-      }) do
-    base = "Tagged #{trait_name}: #{names} in your MeFile."
-
-    followup =
-      case related do
-        [] -> {:switch_context_open, nil}
-        list when is_list(list) -> {:same_context, nil, list}
-        _ -> nil
-      end
-
-    append_integrity_followup(base, warning, followup)
+  defp append_followup(base, warning, followup) do
+    [base, warning_text(warning) || followup_text(followup)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join("\n\n")
   end
 
-  def confirmation_reply(trait_name, names, []) do
-    "Tagged #{trait_name}: #{names} in your MeFile. Looks like you're all set in this area — up for switching gears to another part of your MeFile, or good for now?"
-  end
-
-  def confirmation_reply(trait_name, names, related) do
-    related_list = Enum.join(related, " or ")
-
-    "Tagged #{trait_name}: #{names} in your MeFile. Want to tag #{related_list} next while we're on this topic?"
-  end
-
-  defp append_integrity_followup(base, %{check: :count, confirmable?: true} = w, _followup) do
+  defp warning_text(%{check: :count, confirmable?: true} = w) do
     limit_text =
       if is_integer(w.count_limit),
-        do: "ideal is #{w.count_limit} or fewer",
+        do: "#{w.count_limit} or fewer is ideal",
         else: "fewer is usually stronger"
 
-    "#{base} Heads up — that's #{w.value_count} tags (#{limit_text}), so some advertisers may skip it over data-integrity concerns. Reply with your top picks to trim it down, reply 'Confirm all' if all #{w.value_count} are accurate and equal priority, or trim easily in the app: #{w.builder_url}"
+    "Heads up: that's #{w.value_count} tags (#{limit_text}), and some advertisers may skip very long lists.\n\nReply with your top picks to trim it, or 'Confirm all' if every one is accurate and equal priority. You can also trim it in the app.\n#{w.builder_url}"
   end
 
-  defp append_integrity_followup(base, %{check: :conflict, confirmable?: true} = w, _followup) do
-    "#{base} Heads up — #{w.text} Let me know if one changed, reply 'Confirm' if both are accurate, or adjust in the app: #{w.builder_url}"
+  defp warning_text(%{check: :conflict, confirmable?: true} = w) do
+    "Heads up: #{w.text}\n\nTell me if one changed, or reply 'Confirm' if both are accurate. You can also adjust it in the app.\n#{w.builder_url}"
   end
 
-  defp append_integrity_followup(base, nil, {:user_hinted_next, next_trait})
-       when is_binary(next_trait) and next_trait != "" do
-    "#{base} Next up from what you mentioned — want to tag #{next_trait} now?"
+  defp warning_text(_warning), do: nil
+
+  defp followup_text({:user_hinted_next, trait}) when is_binary(trait) and trait != "",
+    do: "Next up from what you mentioned: want to tag #{trait} now?"
+
+  defp followup_text({:same_context, category, [_ | _] = traits}),
+    do: menu("Want to tag something else#{in_category(category)}?", traits)
+
+  defp followup_text({:switch_context_essentials, category, [_ | _] = traits, _url}) do
+    menu(
+      "You're all set#{on_category(category)}. Want to add one of your #{TagPriorities.essentials_survey_name()} tags?",
+      traits
+    )
   end
 
-  defp append_integrity_followup(base, nil, {:same_context, category_name, traits})
-       when is_list(traits) and traits != [] do
-    trait_list = Enum.join(traits, " or ")
+  defp followup_text({kind, category, [_ | _] = traits})
+       when kind in [:switch_context_suggestions, :switch_context_high_value],
+       do: menu("You're all set#{on_category(category)}. Want to tag something else?", traits)
 
-    if is_binary(category_name) and category_name != "" do
-      "#{base} While we're on #{category_name}, want to tag #{trait_list} next?"
-    else
-      "#{base} Want to tag #{trait_list} next while we're on this topic?"
-    end
+  defp followup_text({:switch_context_integrity, category, warning}),
+    do:
+      "You're all set#{on_category(category)}. Want to review your #{warning.trait_name} tags next, or are you done for now?"
+
+  defp followup_text({:switch_context_open, category}),
+    do:
+      "You're all set#{on_category(category)}. Want to tag another part of your MeFile, or are you done for now?"
+
+  defp followup_text(_followup), do: nil
+
+  defp menu(question, traits) do
+    choices = Enum.map_join(traits, "\n", &"- #{&1}")
+    "#{question}\n\n#{choices}\n\nReply with one, or say Done for now."
   end
 
-  defp append_integrity_followup(
-         base,
-         nil,
-         {:switch_context_essentials, category_name, traits, _url}
-       )
-       when is_list(traits) and traits != [] do
-    trait_list = Enum.join(traits, " or ")
+  defp in_category(name) when is_binary(name) and name != "", do: " in #{name}"
+  defp in_category(_name), do: ""
 
-    area =
-      if is_binary(category_name) and category_name != "",
-        do: "on #{category_name}",
-        else: "in this area"
-
-    survey_name = TagPriorities.essentials_survey_name()
-
-    "#{base} Looks like you're all set #{area} — up for knocking out a high-value #{survey_name} tag like #{trait_list} next, or good for now?"
-  end
-
-  defp append_integrity_followup(base, nil, {:switch_context_suggestions, category_name, traits})
-       when is_list(traits) and traits != [] do
-    trait_list = Enum.join(traits, " or ")
-
-    area =
-      if is_binary(category_name) and category_name != "",
-        do: "on #{category_name}",
-        else: "in this area"
-
-    "#{base} Looks like you're all set #{area} — up for switching gears to #{trait_list} next, or good for now?"
-  end
-
-  defp append_integrity_followup(base, nil, {:switch_context_integrity, category_name, warning}) do
-    area =
-      if is_binary(category_name) and category_name != "",
-        do: "on #{category_name}",
-        else: "in this area"
-
-    "#{base} Looks like you're all set #{area} — up for switching gears to review your #{warning.trait_name} tags next, or good for now?"
-  end
-
-  defp append_integrity_followup(base, nil, {:switch_context_high_value, category_name, traits})
-       when is_list(traits) and traits != [] do
-    trait_list = Enum.join(traits, " or ")
-
-    area =
-      if is_binary(category_name) and category_name != "",
-        do: "on #{category_name}",
-        else: "in this area"
-
-    "#{base} Looks like you're all set #{area} — up for switching gears to a high-value tag like #{trait_list} next, or good for now?"
-  end
-
-  defp append_integrity_followup(base, nil, {:switch_context_open, category_name}) do
-    area =
-      if is_binary(category_name) and category_name != "",
-        do: "on #{category_name}",
-        else: "in this area"
-
-    "#{base} Looks like you're all set #{area} — up for switching gears to another part of your MeFile (like shopping needs or recent life events), or good for now?"
-  end
-
-  defp append_integrity_followup(base, nil, nil) do
-    "#{base} Want to review any other tags while you're here?"
-  end
+  defp on_category(name) when is_binary(name) and name != "", do: " on #{name}"
+  defp on_category(_name), do: ""
 
   def later_reply(trait_name, names) when is_binary(names) and names != "" do
-    "Got it — I saved a reminder in MeFile Builder → Suggested by Qai to tag #{trait_name}: #{names} whenever you're ready."
+    "Got it. I saved #{trait_name}: #{names} in MeFile Builder for whenever you're ready."
   end
 
   def later_reply(trait_name, _names) do
-    "Got it — you can review #{trait_name} anytime in the app: #{TagIntegrity.trait_builder_url(trait_name, :absolute)}"
+    "Got it. You can review your #{trait_name} tags anytime in the app.\n#{TagIntegrity.trait_builder_url(trait_name, :absolute)}"
   end
 
   def skip_reply do
     "No problem — I skipped that tag."
+  end
+
+  @doc """
+  True when a short reply says the person is finished tagging for now.
+  """
+  def done_for_now?(text) when is_binary(text),
+    do: MapSet.member?(@done_phrases, normalize_confirmation_phrase(text))
+
+  def done_for_now?(_text), do: false
+
+  @doc "Pauses tag suggestions everywhere for the day and returns the sign-off."
+  def finish_tagging(user, me_file, grant, connection) do
+    _ = defer_pending_tag_proposal(me_file, grant, connection)
+    {:ok, _until} = Pause.pause_for_local_day(me_file.id, user)
+    "Sounds good. Your MeFile will be here whenever you want to add a tag."
   end
 
   defp normalize_confirmation_phrase(text) do
@@ -1646,7 +1694,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
   """
   def pending_suggested_trait_names(me_file_id, opts \\ []) do
     limit = Keyword.get(opts, :limit, 5)
-    max_score = TagPolicy.proactive_max_score(me_file_id)
+    max_score = Qlarius.YouData.TagRecommendations.Trust.chat_level(me_file_id)
     exclude_id = Keyword.get(opts, :exclude_trait_id)
     category_id = Keyword.get(opts, :category_id)
     exclude_category_id = Keyword.get(opts, :exclude_category_id)
@@ -1852,6 +1900,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
               })
           end
 
+          hold_back(me_file.id, parent_id)
           {:ok, _} = Messaging.update_connection(fresh_conn, %{pending_tag_proposal: nil})
 
           {:ok,
@@ -1878,7 +1927,19 @@ defmodule Qlarius.Qai.Messaging.Tools do
         :ok
     end
 
+    with %{"trait_id" => trait_id} = proposal when is_integer(trait_id) <-
+           fresh_conn.pending_tag_proposal,
+         "tag_update" <- pending_proposal_kind(proposal) do
+      hold_back(me_file.id, trait_id)
+    end
+
     Messaging.update_connection(fresh_conn, %{pending_tag_proposal: nil})
+  end
+
+  # A proposal can outlive its trait.
+  defp hold_back(me_file_id, trait_id) do
+    if Repo.exists?(from t in Trait, where: t.id == ^trait_id),
+      do: History.snooze(me_file_id, trait_id, "qai")
   end
 
   @doc """
@@ -2004,7 +2065,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
            trait_name: trait_name,
            names: names,
            integrity_warning: warning,
-           related: []
+           followup: nil
          }), false}
 
       {:ok, %{trait_name: trait_name, names: names, next_trait: next_trait}}

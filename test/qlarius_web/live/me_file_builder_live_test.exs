@@ -129,17 +129,25 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
       refute has_element?(view, "[data-sensitivity-score]")
     end
 
-    test "Personal suggestions open directly and only the first Very personal edit shows the guide",
+    test "the first sensitive edit shows the notice, then the editor, and later ones open directly",
          ctx do
       set_score(ctx.crafts, 1)
-      {:ok, view, _} = live(ctx.conn, ~p"/me_file_builder")
+      {:ok, view, _} = live(ctx.conn, ~p"/me_file_builder?view=index")
       render_async(view)
 
       card = "#qai-suggestion-#{ctx.suggestion.id}"
       refute has_element?(view, "#{card} [data-sensitivity-score]")
       refute has_element?(view, "#sensitivity-notice")
       view |> element("#{card} [phx-click=open_suggestion]") |> render_click()
-      refute Acknowledgements.notice_seen?(ctx.me_file.id)
+      assert has_element?(view, "#sensitivity-notice")
+      refute has_element?(view, ".tag-edit-modal.modal-open")
+      view |> element("#sensitivity-notice-later", "Not now") |> render_click()
+      refute has_element?(view, "#sensitivity-notice")
+      refute Acknowledgements.accepted?(ctx.me_file.id)
+
+      view |> element("#{card} [phx-click=open_suggestion]") |> render_click()
+      view |> element("#sensitivity-notice-start", "I understand") |> render_click()
+      assert Acknowledgements.accepted?(ctx.me_file.id)
       refute has_element?(view, "#sensitivity-notice")
       assert has_element?(view, ".tag-edit-modal.modal-open [data-sensitivity-score='1']")
       assert has_element?(view, "[data-sensitivity-score='1'] .bg-yellow-400")
@@ -152,10 +160,6 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
       set_score(ctx.crafts, 2)
       {:ok, file, _} = live(ctx.conn, ~p"/me_file")
       render_async(file)
-      file |> element("#trait-card-#{ctx.crafts.id}") |> render_click()
-      file |> element("#sensitivity-notice-start", "I understand") |> render_click()
-      assert Acknowledgements.notice_seen?(ctx.me_file.id)
-      render_click(file, "close_modal")
       file |> element("#trait-card-#{ctx.crafts.id}") |> render_click()
       assert has_element?(file, ".tag-edit-modal.modal-open [data-sensitivity-score='2']")
       assert has_element?(file, "[data-sensitivity-score='2'] .bg-orange-300")
@@ -213,8 +217,9 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
              )
 
       assert has_element?(view, panel, "#meismine")
-      assert has_element?(view, "#sensitivity-notice button:only-of-type", "I understand")
-      view |> element("#{panel} [phx-click=close_modal]") |> render_click()
+      assert has_element?(view, "#sensitivity-notice-start", "I understand")
+      assert has_element?(view, "#sensitivity-notice-later", "Not now")
+      view |> element("#{panel} [aria-label='Close notice']") |> render_click()
       refute has_element?(view, "#sensitivity-notice")
       refute Acknowledgements.notice_seen?(ctx.me_file.id)
       assert tagged_ids(ctx) == [ctx.painting.id]
@@ -284,7 +289,8 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
         set_score(ctx.crafts, 2)
         submit_answer(view, ctx.crafts, ctx.pottery)
         assert has_element?(view, "#sensitivity-notice")
-        assert has_element?(view, ".tag-edit-modal.modal-open [data-sensitivity-score='2']")
+        refute has_element?(view, ".tag-edit-modal.modal-open")
+        assert has_element?(view, ".tag-edit-modal [data-sensitivity-score='2']")
         assert tagged_ids(ctx) == [ctx.painting.id]
         assert Repo.get!(TagSuggestion, ctx.suggestion.id).status == "pending"
 
@@ -339,7 +345,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
     setup :seed_suggestion
 
     test "the card names the trait and the new value; a tap opens its editor pre-ticked", ctx do
-      {:ok, view, _html} = live(ctx.conn, ~p"/me_file_builder")
+      {:ok, view, _html} = live(ctx.conn, ~p"/me_file_builder?view=index")
       html = render_async(view)
 
       card = "#qai-suggestion-#{ctx.suggestion.id}"
@@ -418,7 +424,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
     end
 
     test "Dismiss removes the card", ctx do
-      {:ok, view, _html} = live(ctx.conn, ~p"/me_file_builder")
+      {:ok, view, _html} = live(ctx.conn, ~p"/me_file_builder?view=index")
       render_async(view)
 
       view
@@ -463,10 +469,10 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
 
     test "search terms find a trait; clearing the search shows the index again", ctx do
       ctx.pottery |> Ecto.Changeset.change(search_terms: ["ceramics"]) |> Repo.update!()
-      {:ok, view, _html} = live(ctx.conn, ~p"/me_file_builder")
+      {:ok, view, _html} = live(ctx.conn, ~p"/me_file_builder?view=index")
       render_async(view)
 
-      view |> element("button[aria-label='Search topics and tags']") |> render_click()
+      view |> element("button[aria-label='Search tags']") |> render_click()
       html = view |> form("#builder-trait-search", %{q: "ceramics"}) |> render_change()
       assert html =~ "builder-trait-results-skeleton" or html =~ "Arts and Crafts"
 
@@ -491,7 +497,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
       refute has_element?(view, "#builder-trait-results-skeleton")
 
       render_async(view)
-      assert has_element?(view, "#builder-trait-results", ~s(No topics match "zzzunknown"))
+      assert has_element?(view, "#builder-trait-results", ~s(No tags match "zzzunknown"))
 
       view |> element("button[phx-click=clear_trait_search]") |> render_click()
       refute has_element?(view, "#builder-trait-results")
@@ -523,11 +529,11 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
     end
 
     test "the Related link searches for the value from chat", ctx do
-      {:ok, view, _html} = live(ctx.conn, ~p"/me_file_builder")
+      {:ok, view, _html} = live(ctx.conn, ~p"/me_file_builder?view=index")
       render_async(view)
 
       view |> element("#qai-suggestion-#{ctx.suggestion.id} a", "Related") |> render_click()
-      assert_patch(view, ~p"/me_file_builder?q=Pottery")
+      assert_patch(view, ~p"/me_file_builder?view=index&q=Pottery")
       render_async(view)
       assert has_element?(view, "#builder-trait-results", "Arts and Crafts")
     end
@@ -658,12 +664,12 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
   test "the first paint is the index skeleton; the index replaces it once loaded", %{
     conn: conn
   } do
-    dead = conn |> get(~p"/me_file_builder") |> html_response(200)
+    dead = conn |> get(~p"/me_file_builder?view=index") |> html_response(200)
     assert dead =~ ~s(id="builder-index-skeleton")
     assert dead =~ ~s(aria-busy="true")
-    assert dead =~ "Tap a topic to add or update tags."
+    assert dead =~ "Tap any row to add or edit tags."
 
-    {:ok, view, _html} = live(conn, ~p"/me_file_builder")
+    {:ok, view, _html} = live(conn, ~p"/me_file_builder?view=index")
     html = render_async(view)
 
     refute html =~ "builder-index-skeleton"
@@ -697,7 +703,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
     tag_child!(me_file, over, "Extra")
     survey!(group, "Open Topic", [over, question!(traits, "Still open")])
 
-    {:ok, view, _html} = live(conn, ~p"/me_file_builder")
+    {:ok, view, _html} = live(conn, ~p"/me_file_builder?view=index")
     render_async(view)
 
     good_row = render(element(view, "button.builder-row", "Good Topic"))

@@ -202,6 +202,23 @@ defmodule QlariusWeb.Api.Admin.AgentGuideController do
     },
     %{
       method: "GET",
+      path: "/api/admin/trait_categories/:id/artwork",
+      purpose: "Artwork stored for a category, by theme"
+    },
+    %{
+      method: "PUT",
+      path: "/api/admin/trait_categories/:id/artwork/:theme",
+      purpose:
+        "Add or replace category artwork. Multipart field image, square PNG or WebP. Theme is light or dark."
+    },
+    %{
+      method: "DELETE",
+      path: "/api/admin/trait_categories/:id/artwork/:theme",
+      purpose:
+        "Remove one theme's artwork. The other theme's image then serves both; with none, cards are text only."
+    },
+    %{
+      method: "GET",
       path: "/api/admin/traits_catalog",
       purpose: "Active traits for planning targeting. No conflict links"
     },
@@ -259,7 +276,7 @@ defmodule QlariusWeb.Api.Admin.AgentGuideController do
       method: "PATCH",
       path: "/api/admin/traits/bulk_rules",
       purpose:
-        "Set count, freshness, skip_exempt, and nudge_text on many parents. One write. No skip is inserted."
+        "Set count, freshness, skip_exempt, nudge_text, and Builder card text (builder_headline, builder_description, builder_enabled) on many parents. One write. dry_run supported. No skip is inserted."
     },
     %{
       method: "PATCH",

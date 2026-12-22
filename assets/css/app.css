@@ -3259,6 +3259,234 @@
   }
 
   /*
+   * Guided Builder: one spotlight tag and up to three more. The section is the
+   * container, so the layout follows the width left beside the docked menu:
+   * stacked rows, then a spotlight over a small grid, then side by side.
+   */
+  .guided-builder {
+    container-type: inline-size;
+    max-width: 68rem;
+  }
+
+  .guided-status {
+    @apply flex items-center text-base font-medium text-success;
+  }
+
+  .guided-status:not(:empty) {
+    @apply mb-4;
+  }
+
+  .guided-review {
+    @apply mb-4 flex w-full cursor-pointer items-center justify-between gap-3 rounded-full border px-4 py-2.5 text-left text-sm font-medium text-qai-600 transition-colors hover:bg-base-200/50 dark:text-qai-300;
+    border-color: color-mix(in oklab, var(--color-qai-400) 35%, transparent);
+  }
+
+  .guided-cards {
+    @apply grid gap-4;
+  }
+
+  .guided-spotlight,
+  .guided-message {
+    @apply relative overflow-hidden rounded-2xl bg-base-100 p-5 shadow-sm;
+    border: 1px solid color-mix(in oklab, var(--color-youdata-500) 26%, transparent);
+  }
+
+  .guided-spotlight__head {
+    @apply flex items-center gap-3;
+  }
+
+  .guided-eyebrow {
+    @apply flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-youdata-600 dark:text-youdata-300;
+  }
+
+  .guided-reason {
+    @apply rounded-full px-2 py-0.5 text-xs font-medium;
+    background-color: color-mix(in oklab, var(--color-youdata-500) 16%, transparent);
+  }
+
+  .guided-spotlight__title {
+    @apply mt-3 text-2xl font-bold leading-tight tracking-tight text-base-content;
+    text-wrap: balance;
+  }
+
+  .guided-spotlight__title:focus,
+  .guided-note__text:focus {
+    outline: none;
+  }
+
+  .guided-spotlight__text {
+    @apply mt-2 max-w-prose text-base leading-snug text-base-content/70;
+  }
+
+  .guided-spotlight__actions {
+    @apply mt-5 flex flex-wrap items-center gap-x-2 gap-y-2;
+  }
+
+  .guided-quiet {
+    @apply inline-flex min-h-10 cursor-pointer items-center rounded-full px-3 text-sm font-medium text-base-content/65 transition-colors hover:bg-base-200/70 hover:text-base-content;
+  }
+
+  .guided-mix {
+    @apply m-0 grid list-none gap-2.5 p-0;
+  }
+
+  .guided-mix__card {
+    @apply relative flex min-w-0 items-stretch overflow-hidden rounded-2xl;
+    /* A tint over the page, not over a card color, so these sit back in dark too. */
+    background-color: color-mix(in oklab, var(--color-youdata-500) 8%, transparent);
+    border: 1px solid color-mix(in oklab, var(--color-youdata-500) 14%, transparent);
+  }
+
+  .guided-mix__card .guided-eyebrow {
+    @apply text-youdata-700 dark:text-youdata-300;
+  }
+
+  .guided-mix__open {
+    @apply flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3.5 pr-11 pl-4 text-left transition-colors hover:bg-base-100/70;
+  }
+
+  .guided-mix__copy {
+    @apply flex min-w-0 flex-1 flex-col gap-0.5;
+  }
+
+  .guided-mix__title {
+    @apply text-base font-medium leading-snug text-base-content;
+  }
+
+  .guided-mix__later {
+    @apply absolute top-1 right-1 flex size-10 cursor-pointer items-center justify-center rounded-full text-base-content/55 transition-colors hover:bg-base-100 hover:text-base-content/80;
+  }
+
+  .guided-mix__done {
+    @apply min-w-0 flex-1 px-4 py-3.5;
+  }
+
+  .guided-builder button:focus-visible,
+  .guided-builder summary:focus-visible {
+    outline: 2px solid var(--color-youdata-500);
+    outline-offset: 2px;
+  }
+
+  .guided-mix__open:focus-visible {
+    outline-offset: -3px !important;
+    border-radius: 1rem;
+  }
+
+  .guided-card--saved {
+    border-color: color-mix(in oklab, var(--color-success) 45%, transparent);
+  }
+
+  .guided-saved {
+    @apply mt-3 flex flex-wrap items-center gap-2;
+  }
+
+  .guided-saved__check {
+    @apply h-6 w-6 shrink-0 text-success;
+    animation: guided-check 320ms ease-out;
+  }
+
+  .guided-saved__tags {
+    @apply m-0 flex min-w-0 list-none flex-wrap gap-1.5 p-0;
+  }
+
+  .guided-saved__tags li {
+    @apply rounded-md px-2.5 py-1 text-sm font-medium text-youdata-800 dark:text-youdata-100;
+    background-color: color-mix(in oklab, var(--color-youdata-500) 28%, transparent);
+  }
+
+  @keyframes guided-check {
+    from {
+      opacity: 0;
+      scale: 0.6;
+    }
+  }
+
+  .guided-art {
+    @apply block size-12 shrink-0;
+  }
+
+  .guided-art--large {
+    @apply size-16;
+  }
+
+  .guided-art img {
+    @apply h-full w-full object-contain;
+  }
+
+  .guided-note {
+    @apply mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2;
+  }
+
+  .guided-note__text {
+    @apply text-base text-base-content/75;
+  }
+
+  .guided-note__actions {
+    @apply flex flex-wrap items-center gap-2;
+  }
+
+  .guided-foot {
+    @apply mt-4 flex items-center justify-between gap-2;
+  }
+
+  .guided-hidden {
+    @apply mt-6 text-sm text-base-content/65;
+  }
+
+  .guided-hidden summary {
+    @apply inline-flex min-h-10 cursor-pointer items-center rounded-full px-1;
+  }
+
+  .guided-hidden ul {
+    @apply m-0 max-w-md list-none p-0;
+  }
+
+  .guided-hidden li {
+    @apply flex items-center justify-between gap-3 py-1 pl-1;
+  }
+
+  @container (min-width: 38rem) {
+    .guided-spotlight,
+    .guided-message {
+      @apply p-7;
+    }
+
+    .guided-spotlight__title {
+      @apply text-3xl;
+    }
+
+    .guided-mix {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .guided-mix__open {
+      @apply flex-col items-start justify-start;
+    }
+  }
+
+  @container (min-width: 56rem) {
+    .guided-cards {
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+      align-items: stretch;
+    }
+
+    .guided-mix {
+      grid-template-columns: minmax(0, 1fr);
+      align-content: start;
+    }
+
+    .guided-mix__open {
+      @apply flex-row items-center;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .guided-saved__check {
+      animation: none;
+    }
+  }
+
+  /*
    * Qai suggestions (Builder): the index's first card. Category label with
    * the Qai logo and a count, a Qai rail like .youdata-card, a quiet intro,
    * then builder rows; each row's reason sits under it with a small Dismiss.

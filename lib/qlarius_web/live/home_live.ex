@@ -10,6 +10,7 @@ defmodule QlariusWeb.HomeLive do
   alias QlariusWeb.Layouts
   alias QlariusWeb.Components.LedgerEntriesList
   alias QlariusWeb.Components.NudgeStrip
+  alias QlariusWeb.Components.TagSuggestionCard
   alias Qlarius.ContentSharing
   alias Qlarius.Accounts.SignupEvents
   alias Qlarius.Nudges
@@ -17,10 +18,13 @@ defmodule QlariusWeb.HomeLive do
   alias Qlarius.Qai.Messaging
   alias Qlarius.Qai.Messaging.Connection
   alias Qlarius.Repo
+  alias Qlarius.Sponster.NewSponsorships
   alias Qlarius.Tiqit.Arcade.Arcade
   alias Qlarius.Wallets
   alias Qlarius.Wallets.LedgerHeader
   alias Qlarius.YouData.TagQuality
+  alias Qlarius.YouData.TagRecommendations
+  alias Qlarius.YouData.TagRecommendations.History
 
   def mount(_params, session, socket) do
     scope = socket.assigns.current_scope
@@ -44,6 +48,8 @@ defmodule QlariusWeb.HomeLive do
       |> assign(:home_wallet_summary, nil)
       |> assign(:recent_entries, [])
       |> assign(:received_gift, nil)
+      |> assign(:new_sponsorships?, false)
+      |> assign(:tag_suggestion, nil)
       |> assign(:review_trait_count, nil)
       |> assign(:review_status, nil)
 
@@ -155,6 +161,14 @@ defmodule QlariusWeb.HomeLive do
     {:noreply, assign(socket, qai_popover_open: false, qai_popover_source: nil)}
   end
 
+  def handle_event("tag_suggestion_later", _params, socket) do
+    if suggestion = socket.assigns.tag_suggestion do
+      History.snooze(socket.assigns.current_scope.user.me_file.id, suggestion.id, "home")
+    end
+
+    {:noreply, assign(socket, :tag_suggestion, nil)}
+  end
+
   def handle_event("nudge_dismiss", %{"key" => key}, socket) do
     case find_nudge(socket, key) do
       nil ->
@@ -241,7 +255,9 @@ defmodule QlariusWeb.HomeLive do
       fleeting_tiqits_count: Arcade.count_fleeting_tiqits(scope),
       home_wallet_summary: Wallets.consumer_wallet_summary(me_file),
       recent_entries: recent_entries(me_file),
-      received_gift: received_gift(me_file)
+      received_gift: received_gift(me_file),
+      new_sponsorships?: NewSponsorships.available?(me_file.id, now),
+      tag_suggestion: if(is_nil(offer), do: TagRecommendations.contextual(me_file.id, "home"))
     }
     |> Map.merge(review_traits(me_file))
   end
@@ -361,9 +377,19 @@ defmodule QlariusWeb.HomeLive do
                 navigate={~p"/me_file_builder"}
                 class="home-hero__cta btn btn-outline btn-lg rounded-full"
               >
-                <.icon name="hero-tag" class="h-5 w-5" /> Add tags for more offers
+                <.icon name="hero-tag" class="h-5 w-5" /> Add tags to your MeFile
               </.link>
             </section>
+
+            <.link
+              :if={@new_sponsorships?}
+              id="home-new-sponsorships"
+              navigate={~p"/ads"}
+              class="surface-panel flex min-h-12 items-center justify-between gap-3 px-4 py-3 font-medium text-base-content"
+            >
+              New sponsorships are available
+              <.icon name="hero-chevron-right" class="h-4 w-4 shrink-0 text-base-content/50" />
+            </.link>
 
             <section
               :if={@received_gift}
@@ -548,6 +574,11 @@ defmodule QlariusWeb.HomeLive do
                 </.home_product>
               </section>
             </div>
+
+            <TagSuggestionCard.tag_suggestion_card
+              id="home-tag-suggestion"
+              suggestion={@tag_suggestion}
+            />
 
             <NudgeStrip.nudge_strip id="home-nudges" nudges={@nudges} />
 

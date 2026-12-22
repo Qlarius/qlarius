@@ -23,6 +23,8 @@ defmodule Qlarius.Accounts.Acknowledgements do
     footer: "Declared, not shared."
   }
 
+  @editor_screens ~w(me_file me_file_builder)
+
   def privacy_policy, do: @privacy
   def terms, do: @terms
   def notice, do: @notice
@@ -37,16 +39,40 @@ defmodule Qlarius.Accounts.Acknowledgements do
     )
   end
 
-  def notice_required?(me_file_id, parent_trait_id) do
+  @doc """
+  Whether the person accepted the notice while tagging. Signup shows the notice
+  to everyone, so reading it there does not count. Tapping it in an editor did
+  count before acceptance had a record of its own.
+  """
+  def accepted?(me_file_id) do
     Repo.exists?(
-      from t in Trait, where: t.id == ^parent_trait_id and t.sensitivity_score == ^notice_score()
-    ) and
-      not notice_seen?(me_file_id)
+      from a in UserAcknowledgement,
+        where: a.me_file_id == ^me_file_id and a.version == ^@notice.version,
+        where:
+          a.kind == "personal_tags_accepted" or
+            (a.kind == "sensitivity_notice_seen" and a.screen in ^@editor_screens)
+    )
+  end
+
+  @doc "Personal and Very personal tags open with the notice until it is accepted."
+  def notice_required?(me_file_id, parent_trait_id) do
+    Repo.exists?(from t in Trait, where: t.id == ^parent_trait_id and t.sensitivity_score > 0) and
+      not accepted?(me_file_id)
+  end
+
+  def record_acceptance(me_file_id, user_id, screen, metadata \\ %{}) do
+    with {:ok, _seen} <- record_notice(me_file_id, user_id, screen, metadata) do
+      record("personal_tags_accepted", me_file_id, user_id, screen, metadata)
+    end
   end
 
   def record_notice(me_file_id, user_id, screen, metadata \\ %{}) do
+    record("sensitivity_notice_seen", me_file_id, user_id, screen, metadata)
+  end
+
+  defp record(kind, me_file_id, user_id, screen, metadata) do
     row = %UserAcknowledgement{
-      kind: "sensitivity_notice_seen",
+      kind: kind,
       version: @notice.version,
       user_id: user_id,
       me_file_id: me_file_id,

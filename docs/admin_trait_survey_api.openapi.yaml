@@ -59,6 +59,33 @@ paths:
       responses:
         "200":
           description: Updated
+  /api/admin/trait_categories/{id}/artwork:
+    get:
+      summary: List a category's artwork by theme
+      responses:
+        "200":
+          description: Theme, versioned url, type, size
+  /api/admin/trait_categories/{id}/artwork/{theme}:
+    put:
+      summary: Add or replace artwork for a theme (light or dark)
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image: {type: string, format: binary}
+      responses:
+        "200":
+          description: Stored, with its new versioned url
+        "422":
+          description: Not a square PNG or WebP within the size limits
+    delete:
+      summary: Remove artwork for a theme
+      responses:
+        "200":
+          description: Deleted
   /api/admin/traits:
     get:
       summary: List parent traits
@@ -73,6 +100,10 @@ paths:
         - in: query
           name: include_inactive
           schema: {type: boolean}
+        - in: query
+          name: missing_builder_headline
+          schema: {type: boolean}
+          description: Only parents without Builder card text
       responses:
         "200":
           description: Parents with sensitivity_score, active only unless include_inactive is set

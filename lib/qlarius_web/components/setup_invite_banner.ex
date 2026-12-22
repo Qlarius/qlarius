@@ -20,10 +20,10 @@ defmodule QlariusWeb.Components.SetupInviteBanner do
             "font-semibold text-base-content",
             if(@compact, do: "text-sm", else: "text-base")
           ]}>
-            A few minutes of setup unlocks more ads
+            Build your MeFile, one tag at a time
           </p>
           <p class={["text-base-content/70", if(@compact, do: "text-xs", else: "text-sm")]}>
-            Finish Essentials when you have a moment. This page stays right here.
+            Start with your Essentials when you have a moment. This page stays right here.
           </p>
         </div>
         <button
@@ -40,7 +40,7 @@ defmodule QlariusWeb.Components.SetupInviteBanner do
           navigate="/me_file_builder"
           class={["btn btn-primary rounded-full", if(@compact, do: "btn-xs", else: "btn-sm")]}
         >
-          Finish setup
+          Add tags
         </.link>
         <button
           type="button"

@@ -1,0 +1,1012 @@
+{
+  "items": [
+    {
+      "trait_id": 1,
+      "expect_trait_name": "Sex (Bio)",
+      "category": "General Information",
+      "current_question": "What is your biological sex/gender? (You may tag your identity in another trait.)",
+      "builder_headline": "What's your biological sex?",
+      "builder_description": "Gender identity has its own tag, so you can add both."
+    },
+    {
+      "trait_id": 90340,
+      "expect_trait_name": "Gender Identity",
+      "category": "General Information",
+      "current_question": "With what gender do you primarily indentify?",
+      "builder_headline": "What gender do you identify with?",
+      "builder_description": "Your words for you. Change it whenever you like."
+    },
+    {
+      "trait_id": 14,
+      "expect_trait_name": "Race/Ethnicity",
+      "category": "General Information",
+      "current_question": "Select all with which you identify.",
+      "builder_headline": "How do you describe your race or ethnicity?",
+      "builder_description": "Add every tag that fits."
+    },
+    {
+      "trait_id": 93414,
+      "expect_trait_name": "Favorite Color",
+      "category": "General Information",
+      "current_question": "What's your favorite color?",
+      "builder_headline": "What's your favorite color?",
+      "builder_description": "A small tag with a lot of personality."
+    },
+    {
+      "trait_id": 1849,
+      "expect_trait_name": "Language Primary",
+      "category": "General Information",
+      "current_question": "What is your primary language? (What language do you speak at home, dream in, swear in, etc.?)",
+      "builder_headline": "What language do you think and dream in?",
+      "builder_description": "The one you speak at home, or swear in."
+    },
+    {
+      "trait_id": 1876,
+      "expect_trait_name": "Language Fluent",
+      "category": "General Information",
+      "current_question": "What languages are you FLUENT in? Select any that apply, including your primary language.",
+      "builder_headline": "Which languages do you speak fluently?",
+      "builder_description": "Include your first language too."
+    },
+    {
+      "trait_id": 1903,
+      "expect_trait_name": "Language Interest",
+      "category": "General Information",
+      "current_question": "What language(s) are you interested in learning better?",
+      "builder_headline": "Any languages you'd love to learn?",
+      "builder_description": "Tag the ones you're curious about, even if you haven't started."
+    },
+    {
+      "trait_id": 164,
+      "expect_trait_name": "Home Own/Rent",
+      "category": "Home",
+      "current_question": "For your current primary residence, please indicate whether you own or rent.",
+      "builder_headline": "Do you own or rent your home?",
+      "builder_description": "Tag the place you live most of the time."
+    },
+    {
+      "trait_id": 869,
+      "expect_trait_name": "Home Properties",
+      "category": "Home",
+      "current_question": "Select any of the below properties below that describe your current home/residence.",
+      "builder_headline": "What does your home have?",
+      "builder_description": "Garage, fireplace, basement: tag whatever fits."
+    },
+    {
+      "trait_id": 885,
+      "expect_trait_name": "Home Type",
+      "category": "Home",
+      "current_question": "Indicate the type of your current home/residence.",
+      "builder_headline": "What kind of place do you live in?",
+      "builder_description": "Apartment, house, dorm or something else."
+    },
+    {
+      "trait_id": 1821,
+      "expect_trait_name": "Sexual Orientation",
+      "category": "Marital & Relationship",
+      "current_question": "Which of the following best describes your sexual orientation?",
+      "builder_headline": "How do you describe your sexual orientation?",
+      "builder_description": "Only add this if you want it in your MeFile."
+    },
+    {
+      "trait_id": 54,
+      "expect_trait_name": "Marital Status",
+      "category": "Marital & Relationship",
+      "current_question": "Marital Status",
+      "builder_headline": "What's your relationship status?",
+      "builder_description": "Keep this one current as life changes."
+    },
+    {
+      "trait_id": 2839,
+      "expect_trait_name": "Home Fashion/Styles",
+      "category": "Home",
+      "current_question": "Select any of the following that describe your preferred HOME DECORATING styles or fashions. (Select all that apply, then click \"Add/Update\" at the bottom.)",
+      "builder_headline": "What's your home decorating style?",
+      "builder_description": "Mix as many styles as you like."
+    },
+    {
+      "trait_id": 161,
+      "expect_trait_name": "Pet Ownership",
+      "category": "Family & Friends",
+      "current_question": "What type of pet(s) do you own and care for?",
+      "builder_headline": "Who are the pets in your life?",
+      "builder_description": "Furry, feathered or scaly, they belong in your MeFile."
+    },
+    {
+      "trait_id": 284,
+      "expect_trait_name": "Children Gender:Age",
+      "category": "Family & Friends",
+      "current_question": "If you have any children - biological, adopted, or step - or are the legal guardian of any child, please indicate the gender and age range(s) below. Make multiple selections to indicate multiple children.",
+      "builder_headline": "What ages are the kids in your life?",
+      "builder_description": "Include any children you have or are guardian to."
+    },
+    {
+      "trait_id": 318,
+      "expect_trait_name": "Child Education",
+      "category": "Family & Friends",
+      "current_question": "Check all that apply below to indicate what educational systems your children are currently enrolled.",
+      "builder_headline": "What kind of school or care are your kids in?",
+      "builder_description": "Tag each one that applies."
+    },
+    {
+      "trait_id": 367,
+      "expect_trait_name": "Family/Friends Health Challenges",
+      "category": "Family & Friends",
+      "current_question": "Excluding yourself, which of the below conditions and challenges apply to a loved-one or close friend? NOTE: You are not required to answer. If you choose to answer, only answer to your own comfort level. This data will never be shared and is for your eyes only.",
+      "builder_headline": "Is someone close to you living with a health condition?",
+      "builder_description": "Only add what you're comfortable having in your MeFile."
+    },
+    {
+      "trait_id": 60,
+      "expect_trait_name": "Number of Children",
+      "category": "Family & Friends",
+      "current_question": "How many children do you have total? Include biological, adoptive, and step.",
+      "builder_headline": "How many children do you have?",
+      "builder_description": "Count biological, adopted and step."
+    },
+    {
+      "trait_id": 168,
+      "expect_trait_name": "Event Types",
+      "category": "Fun and Relaxation",
+      "current_question": "What kinds of live events or activities do you actually go to in your city?",
+      "builder_headline": "What do you like to go out and do?",
+      "builder_description": "Tag the kinds of events you actually go to."
+    },
+    {
+      "trait_id": 449,
+      "expect_trait_name": "College Attendance",
+      "category": "Education and Career",
+      "current_question": "Which college or university did you attend / are you currently attending?",
+      "builder_headline": "Where did you go to college?",
+      "builder_description": "Past or present, add it to your MeFile."
+    },
+    {
+      "trait_id": 37,
+      "expect_trait_name": "Student Status",
+      "category": "Education and Career",
+      "current_question": "Are you currently a student?",
+      "builder_headline": "Are you a student right now?",
+      "builder_description": "Update it when your status changes."
+    },
+    {
+      "trait_id": 40,
+      "expect_trait_name": "Employment Status",
+      "category": "Education and Career",
+      "current_question": "Employment Status",
+      "builder_headline": "What's your work situation?",
+      "builder_description": "Full-time, freelance, retired: tag where you are now."
+    },
+    {
+      "trait_id": 45,
+      "expect_trait_name": "Educational Level",
+      "category": "Education and Career",
+      "current_question": "Educational Level",
+      "builder_headline": "How far did you go in school?",
+      "builder_description": "Tag the highest level you've finished so far."
+    },
+    {
+      "trait_id": 1569,
+      "expect_trait_name": "Job Seeking Status",
+      "category": "Education and Career",
+      "current_question": "Are you currently \"in the market\" for any type of job or additional income opportunities?",
+      "builder_headline": "Are you looking for work or extra income?",
+      "builder_description": "Easy to change once your plans do."
+    },
+    {
+      "trait_id": 1575,
+      "expect_trait_name": "Company/Business Size",
+      "category": "Education and Career",
+      "current_question": "What is the size of your company/business in number of employees?",
+      "builder_headline": "How big is the company you work for?",
+      "builder_description": "A rough headcount is fine."
+    },
+    {
+      "trait_id": 1588,
+      "expect_trait_name": "Work Start Time",
+      "category": "Education and Career",
+      "current_question": "At about what hour do you normally begin work, or arrive at your workplace?",
+      "builder_headline": "What time do you usually start work?",
+      "builder_description": "Pick the closest hour."
+    },
+    {
+      "trait_id": 1615,
+      "expect_trait_name": "Work End Time",
+      "category": "Education and Career",
+      "current_question": "At about what hour do you normally end work, or leave your workplace?",
+      "builder_headline": "What time do you usually finish work?",
+      "builder_description": "Pick the closest hour."
+    },
+    {
+      "trait_id": 1642,
+      "expect_trait_name": "Occupation (SOC)",
+      "category": "Education and Career",
+      "current_question": "Which best describes your current occupation?",
+      "builder_headline": "What do you do for work?",
+      "builder_description": "Pick the closest match to your job."
+    },
+    {
+      "trait_id": 1643,
+      "expect_trait_name": "Industry (NAICS)",
+      "category": "Education and Career",
+      "current_question": "Which best describes your industry?",
+      "builder_headline": "What industry do you work in?",
+      "builder_description": "Pick the closest match."
+    },
+    {
+      "trait_id": 6,
+      "expect_trait_name": "Personal Income (Annual)",
+      "category": "Income and Finance",
+      "current_question": "What is your Annual Personal Income?",
+      "builder_headline": "What's your yearly income?",
+      "builder_description": "A range is all you need. Only add it if you want it in your MeFile."
+    },
+    {
+      "trait_id": 222,
+      "expect_trait_name": "Household Income (Annual)",
+      "category": "Income and Finance",
+      "current_question": "What is your Annual Household Income?",
+      "builder_headline": "What's your household's yearly income?",
+      "builder_description": "A range is all you need. Count everyone who contributes."
+    },
+    {
+      "trait_id": 2803,
+      "expect_trait_name": "Clothing Fashion/Styles",
+      "category": "Attire & Fashion",
+      "current_question": "Select any of the following that describe your preferred CLOTHING styles or fashions. (Select all that apply, then click \"Add/Update\" at the bottom.)",
+      "builder_headline": "How would you describe your clothing style?",
+      "builder_description": "Mix as many styles as you like."
+    },
+    {
+      "trait_id": 1814,
+      "expect_trait_name": "Credit Rating",
+      "category": "Income and Finance",
+      "current_question": "How is your credit?",
+      "builder_headline": "How's your credit?",
+      "builder_description": "A general sense is enough."
+    },
+    {
+      "trait_id": 2880,
+      "expect_trait_name": "Payment/Credit Card Types",
+      "category": "Income and Finance",
+      "current_question": "Which of the following payment/credit cards do you use regularly? (Select all that apply.)",
+      "builder_headline": "Which cards do you use most?",
+      "builder_description": "Just the type of card, never the number."
+    },
+    {
+      "trait_id": 905,
+      "expect_trait_name": "Skin Conditions",
+      "category": "Health, Beauty, and Body",
+      "current_question": "What skin conditions do you or a loved-one have? Check all that apply.",
+      "builder_headline": "Are you or a loved one dealing with a skin condition?",
+      "builder_description": "Only add what you're comfortable having in your MeFile."
+    },
+    {
+      "trait_id": 326,
+      "expect_trait_name": "Personal Health Challenges",
+      "category": "Health, Beauty, and Body",
+      "current_question": "Which of the below conditions and challenges apply to you personally? NOTE: You are not required to answer. If you choose to answer, only answer to your own comfort level. This data will never be shared and is for your eyes only.",
+      "builder_headline": "Are you living with any health conditions?",
+      "builder_description": "Only add what you're comfortable having in your MeFile."
+    },
+    {
+      "trait_id": 408,
+      "expect_trait_name": "Allergies",
+      "category": "Health, Beauty, and Body",
+      "current_question": "Do you or any of your loved-ones suffer from any of the allergies listed below? Select all that apply.",
+      "builder_headline": "Do you or your loved ones have any allergies?",
+      "builder_description": "Food, pets, pollen: tag each one that applies."
+    },
+    {
+      "trait_id": 896,
+      "expect_trait_name": "Skin Tone",
+      "category": "Health, Beauty, and Body",
+      "current_question": "Which category best describes your skin tone?",
+      "builder_headline": "How would you describe your skin tone?",
+      "builder_description": "Pick the closest match."
+    },
+    {
+      "trait_id": 1037,
+      "expect_trait_name": "Corrective Lens Use",
+      "category": "Health, Beauty, and Body",
+      "current_question": "Do you currently use any type of corrective lenses? Indicate any type of corrective lenses that you currently use.",
+      "builder_headline": "Do you wear glasses or contacts?",
+      "builder_description": "Tag everything you use."
+    },
+    {
+      "trait_id": 1044,
+      "expect_trait_name": "Unaided Visual Acuity",
+      "category": "Health, Beauty, and Body",
+      "current_question": "Which answer best describes the current state of your UNAIDED visual acuity. Or, how sharply do you see, when NOT wearing corrective lenses?",
+      "builder_headline": "How well do you see without glasses or contacts?",
+      "builder_description": "Your own sense of it is fine."
+    },
+    {
+      "trait_id": 1049,
+      "expect_trait_name": "Aided Visual Acuity",
+      "category": "Health, Beauty, and Body",
+      "current_question": "If you wear prescription glasses or contacts, which answer best describes the current state of your AIDED visual acuity? Or, how sharply do you see when wearing corrective lenses?",
+      "builder_headline": "How well do you see with your glasses or contacts?",
+      "builder_description": "Your own sense of it is fine."
+    },
+    {
+      "trait_id": 1055,
+      "expect_trait_name": "Last Eye Exam",
+      "category": "Health, Beauty, and Body",
+      "current_question": "How long has it been since your last eye exam?",
+      "builder_headline": "When was your last eye exam?",
+      "builder_description": "A rough guess works."
+    },
+    {
+      "trait_id": 1060,
+      "expect_trait_name": "Past Corrective Eye Surgery",
+      "category": "Health, Beauty, and Body",
+      "current_question": "Have you ever had corrective eye surgery?",
+      "builder_headline": "Have you ever had corrective eye surgery?",
+      "builder_description": "One quick tag."
+    },
+    {
+      "trait_id": 1064,
+      "expect_trait_name": "Eye/Vision Conditions",
+      "category": "Health, Beauty, and Body",
+      "current_question": "Select any of the following eye or vision conditions that currently challenge you.",
+      "builder_headline": "Are you dealing with any eye or vision conditions?",
+      "builder_description": "Only add what you're comfortable having in your MeFile."
+    },
+    {
+      "trait_id": 921,
+      "expect_trait_name": "Skin Type (Facial)",
+      "category": "Health, Beauty, and Body",
+      "current_question": "Which category best describes your facial skin type?",
+      "builder_headline": "What's your facial skin type?",
+      "builder_description": "Dry, oily or a bit of both."
+    },
+    {
+      "trait_id": 1075,
+      "expect_trait_name": "Body Height",
+      "category": "Health, Beauty, and Body",
+      "current_question": "What is your height (rounded to the nearest inch)?",
+      "builder_headline": "How tall are you?",
+      "builder_description": "The nearest inch is fine."
+    },
+    {
+      "trait_id": 1096,
+      "expect_trait_name": "Body Weight",
+      "category": "Health, Beauty, and Body",
+      "current_question": "What is your current approximate weight? (We promise not to tell.)",
+      "builder_headline": "About how much do you weigh?",
+      "builder_description": "A range is all you need."
+    },
+    {
+      "trait_id": 1124,
+      "expect_trait_name": "Body Weight Category",
+      "category": "Health, Beauty, and Body",
+      "current_question": "Which of the following categories would you say best describes your current body weight?",
+      "builder_headline": "How would you describe your current weight?",
+      "builder_description": "Your own view of it, in general terms."
+    },
+    {
+      "trait_id": 1132,
+      "expect_trait_name": "Body Condition Goals",
+      "category": "Health, Beauty, and Body",
+      "current_question": "Which current goals or wishes do you have regarding your physical condition?",
+      "builder_headline": "Do you have any fitness or body goals?",
+      "builder_description": "Tag what you're working toward, if anything."
+    },
+    {
+      "trait_id": 2398,
+      "expect_trait_name": "Household Vehicle Count",
+      "category": "Transportation",
+      "current_question": "How many vehicles/automobiles are in regular use by your household?",
+      "builder_headline": "How many cars does your household use?",
+      "builder_description": "Count the ones on the road regularly."
+    },
+    {
+      "trait_id": 2405,
+      "expect_trait_name": "Current Auto Year",
+      "category": "Transportation",
+      "current_question": "What is the YEAR of your current PRIMARY vehicle/automobile (the one you or your family drives most often)? (YYYY)",
+      "builder_headline": "What year is your main ride?",
+      "builder_description": "The model year of the car you drive most."
+    },
+    {
+      "trait_id": 2406,
+      "expect_trait_name": "Current Auto Make",
+      "category": "Transportation",
+      "current_question": "What is the MAKE of your current PRIMARY vehicle/automobile? (Select one.)",
+      "builder_headline": "What make is your main ride?",
+      "builder_description": "Tag the car you drive most."
+    },
+    {
+      "trait_id": 2452,
+      "expect_trait_name": "Current Auto Type",
+      "category": "Transportation",
+      "current_question": "Which of the following best describes the TYPE of your current PRIMARY vehicle/automobile? (Select one.)",
+      "builder_headline": "What kind of car is your main ride?",
+      "builder_description": "Sedan, SUV, pickup or something else."
+    },
+    {
+      "trait_id": 2462,
+      "expect_trait_name": "Current Auto Financing",
+      "category": "Transportation",
+      "current_question": "Which of the following best describes the current ownership or financing situation of your current PRIMARY vehicle/automobile? (Select one.)",
+      "builder_headline": "Do you own, lease or finance your main ride?",
+      "builder_description": "Tag the car you drive most."
+    },
+    {
+      "trait_id": 2470,
+      "expect_trait_name": "Current Auto Features",
+      "category": "Transportation",
+      "current_question": "Which of the following features applies to your current PRIMARY vehicle/automobile? (Select all that apply.)",
+      "builder_headline": "What features does your main ride have?",
+      "builder_description": "Tag everything it comes with."
+    },
+    {
+      "trait_id": 2481,
+      "expect_trait_name": "Auto Feature Preferences",
+      "category": "Transportation",
+      "current_question": "When considering your NEXT vehicle/automobile, which features will be most important to you? (Select all that apply.)",
+      "builder_headline": "What matters most in your next car?",
+      "builder_description": "Tag your must-haves, even if you're not shopping yet."
+    },
+    {
+      "trait_id": 2504,
+      "expect_trait_name": "Auto Financing Preference",
+      "category": "Transportation",
+      "current_question": "For your next vehicle/automobile, you will likely… (Select one.)",
+      "builder_headline": "How would you pay for your next car?",
+      "builder_description": "Your best guess is fine."
+    },
+    {
+      "trait_id": 2511,
+      "expect_trait_name": "Auto New/Used Preference",
+      "category": "Transportation",
+      "current_question": "Do you have a purchasing preference between new or used automobiles? (Select one.)",
+      "builder_headline": "New or used: which do you prefer in a car?",
+      "builder_description": "Open to either is an answer too."
+    },
+    {
+      "trait_id": 2892,
+      "expect_trait_name": "Vehicle Non-Auto",
+      "category": "Transportation",
+      "current_question": "What other types of vehicles do you currently own/rent?",
+      "builder_headline": "Do you have a boat, bike, RV or other fun ride?",
+      "builder_description": "Tag anything you own or rent besides a car."
+    },
+    {
+      "trait_id": 253,
+      "expect_trait_name": "Exercise & Activities",
+      "category": "Hobbies and Activities",
+      "current_question": "In what personal sports and exercise activities do you participate?",
+      "builder_headline": "How do you like to stay active?",
+      "builder_description": "From walks to team sports, tag what you do."
+    },
+    {
+      "trait_id": 431,
+      "expect_trait_name": "Arts and Crafts",
+      "category": "Hobbies and Activities",
+      "current_question": "Select the arts and crafts activities below that interest you.",
+      "builder_headline": "What do you like to make?",
+      "builder_description": "Tag the arts and crafts that interest you."
+    },
+    {
+      "trait_id": 1016,
+      "expect_trait_name": "Pastimes",
+      "category": "Hobbies and Activities",
+      "current_question": "Select any pastimes you enjoy below.",
+      "builder_headline": "What do you do for fun?",
+      "builder_description": "Tag the pastimes you enjoy."
+    },
+    {
+      "trait_id": 1215,
+      "expect_trait_name": "Books Read Annually",
+      "category": "Hobbies and Activities",
+      "current_question": "How many books have you read in their entirety in the last year?",
+      "builder_headline": "How many books did you finish last year?",
+      "builder_description": "A rough count is fine."
+    },
+    {
+      "trait_id": 1222,
+      "expect_trait_name": "Reading Interests",
+      "category": "Hobbies and Activities",
+      "current_question": "What category(ies) of reading material (books, magazines, online) do you enjoy?",
+      "builder_headline": "What do you love to read?",
+      "builder_description": "Books, magazines and online all count."
+    },
+    {
+      "trait_id": 1781,
+      "expect_trait_name": "Monthly Volunteer Time",
+      "category": "Hobbies and Activities",
+      "current_question": "On average, how much TIME per MONTH do you spend volunteering?",
+      "builder_headline": "How much time do you spend volunteering?",
+      "builder_description": "A typical month is enough."
+    },
+    {
+      "trait_id": 1788,
+      "expect_trait_name": "Charitable Org Type",
+      "category": "Hobbies and Activities",
+      "current_question": "With what type of organizations do you currently volunteer your time OR donate money? (Check all that apply.)",
+      "builder_headline": "Which kinds of causes do you support?",
+      "builder_description": "Tag the ones you give time or money to."
+    },
+    {
+      "trait_id": 1805,
+      "expect_trait_name": "Monthly Donation Amt",
+      "category": "Hobbies and Activities",
+      "current_question": "On average, how much MONEY per MONTH do you donate to causes, organizations, and charities?",
+      "builder_headline": "How much do you usually give to charity each month?",
+      "builder_description": "A range is all you need."
+    },
+    {
+      "trait_id": 94,
+      "expect_trait_name": "Dining Out Frequency",
+      "category": "Eating and Drinking",
+      "current_question": "About how many times a week do you go out to eat?",
+      "builder_headline": "How often do you eat out?",
+      "builder_description": "A typical week is fine."
+    },
+    {
+      "trait_id": 2524,
+      "expect_trait_name": "Coffee Drinker Type",
+      "category": "Eating and Drinking",
+      "current_question": "Which of the following answers BEST describes your feelings toward coffee?",
+      "builder_headline": "How do you feel about coffee?",
+      "builder_description": "From not for me to total connoisseur."
+    },
+    {
+      "trait_id": 128,
+      "expect_trait_name": "Cuisine Prefrence",
+      "category": "Eating and Drinking",
+      "current_question": null,
+      "builder_headline": "What kind of food do you go out for?",
+      "builder_description": "Tag all your favorites."
+    },
+    {
+      "trait_id": 138,
+      "expect_trait_name": "Dining Out Meal Prefrence",
+      "category": "Eating and Drinking",
+      "current_question": null,
+      "builder_headline": "Which meal do you go out for most?",
+      "builder_description": "Breakfast, lunch or dinner."
+    },
+    {
+      "trait_id": 932,
+      "expect_trait_name": "Preferred Music Genre",
+      "category": "Music & Entertainment",
+      "current_question": "What types or genres of music do you ENJOY? Click all that apply.",
+      "builder_headline": "What music do you love?",
+      "builder_description": "Tag every genre you enjoy."
+    },
+    {
+      "trait_id": 957,
+      "expect_trait_name": "Disliked Music Genre",
+      "category": "Music & Entertainment",
+      "current_question": "What types or genres of music do you NOT ENJOY or DISLIKE? Click all that apply.",
+      "builder_headline": "What music do you skip?",
+      "builder_description": "Knowing what you don't like is useful too."
+    },
+    {
+      "trait_id": 984,
+      "expect_trait_name": "Favorite Music Decade",
+      "category": "Music & Entertainment",
+      "current_question": "If you had to choose one decade that produced the best music, which would it be?",
+      "builder_headline": "Which decade had the best music?",
+      "builder_description": "You only get to pick one."
+    },
+    {
+      "trait_id": 993,
+      "expect_trait_name": "Music/MP3 Player Brand",
+      "category": "Music & Entertainment",
+      "current_question": "Do you own a music/MP3 player, and if so, what brand? (If you own multiple players, choose the brand you favor.)",
+      "builder_headline": "What brand is your music player?",
+      "builder_description": "If you have a few, tag your favorite."
+    },
+    {
+      "trait_id": 1145,
+      "expect_trait_name": "Wine Consumption",
+      "category": "Eating and Drinking",
+      "current_question": "How often do you drink wine?",
+      "builder_headline": "How often do you drink wine?",
+      "builder_description": "Never is an answer too."
+    },
+    {
+      "trait_id": 1155,
+      "expect_trait_name": "Wine Bottles Owned",
+      "category": "Eating and Drinking",
+      "current_question": "How many bottles of wine to you currently own?",
+      "builder_headline": "How many bottles of wine do you own?",
+      "builder_description": "None counts too."
+    },
+    {
+      "trait_id": 1162,
+      "expect_trait_name": "Wine Type Preference",
+      "category": "Eating and Drinking",
+      "current_question": "What types of wine do you prefer?",
+      "builder_headline": "What kinds of wine do you like?",
+      "builder_description": "Tag all your favorites."
+    },
+    {
+      "trait_id": 1263,
+      "expect_trait_name": "Cultural Event Favorites",
+      "category": "Music & Entertainment",
+      "current_question": "Which of the following types of live cultural events do/would you enjoy attending?",
+      "builder_headline": "Which live shows would you go see?",
+      "builder_description": "Ballet, theatre, lectures: tag what appeals to you."
+    },
+    {
+      "trait_id": 1275,
+      "expect_trait_name": "Going-Out Frequency",
+      "category": "Music & Entertainment",
+      "current_question": "How often do you go out to live events or activities in your city?",
+      "builder_headline": "How often do you go out to events?",
+      "builder_description": "Think about a typical few months."
+    },
+    {
+      "trait_id": 1456,
+      "expect_trait_name": "Video Game Platform (Console)",
+      "category": "Music & Entertainment",
+      "current_question": "Which of these video game console platforms are used regularly by someone in your household?",
+      "builder_headline": "Which game consoles does your household play?",
+      "builder_description": "Tag every one that gets regular use."
+    },
+    {
+      "trait_id": 1469,
+      "expect_trait_name": "Video Game Platform (Portable)",
+      "category": "Music & Entertainment",
+      "current_question": "Which of these portable gaming platforms are used regularly by someone in your household?",
+      "builder_headline": "Which portable game systems does your household play?",
+      "builder_description": "Phones count too."
+    },
+    {
+      "trait_id": 1489,
+      "expect_trait_name": "Video Game Weekly Hours",
+      "category": "Music & Entertainment",
+      "current_question": "How many hours per week do you personally play video games of some sort?",
+      "builder_headline": "How many hours a week do you play video games?",
+      "builder_description": "A typical week is fine."
+    },
+    {
+      "trait_id": 1496,
+      "expect_trait_name": "Video Game Genres",
+      "category": "Music & Entertainment",
+      "current_question": "Which of the following video game genres do you most enjoy?",
+      "builder_headline": "What kinds of video games do you enjoy most?",
+      "builder_description": "Tag your favorite genres."
+    },
+    {
+      "trait_id": 1645,
+      "expect_trait_name": "Fast Food Frequency",
+      "category": "Eating and Drinking",
+      "current_question": "How often per week do you eat fast food?",
+      "builder_headline": "How often do you eat fast food?",
+      "builder_description": "A typical week is fine."
+    },
+    {
+      "trait_id": 1653,
+      "expect_trait_name": "Fast Food Preferences",
+      "category": "Eating and Drinking",
+      "current_question": "Select from the following to indicate your favorite fast foods.",
+      "builder_headline": "What's your go-to fast food?",
+      "builder_description": "Tag all your favorites."
+    },
+    {
+      "trait_id": 2517,
+      "expect_trait_name": "Coffee Consumption (Daily)",
+      "category": "Eating and Drinking",
+      "current_question": "On average, how many cups of coffee do you consume daily?",
+      "builder_headline": "How many cups of coffee do you drink a day?",
+      "builder_description": "Zero counts too."
+    },
+    {
+      "trait_id": 2534,
+      "expect_trait_name": "Coffee Preferences",
+      "category": "Eating and Drinking",
+      "current_question": "Which of the following characteristics might your typical cup of coffee have?",
+      "builder_headline": "How do you like your coffee?",
+      "builder_description": "Dark, decaf, flavored: tag your usual."
+    },
+    {
+      "trait_id": 2554,
+      "expect_trait_name": "Coffee Additives",
+      "category": "Eating and Drinking",
+      "current_question": "Starting with a fresh cup of hot black coffee (regular or decaf), which of the following are you likely to add? (Select all that apply.)",
+      "builder_headline": "What do you add to your coffee?",
+      "builder_description": "Or keep it black."
+    },
+    {
+      "trait_id": 2569,
+      "expect_trait_name": "Coffee Drinks",
+      "category": "Eating and Drinking",
+      "current_question": "Which of the following coffee-based drinks do you enjoy? (Select all that apply.)",
+      "builder_headline": "What's your coffee shop order?",
+      "builder_description": "Tag every drink you enjoy."
+    },
+    {
+      "trait_id": 2580,
+      "expect_trait_name": "Coffee at Home",
+      "category": "Eating and Drinking",
+      "current_question": "How often do you make your own coffee/coffee drink at home?",
+      "builder_headline": "How often do you make coffee at home?",
+      "builder_description": "Your usual routine is fine."
+    },
+    {
+      "trait_id": 2586,
+      "expect_trait_name": "Coffee at Office",
+      "category": "Eating and Drinking",
+      "current_question": "How often do you drink coffee/a coffee drink at your office?",
+      "builder_headline": "How often do you have coffee at work?",
+      "builder_description": "Your usual routine is fine."
+    },
+    {
+      "trait_id": 2592,
+      "expect_trait_name": "Coffee at Restaurant",
+      "category": "Eating and Drinking",
+      "current_question": "How often do you drink coffee/a coffee drink at a restaurant?",
+      "builder_headline": "How often do you order coffee at a restaurant?",
+      "builder_description": "Your usual routine is fine."
+    },
+    {
+      "trait_id": 2598,
+      "expect_trait_name": "Coffee at Coffee House/Shop",
+      "category": "Eating and Drinking",
+      "current_question": "How often do you drink coffee/a coffee drink at a coffee house or shop?",
+      "builder_headline": "How often do you stop at a coffee shop?",
+      "builder_description": "Your usual routine is fine."
+    },
+    {
+      "trait_id": 2908,
+      "expect_trait_name": "Beer Consumption",
+      "category": "Eating and Drinking",
+      "current_question": "How often do you drink beer?",
+      "builder_headline": "How often do you drink beer?",
+      "builder_description": "Never is an answer too."
+    },
+    {
+      "trait_id": 2918,
+      "expect_trait_name": "Beer Type Preference",
+      "category": "Eating and Drinking",
+      "current_question": "What types of beer do you most enjoy?",
+      "builder_headline": "What kinds of beer do you enjoy?",
+      "builder_description": "Tag all your favorites."
+    },
+    {
+      "trait_id": 2944,
+      "expect_trait_name": "Liquor/Mixed Drinks Frequency",
+      "category": "Eating and Drinking",
+      "current_question": "How often do you drink liquor or mixed drinks?",
+      "builder_headline": "How often do you drink liquor or mixed drinks?",
+      "builder_description": "Never is an answer too."
+    },
+    {
+      "trait_id": 2955,
+      "expect_trait_name": "Liquor Preference",
+      "category": "Eating and Drinking",
+      "current_question": "What types of liquor do you enjoy, either \"straight\" or in mixed drinks? (Select all that apply.)",
+      "builder_headline": "What liquor do you enjoy?",
+      "builder_description": "Straight or mixed, tag your favorites."
+    },
+    {
+      "trait_id": 2970,
+      "expect_trait_name": "Liquor/Mixed Drink Service Preference",
+      "category": "Eating and Drinking",
+      "current_question": "Considering the various types of liquors or mixed drinks you might consume, how do you enjoy them served? (Select all that apply.)",
+      "builder_headline": "How do you like your drinks served?",
+      "builder_description": "Frozen, neat, on the rocks: tag what you like."
+    },
+    {
+      "trait_id": 2985,
+      "expect_trait_name": "Mixed Drink Mixer Preference",
+      "category": "Eating and Drinking",
+      "current_question": "Considering the various types of liquors you might consume, which of the following do you enjoy mixed into your drinks? (Select all that apply.)",
+      "builder_headline": "What do you like mixed into your drinks?",
+      "builder_description": "Tag your favorite mixers."
+    },
+    {
+      "trait_id": 1707,
+      "expect_trait_name": "Ethnic Cuisine Prefs",
+      "category": "Eating and Drinking",
+      "current_question": "Which of the following ethnic cuisine types do you LIKE?",
+      "builder_headline": "What cuisines do you love?",
+      "builder_description": "Tag all your favorites."
+    },
+    {
+      "trait_id": 1733,
+      "expect_trait_name": "Ethnic Cuisine Disliked",
+      "category": "Eating and Drinking",
+      "current_question": "Which of the following ethnic cuisine types do you DISLIKE?",
+      "builder_headline": "Which cuisines aren't for you?",
+      "builder_description": "Knowing what you don't like is useful too."
+    },
+    {
+      "trait_id": 1664,
+      "expect_trait_name": "Typical Daily Diet",
+      "category": "Eating and Drinking",
+      "current_question": "Select from the following to describe your currently typical daily meal.",
+      "builder_headline": "How do you usually eat?",
+      "builder_description": "Vegan, gluten free, meat and potatoes: tag what fits."
+    },
+    {
+      "trait_id": 1675,
+      "expect_trait_name": "Meats Preferences",
+      "category": "Eating and Drinking",
+      "current_question": "Which of the following do you LIKE?",
+      "builder_headline": "Which meats and seafood do you like?",
+      "builder_description": "Tag all your favorites."
+    },
+    {
+      "trait_id": 1691,
+      "expect_trait_name": "Meats Disliked",
+      "category": "Eating and Drinking",
+      "current_question": "Which of the following do you DISLIKE?",
+      "builder_headline": "Which meats and seafood do you avoid?",
+      "builder_description": "Knowing what you don't like is useful too."
+    },
+    {
+      "trait_id": 1759,
+      "expect_trait_name": "Spicy Food Preference",
+      "category": "Eating and Drinking",
+      "current_question": "Do you enjoy spicy/hot foods?",
+      "builder_headline": "How spicy do you like your food?",
+      "builder_description": "Hot, medium or mild."
+    },
+    {
+      "trait_id": 1764,
+      "expect_trait_name": "Sweet/Dessert Preference",
+      "category": "Eating and Drinking",
+      "current_question": "Do you enjoy desserts and sweets?",
+      "builder_headline": "Do you have a sweet tooth?",
+      "builder_description": "One quick tag."
+    },
+    {
+      "trait_id": 21,
+      "expect_trait_name": "Religious Affiliation",
+      "category": "Opinions and Beliefs",
+      "current_question": null,
+      "builder_headline": "What's your religion, if you have one?",
+      "builder_description": "Only add this if you want it in your MeFile."
+    },
+    {
+      "trait_id": 90326,
+      "expect_trait_name": "Sense of Humor",
+      "category": "Opinions and Beliefs",
+      "current_question": "Describe your sense of humor. What's funny to you?",
+      "builder_headline": "What makes you laugh?",
+      "builder_description": "Dry, goofy, clean or not: tag your kind of funny."
+    },
+    {
+      "trait_id": 1182,
+      "expect_trait_name": "Shade of Green",
+      "category": "Opinions and Beliefs",
+      "current_question": "On a scale of 1 to 10, how \"green\" are you?",
+      "builder_headline": "How green are you, from 1 to 10?",
+      "builder_description": "Your own view of how eco-friendly you are."
+    },
+    {
+      "trait_id": 1193,
+      "expect_trait_name": "Green Intent",
+      "category": "Opinions and Beliefs",
+      "current_question": "Considering your answer to the scale above, how \"green\" do you wish to be, or think you should be?",
+      "builder_headline": "Do you wish you were greener?",
+      "builder_description": "Less, the same or more than you are now."
+    },
+    {
+      "trait_id": 1199,
+      "expect_trait_name": "Green Buying",
+      "category": "Opinions and Beliefs",
+      "current_question": "How often do you currently consciously decide to buy a product or service because it is \"green\" or eco-friendly?",
+      "builder_headline": "How often do you choose eco-friendly products?",
+      "builder_description": "Your usual habits are fine."
+    },
+    {
+      "trait_id": 1206,
+      "expect_trait_name": "Recycling Habits",
+      "category": "Opinions and Beliefs",
+      "current_question": "Which of the following materials do you routinely recycle?",
+      "builder_headline": "What do you recycle?",
+      "builder_description": "Tag what you recycle regularly, if anything."
+    },
+    {
+      "trait_id": 1520,
+      "expect_trait_name": "Religious Affiliation",
+      "category": "Opinions and Beliefs",
+      "current_question": "With which of the following religious groups do you most identify?",
+      "builder_headline": "Which faith or belief do you identify with, if any?",
+      "builder_description": "Only add this if you want it in your MeFile."
+    },
+    {
+      "trait_id": 1827,
+      "expect_trait_name": "Political Party Affiliation",
+      "category": "Opinions and Beliefs",
+      "current_question": "Which of the choices below best describes your current political party affiliation or preference?",
+      "builder_headline": "Do you identify with a political party?",
+      "builder_description": "Only add this if you want it in your MeFile."
+    },
+    {
+      "trait_id": 1835,
+      "expect_trait_name": "Social Political Spectrum",
+      "category": "Opinions and Beliefs",
+      "current_question": "Considering today's social issues (eg. gay rights, death penalty, abortion rights, immigration, religion, gun control, drugs, etc.), which position on the political spectrum best describes you?",
+      "builder_headline": "Where do you land on social issues?",
+      "builder_description": "Your overall view is enough."
+    },
+    {
+      "trait_id": 1842,
+      "expect_trait_name": "Financial Political Spectrum",
+      "category": "Opinions and Beliefs",
+      "current_question": "Considering today's financial and government spending issues (eg. taxation, government spending, military spending, social security, free trade, health care, etc.), which position on the political spectrum best describes you?",
+      "builder_headline": "Where do you land on taxes and government spending?",
+      "builder_description": "Your overall view is enough."
+    },
+    {
+      "trait_id": 239,
+      "expect_trait_name": "Preferred Store Types",
+      "category": "Brands & Shopping  Preferences",
+      "current_question": null,
+      "builder_headline": "Where do you like to shop?",
+      "builder_description": "Tag the kinds of stores you prefer."
+    },
+    {
+      "trait_id": 246,
+      "expect_trait_name": "Shopping Frequency",
+      "category": "Brands & Shopping  Preferences",
+      "current_question": null,
+      "builder_headline": "How often do you go shopping?",
+      "builder_description": "Your usual habits are fine."
+    },
+    {
+      "trait_id": 91495,
+      "expect_trait_name": "Product Priorities",
+      "category": "Brands & Shopping  Preferences",
+      "current_question": "When choosing which products to buy, which traits typically most influence your purchasing decisions? Select all that apply.",
+      "builder_headline": "What matters most when you buy something?",
+      "builder_description": "Price, quality, speed: tag what sways you."
+    },
+    {
+      "trait_id": 2699,
+      "expect_trait_name": "Ideal Vacation: Travel Companions",
+      "category": "Travel & Vacation",
+      "current_question": "Which of the following companions would accompany you on your IDEAL vacation or getaway? (Select all that apply, then click \"Add/Update\" at the bottom.)",
+      "builder_headline": "Who's coming on your dream vacation?",
+      "builder_description": "Going solo counts."
+    },
+    {
+      "trait_id": 2707,
+      "expect_trait_name": "Ideal Vacation: Environment",
+      "category": "Travel & Vacation",
+      "current_question": "Desribe the environment of your IDEAL vacation or getaway. (Select all that apply, then click \"Add/Update\" at the bottom.)",
+      "builder_headline": "Where does your dream vacation take place?",
+      "builder_description": "Beach, mountains, big city: tag your scene."
+    },
+    {
+      "trait_id": 2717,
+      "expect_trait_name": "Ideal Vacation: Accomodations",
+      "category": "Travel & Vacation",
+      "current_question": "Desribe the accomodations of your IDEAL vacation or getaway. (Select all that apply, then click \"Add/Update\" at the bottom.)",
+      "builder_headline": "Where would you stay on your dream vacation?",
+      "builder_description": "Tag every kind of place that appeals to you."
+    },
+    {
+      "trait_id": 2732,
+      "expect_trait_name": "Ideal Vacation: Ingredients",
+      "category": "Travel & Vacation",
+      "current_question": "Describe the essential ingredients of your IDEAL vacation or getaway. (Select all that apply, then click \"Add/Update\" at the bottom.)",
+      "builder_headline": "What makes a vacation perfect for you?",
+      "builder_description": "Tag the essentials."
+    },
+    {
+      "trait_id": 2757,
+      "expect_trait_name": "Ideal Vacation: Activities",
+      "category": "Travel & Vacation",
+      "current_question": "Describe the activities involved in your IDEAL vacation or getaway. (Select all that apply, then click \"Add/Update\" at the bottom.)",
+      "builder_headline": "What would you do on your dream vacation?",
+      "builder_description": "Tag everything on your list."
+    },
+    {
+      "trait_id": 2787,
+      "expect_trait_name": "Ideal Vacation: Destinations",
+      "category": "Travel & Vacation",
+      "current_question": "What type of destinations might be considered in your IDEAL vacation or getaway? (Select all that apply, then click \"Add/Update\" at the bottom.)",
+      "builder_headline": "Where would you go on your dream vacation?",
+      "builder_description": "Tag every place you'd consider."
+    }
+  ]
+}

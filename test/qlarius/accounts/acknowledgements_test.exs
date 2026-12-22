@@ -24,6 +24,23 @@ defmodule Qlarius.Accounts.AcknowledgementsTest do
     {parent, child}
   end
 
+  test "reading the notice at signup is not accepting it; tapping it in an editor is" do
+    %{user: user, me_file: file} = account()
+    {personal, _} = trait(1)
+    {:ok, _} = Acknowledgements.record_notice(file.id, user.id, "connect")
+    assert Acknowledgements.notice_seen?(file.id)
+    assert Acknowledgements.notice_required?(file.id, personal.id)
+
+    {:ok, row} = Acknowledgements.record_acceptance(file.id, user.id, "me_file_builder")
+    {:ok, again} = Acknowledgements.record_acceptance(file.id, user.id, "me_file")
+    assert again.id == row.id
+    assert Acknowledgements.accepted?(file.id)
+
+    %{user: earlier, me_file: earlier_file} = account()
+    {:ok, _} = Acknowledgements.record_notice(earlier_file.id, earlier.id, "me_file")
+    refute Acknowledgements.notice_required?(earlier_file.id, personal.id)
+  end
+
   test "both writes preserve existing tags until the first tap and then work across screens" do
     %{user: user, me_file: file} = account()
     {parent, child} = trait(2)
@@ -40,10 +57,10 @@ defmodule Qlarius.Accounts.AcknowledgementsTest do
 
     assert Repo.get(MeFileTag, previous.id)
     refute Repo.exists?(UserAcknowledgement)
-    assert {:ok, row} = Acknowledgements.record_notice(file.id, user.id, "builder")
+    assert {:ok, row} = Acknowledgements.record_notice(file.id, user.id, "me_file_builder")
     assert {:ok, duplicate} = Acknowledgements.record_notice(file.id, user.id, "me_file")
     assert duplicate.id == row.id
-    assert duplicate.screen == "builder"
+    assert duplicate.screen == "me_file_builder"
     assert duplicate.acknowledged_at == row.acknowledged_at
     assert row.kind == "sensitivity_notice_seen"
     assert row.version == Acknowledgements.notice().version
@@ -61,7 +78,7 @@ defmodule Qlarius.Accounts.AcknowledgementsTest do
     %{user: owner, me_file: file} = account()
     %{me_file: persona} = account(%{true_user_id: owner.id})
     {parent, _} = trait(2)
-    {:ok, row} = Acknowledgements.record_notice(file.id, owner.id, "builder")
+    {:ok, row} = Acknowledgements.record_notice(file.id, owner.id, "me_file_builder")
 
     Repo.insert!(%UserAcknowledgement{
       user_id: owner.id,
@@ -80,7 +97,7 @@ defmodule Qlarius.Accounts.AcknowledgementsTest do
     assert Repo.aggregate(UserAcknowledgement, :count) == 3
   end
 
-  test "Everyday, Personal, clearing and Prefer not to say do not record or require a notice" do
+  test "Everyday, clearing and Prefer not to say do not record or require a notice" do
     %{user: user, me_file: file} = account()
     {everyday, answer} = trait(0)
     {personal, personal_answer} = trait(1)
@@ -93,9 +110,9 @@ defmodule Qlarius.Accounts.AcknowledgementsTest do
 
     refute Acknowledgements.notice_required?(file.id, everyday.id)
     assert :ok = MeFiles.create_replace_mefile_tags(file.id, everyday.id, [answer.id], user.id)
-    refute Acknowledgements.notice_required?(file.id, personal.id)
+    assert Acknowledgements.notice_required?(file.id, personal.id)
 
-    assert :ok =
+    assert {:error, :sensitivity_notice_required} =
              MeFiles.create_replace_mefile_tags(
                file.id,
                personal.id,

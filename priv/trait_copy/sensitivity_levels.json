@@ -1,0 +1,129 @@
+{
+  "items": [
+    {
+      "trait_id": 1821,
+      "expect_trait_name": "Sexual Orientation",
+      "sensitivity_score": 2
+    },
+    {
+      "trait_id": 90340,
+      "expect_trait_name": "Gender Identity",
+      "sensitivity_score": 2
+    },
+    {
+      "trait_id": 326,
+      "expect_trait_name": "Personal Health Challenges",
+      "sensitivity_score": 2
+    },
+    {
+      "trait_id": 367,
+      "expect_trait_name": "Family/Friends Health Challenges",
+      "sensitivity_score": 2
+    },
+    {
+      "trait_id": 21,
+      "expect_trait_name": "Religious Affiliation",
+      "sensitivity_score": 2
+    },
+    {
+      "trait_id": 1520,
+      "expect_trait_name": "Religious Affiliation",
+      "sensitivity_score": 2
+    },
+    {
+      "trait_id": 1827,
+      "expect_trait_name": "Political Party Affiliation",
+      "sensitivity_score": 2
+    },
+    {
+      "trait_id": 1835,
+      "expect_trait_name": "Social Political Spectrum",
+      "sensitivity_score": 2
+    },
+    {
+      "trait_id": 1842,
+      "expect_trait_name": "Financial Political Spectrum",
+      "sensitivity_score": 2
+    },
+    {
+      "trait_id": 14,
+      "expect_trait_name": "Race/Ethnicity",
+      "sensitivity_score": 1
+    },
+    {
+      "trait_id": 896,
+      "expect_trait_name": "Skin Tone",
+      "sensitivity_score": 1
+    },
+    {
+      "trait_id": 6,
+      "expect_trait_name": "Personal Income (Annual)",
+      "sensitivity_score": 1
+    },
+    {
+      "trait_id": 222,
+      "expect_trait_name": "Household Income (Annual)",
+      "sensitivity_score": 1
+    },
+    {
+      "trait_id": 1814,
+      "expect_trait_name": "Credit Rating",
+      "sensitivity_score": 1
+    },
+    {
+      "trait_id": 2880,
+      "expect_trait_name": "Payment/Credit Card Types",
+      "sensitivity_score": 1
+    },
+    {
+      "trait_id": 284,
+      "expect_trait_name": "Children Gender:Age",
+      "sensitivity_score": 1
+    },
+    {
+      "trait_id": 318,
+      "expect_trait_name": "Child Education",
+      "sensitivity_score": 1
+    },
+    {
+      "trait_id": 1096,
+      "expect_trait_name": "Body Weight",
+      "sensitivity_score": 1
+    },
+    {
+      "trait_id": 1124,
+      "expect_trait_name": "Body Weight Category",
+      "sensitivity_score": 1
+    },
+    {
+      "trait_id": 1132,
+      "expect_trait_name": "Body Condition Goals",
+      "sensitivity_score": 1
+    },
+    {
+      "trait_id": 905,
+      "expect_trait_name": "Skin Conditions",
+      "sensitivity_score": 1
+    },
+    {
+      "trait_id": 408,
+      "expect_trait_name": "Allergies",
+      "sensitivity_score": 1
+    },
+    {
+      "trait_id": 1064,
+      "expect_trait_name": "Eye/Vision Conditions",
+      "sensitivity_score": 1
+    },
+    {
+      "trait_id": 1060,
+      "expect_trait_name": "Past Corrective Eye Surgery",
+      "sensitivity_score": 1
+    },
+    {
+      "trait_id": 1569,
+      "expect_trait_name": "Job Seeking Status",
+      "sensitivity_score": 1
+    }
+  ]
+}

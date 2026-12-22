@@ -21,6 +21,8 @@ defmodule Qlarius.Application do
         {Oban, Application.fetch_env!(:qlarius, Oban)},
         {Phoenix.PubSub, name: Qlarius.PubSub},
         {Finch, name: Qlarius.Finch},
+        {Task.Supervisor, name: Qlarius.TaskSupervisor},
+        Qlarius.YouData.TagRecommendations.TargetingSnapshot,
         Qlarius.YouData.TagTeaseAgent,
         Qlarius.Accounts.AliasGenerator,
         QlariusWeb.Auth.FinalizeTokenSweeper,

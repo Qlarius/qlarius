@@ -4,7 +4,7 @@ defmodule Qlarius.Jobs.SendQaiCheckInWorker do
 
   Keeps MeFiles from going completely dormant by sending compelling,
   zero-LLM-cost value check-ins (unfinished onboarding milestones, stale/warning
-  tags, high-demand unanswered tags, or periodic fresh-profile pulses) while
+  tags, suggested tags, or periodic fresh-profile pulses) while
   strictly honoring:
 
     * Active connections only (`PAUSE` and `STOP` are always respected)
@@ -29,6 +29,7 @@ defmodule Qlarius.Jobs.SendQaiCheckInWorker do
   alias Qlarius.Qai.{Message, Messaging, Onboarding, Sessions, TagIntegrity, TagPriorities}
   alias Qlarius.Qai.Messaging.Connection
   alias Qlarius.Repo
+  alias Qlarius.YouData.TagRecommendations.{History, Pause}
 
   @onboarding_quiet_days 3
   @maintenance_quiet_days 14
@@ -129,17 +130,20 @@ defmodule Qlarius.Jobs.SendQaiCheckInWorker do
       days_quiet >= @onboarding_quiet_days and
         eval.status in ["in_progress", "deferred"] and
         has_unfinished_onboarding?(eval) and
-          not SetupPause.connection_paused?(conn, now) ->
+          not paused?(conn, now) ->
         build_onboarding_checkin(active_user.alias, eval, footer)
 
       days_quiet >= @maintenance_quiet_days and
-          not SetupPause.connection_paused?(conn, now) ->
-        build_maintenance_checkin(active_user.alias, me_file, eval, days_quiet, footer)
+          not paused?(conn, now) ->
+        build_maintenance_checkin(active_user.alias, me_file, now, days_quiet, footer)
 
       true ->
         nil
     end
   end
+
+  defp paused?(conn, now),
+    do: SetupPause.connection_paused?(conn, now) or Pause.tagging_paused?(conn.me_file_id, now)
 
   defp has_unfinished_onboarding?(eval) do
     not eval.essentials.complete? or
@@ -158,15 +162,15 @@ defmodule Qlarius.Jobs.SendQaiCheckInWorker do
             else: ""
 
         {:onboarding_essentials, true,
-         "Hey #{user_alias} — quick check-in! Finishing your #{eval.essentials.survey_name} tags (#{eval.essentials.remaining} left) is the fastest way to unlock more paying Sponster ads. Want to knock out a couple here or tap above in the app?#{footer}#{survey_line}"}
+         "Hey #{user_alias}, quick check-in! You have #{eval.essentials.remaining} #{eval.essentials.survey_name} tags left. Want to add one here, or in the app?#{footer}#{survey_line}"}
 
       eval.tags.count < eval.tags.goal ->
         {:onboarding_tag_goal, true,
-         "Hey #{user_alias} — you're at #{eval.tags.count}/#{eval.tags.goal} MeFile tags! Getting to #{eval.tags.goal} helps attract more relevant Sponster offers. Want me to pick a few high-value ones here, or tap empty tags in MeFile Builder?#{footer}\n#{eval.tags.mefile_url}"}
+         "Hey #{user_alias}, you're at #{eval.tags.count} of #{eval.tags.goal} MeFile tags. Want me to suggest one here, or would you rather pick in the app?#{footer}\n#{eval.tags.mefile_url}"}
 
       Map.get(eval.steps, "notifications") == "pending" ->
         {:onboarding_notifications, true,
-         "Hey #{user_alias} — quick tip: turning on notifications gives you a heads-up the moment fresh Sponster ads match your MeFile so you grab them before campaigns fill up. You can also tell me your preferred hours right here.#{footer}\n#{eval.notifications.url}"}
+         "Hey #{user_alias}, quick tip: turn on notifications for a heads-up when fresh Sponster ads drop. You can also tell me your preferred hours right here.#{footer}\n#{eval.notifications.url}"}
 
       Map.get(eval.steps, "referrals") == "pending" ->
         {:onboarding_referrals, true,
@@ -181,7 +185,7 @@ defmodule Qlarius.Jobs.SendQaiCheckInWorker do
     end
   end
 
-  defp build_maintenance_checkin(user_alias, me_file, _eval, days_quiet, footer) do
+  defp build_maintenance_checkin(user_alias, me_file, now, days_quiet, footer) do
     warnings = TagIntegrity.warnings_for_me_file(me_file.id, url_style: :absolute, limit: 3)
 
     cond do
@@ -192,7 +196,7 @@ defmodule Qlarius.Jobs.SendQaiCheckInWorker do
           if first.status == :red, do: public_url("/go/warnings"), else: public_url("/go/review")
 
         {:integrity_refresh, false,
-         "Hey #{user_alias} — quick MeFile tune-up: #{length(warnings)} #{if length(warnings) == 1, do: "tag is", else: "tags are"} ready for a quick refresh (like #{first.trait_name}) so you keep qualifying for top Sponster offers. Want to confirm here or tap above?#{footer}\n#{url}"}
+         "Hey #{user_alias} — quick MeFile tune-up: #{length(warnings)} #{if length(warnings) == 1, do: "tag is", else: "tags are"} ready for a quick refresh (like #{first.trait_name}).\n\nWant to confirm here, or in the app?#{footer}\n#{url}"}
 
       true ->
         high_value =
@@ -204,16 +208,16 @@ defmodule Qlarius.Jobs.SendQaiCheckInWorker do
 
         case high_value.traits do
           [first | rest] ->
-            names =
-              [first | rest]
-              |> Enum.map_join(" or ", & &1.name)
+            traits = [first | rest]
+            menu = Enum.map_join(traits, "\n", &"- #{&1.name}")
+            History.record_shown(me_file.id, Enum.map(traits, & &1.id), "qai", now)
 
-            {:high_demand_tags, false,
-             "Hey #{user_alias} — advertisers are actively matching tags like #{names} right now. Reply anytime if you want me to add a quick tag for you, or tap MeFile Builder below!#{footer}\n#{public_url("/go/mefile")}"}
+            {:suggested_tags, false,
+             "Hey #{user_alias}, want to add a tag to your MeFile?\n\n#{menu}\n\nReply with one, or pick in the app.#{footer}\n#{public_url("/go/mefile")}"}
 
           [] when days_quiet >= @pulse_quiet_days ->
             {:profile_pulse, false,
-             "Hey #{user_alias} — checking in! Anything new lately (upcoming purchases, travel, dining, or life updates)? Keeping your MeFile fresh helps bring in the most relevant Sponster offers.#{footer}"}
+             "Hey #{user_alias} — checking in! Anything new lately (upcoming purchases, travel, dining, or life updates)? Tell me and I can tag it for you.#{footer}"}
 
           _ ->
             nil
@@ -222,7 +226,7 @@ defmodule Qlarius.Jobs.SendQaiCheckInWorker do
   end
 
   defp deliver_checkin(conn, true_user, active_user, me_file, kind, onboarding?, clean_body, now) do
-    if SetupPause.connection_paused?(conn, now) do
+    if paused?(conn, now) do
       {:ok, :setup_deferred}
     else
       send_checkin(conn, true_user, active_user, me_file, kind, onboarding?, clean_body, now)
@@ -258,10 +262,10 @@ defmodule Qlarius.Jobs.SendQaiCheckInWorker do
   end
 
   defp checkin_footer(unanswered) when unanswered >= 2 do
-    " (Text Later, PAUSE, or STOP anytime.)"
+    "\n\nText Later, PAUSE, or STOP anytime."
   end
 
-  defp checkin_footer(_), do: " (Text 'Later' anytime if now's not ideal.)"
+  defp checkin_footer(_), do: "\n\nText 'Later' anytime if now's not ideal."
 
   defp days_since_last_activity(%Connection{} = conn, now) do
     latest =

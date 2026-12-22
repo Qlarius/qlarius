@@ -13,7 +13,7 @@ defmodule Qlarius.YouData.TraitAudit do
   alias Qlarius.YouData.Traits.TraitAuditEntry
   alias Qlarius.YouData.Traits.TraitRelationship
 
-  @rule_keys ~w(ideal_min_tags ideal_max_tags hard_max_tags unripe_days ripen_days stale_days expired_days skip_exempt nudge_text)
+  @rule_keys ~w(ideal_min_tags ideal_max_tags hard_max_tags unripe_days ripen_days stale_days expired_days skip_exempt nudge_text builder_headline builder_description builder_enabled)
 
   def label, do: Process.get(:trait_audit_label)
 

@@ -267,7 +267,7 @@ defmodule Qlarius.Qai.OnboardingTest do
       assert b1.content =~ "Save my contact card below"
       assert vcard.kind == :vcard
       assert b2.content =~ "1 Sponster ad offering $1.25"
-      assert b2.content =~ "Click above."
+      assert b2.content =~ "Tap above to"
       refute b2.content =~ "~$"
       assert b2.content =~ "Later"
       assert card.content =~ ~r|^https?://[^/]+/go/ads$|
@@ -292,7 +292,7 @@ defmodule Qlarius.Qai.OnboardingTest do
       assert celebrate_bubble.content =~
                "Looks like you found the ads and added $1.25 to your wallet. Woohoo!"
 
-      assert celebrate_bubble.content =~ "Click above."
+      assert celebrate_bubble.content =~ "Tap above to"
       assert celebrate_bubble.content =~ "ESSENTIALS"
       refute celebrate_bubble.content =~ "Strong Start"
       refute celebrate_bubble.content =~ "~$"
@@ -303,9 +303,9 @@ defmodule Qlarius.Qai.OnboardingTest do
       assert updated.onboarding_state["awaiting_event"] == "essentials"
     end
 
-    test "step 3 prompts newly unlocked ads ONLY when new offers appear after ESSENTIALS, otherwise skips straight to 25-tag goal",
+    test "finishing ESSENTIALS goes on to the tag goal and never announces new ads",
          %{male: male, age: age, home_child: home_child} do
-      # Case A: New offer appears after ESSENTIALS
+      # Case A: a new offer exists, and the reply still does not mention it
       phone_a = "+15550108802"
       {user_a, me_file_a} = create_user!(male, age, phone_a)
 
@@ -330,15 +330,19 @@ defmodule Qlarius.Qai.OnboardingTest do
                  args: %{"connection_id" => conn_a.id, "trigger" => "essentials_completed"}
                })
 
-      [ads_card, new_ads_bubble] = Local.list_messages(phone_a)
-      assert new_ads_bubble.content =~ "ESSENTIALS"
-      assert new_ads_bubble.content =~ "1 new Sponster ad, $2.50"
-      assert new_ads_bubble.content =~ "Click above."
-      refute new_ads_bubble.content =~ "($"
-      refute new_ads_bubble.content =~ "~$"
-      assert ads_card.content =~ ~r|^https?://[^/]+/go/ads$|
+      [mefile_card_a, bubble_a] = Local.list_messages(phone_a)
+      assert bubble_a.content =~ "ESSENTIALS"
+      assert bubble_a.content =~ "of 25 tags"
+      assert mefile_card_a.content =~ ~r|^https?://[^/]+/go/mefile$|
 
-      # Case B: NO new offers appear after ESSENTIALS -> skips step 3 cleanly to 25 tags
+      for claim <- ["Sponster", "$", "unlock", "matched"] do
+        refute bubble_a.content =~ claim
+      end
+
+      steps_a = Messaging.get_connection_by_me_file(me_file_a.id).onboarding_state["steps"]
+      assert steps_a["post_essentials_ads"] == "skipped_empty"
+
+      # Case B: no new offers, same next step
       phone_b = "+15550108803"
       {user_b, me_file_b} = create_user!(male, age, phone_b)
 

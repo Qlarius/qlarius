@@ -3,6 +3,7 @@ defmodule QlariusWeb.AdsLive do
 
   # Commented out unused alias - MeFile not directly referenced
   # alias Qlarius.YouData.MeFiles.MeFile
+  alias Qlarius.Sponster.NewSponsorships
   alias Qlarius.Sponster.Offers
   # Commented out unused alias - Users not directly referenced
   # alias Qlarius.Accounts.Users
@@ -18,7 +19,10 @@ defmodule QlariusWeb.AdsLive do
   import QlariusWeb.Components.AdsComponents
 
   alias Qlarius.Onboarding.SetupInvite
+  alias Qlarius.YouData.TagRecommendations
+  alias Qlarius.YouData.TagRecommendations.History
   alias QlariusWeb.Components.SetupInviteBanner
+  alias QlariusWeb.Components.TagSuggestionCard
 
   on_mount {QlariusWeb.GetUserIP, :assign_ip}
   on_mount {QlariusWeb.DetectMobile, :detect_mobile}
@@ -48,6 +52,7 @@ defmodule QlariusWeb.AdsLive do
     socket =
       socket
       |> assign(:active_offers, [])
+      |> assign(:tag_suggestion, nil)
       |> assign(:video_offers, [])
       |> assign(:selected_ad_type, selected_ad_type)
       |> assign(:loading, true)
@@ -89,6 +94,7 @@ defmodule QlariusWeb.AdsLive do
     socket =
       socket
       |> assign(:active_offers, [])
+      |> assign(:tag_suggestion, nil)
       |> assign(:video_offers, [])
       |> assign(:selected_ad_type, selected_ad_type)
       |> assign(:loading, true)
@@ -112,6 +118,15 @@ defmodule QlariusWeb.AdsLive do
     else
       {:ok, socket}
     end
+  end
+
+  @impl true
+  def handle_event("tag_suggestion_later", _params, socket) do
+    if suggestion = socket.assigns.tag_suggestion do
+      History.snooze(socket.assigns.current_scope.user.me_file.id, suggestion.id, "ads")
+    end
+
+    {:noreply, assign(socket, :tag_suggestion, nil)}
   end
 
   @impl true
@@ -310,6 +325,7 @@ defmodule QlariusWeb.AdsLive do
   @impl true
   def handle_info(:load_offers, socket) do
     me_file_id = socket.assigns.current_scope.user.me_file.id
+    NewSponsorships.mark_seen(me_file_id)
 
     active_offers = Offers.list_current_three_tap_offers(me_file_id)
     video_offers = Offers.list_current_video_offers(me_file_id)
@@ -326,6 +342,12 @@ defmodule QlariusWeb.AdsLive do
      socket
      |> assign(:active_offers, active_offers)
      |> assign(:video_offers, video_offers_with_rate)
+     |> assign(
+       :tag_suggestion,
+       if(active_offers == [] and video_offers == [],
+         do: TagRecommendations.contextual(me_file_id, "ads")
+       )
+     )
      |> assign(:loading, false)}
   end
 
@@ -385,6 +407,11 @@ defmodule QlariusWeb.AdsLive do
               video_ad_count={@current_scope.video_ad_count || 0}
             />
           </div>
+
+          <TagSuggestionCard.tag_suggestion_card
+            id="ads-tag-suggestion"
+            suggestion={@tag_suggestion}
+          />
 
           <div class="ads-board__panes">
             <section class="ads-pane ads-pane--three_tap" aria-label="3-Tap ads">
@@ -498,7 +525,7 @@ defmodule QlariusWeb.AdsLive do
       <span class="ads-empty__icon"><.icon name="hero-megaphone" class="h-6 w-6" /></span>
       <p class="ads-empty__text">{@message}</p>
       <.link navigate={~p"/me_file_builder"} class="ads-empty__link">
-        Add tags to get more ads <.icon name="hero-arrow-right" class="h-4 w-4" />
+        Add tags to your MeFile <.icon name="hero-arrow-right" class="h-4 w-4" />
       </.link>
     </div>
     """

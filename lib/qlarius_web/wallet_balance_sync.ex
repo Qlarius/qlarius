@@ -161,7 +161,7 @@ defmodule QlariusWeb.WalletBalanceSync do
         socket
 
       user ->
-        refreshed = Scope.for_user(user)
+        refreshed = user |> Scope.for_user() |> hold_offer_stats(socket)
 
         socket
         |> assign(:current_scope, refreshed)
@@ -170,6 +170,16 @@ defmodule QlariusWeb.WalletBalanceSync do
         |> maybe_refresh_nudges(refreshed)
     end
   end
+
+  # A page that edits tags keeps the ad count it opened with. Watching the
+  # badge move after each save would show which answers bring sponsors. Ads is
+  # current the moment it opens.
+  @held_stats ~w(ads_count three_tap_ad_count video_ad_count offered_amount)a
+
+  defp hold_offer_stats(refreshed, %{assigns: %{hold_offer_stats: true, current_scope: shown}}),
+    do: struct(refreshed, Map.take(shown, @held_stats))
+
+  defp hold_offer_stats(refreshed, _socket), do: refreshed
 
   @doc "Route a wallet/stats PubSub message to the appropriate assign refresh."
   def handle_sync_message({:me_file_balance_updated, new_balance}, socket) do

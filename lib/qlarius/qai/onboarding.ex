@@ -8,8 +8,8 @@ defmodule Qlarius.Qai.Onboarding do
     1. `initial_ads` — Collect live Sponster ads ready at handshake
     2. `essentials` — Complete the designated onboarding survey (using its real
        `surveys.name`, e.g. `ESSENTIALS`)
-    3. `post_essentials_ads` — Celebrate and collect newly matched ads ONLY when
-       new offers appear after tags are added
+    3. `post_essentials_ads` — Retired. Announcing ads right after tagging made
+       answers look paid for. Kept so stored progress still reads.
     4. `tag_goal_25` — Optional push to 25 tags (Qai can pick the best remaining
        tags, while noting MeFile Builder in the app is often faster)
     5. `notifications` — Enable notifications / set Qai Messages alert hours
@@ -114,26 +114,11 @@ defmodule Qlarius.Qai.Onboarding do
 
     pwa_installed? = match?(%User{pwa_installed: true}, true_user)
 
-    known_offer_ids = Map.get(state, "known_offer_ids", [])
-
-    new_offers_after_tags =
-      if Map.get(state, "essentials_was_complete") == true or
-           Map.get(stored_steps, "post_essentials_ads") == "skipped_empty" do
-        []
-      else
-        Enum.filter(live_ads.offers, fn o -> o.id not in known_offer_ids end)
-      end
-
     step_statuses = %{
       "initial_ads" => resolve_initial_ads_status(stored_steps, state, live_ads),
       "essentials" => resolve_essentials_status(stored_steps, essentials),
       "post_essentials_ads" =>
-        resolve_post_essentials_ads_status(
-          stored_steps,
-          state,
-          essentials,
-          new_offers_after_tags
-        ),
+        resolve_post_essentials_ads_status(stored_steps, essentials),
       "tag_goal_25" => resolve_tag_goal_status(stored_steps, tag_count, tag_goal),
       "notifications" => resolve_notifications_status(stored_steps, web_push_enabled?),
       "referrals" => resolve_referrals_status(stored_steps, referral_count),
@@ -149,25 +134,12 @@ defmodule Qlarius.Qai.Onboarding do
         Enum.find(@ordered_steps, fn step -> Map.get(step_statuses, step) == "pending" end)
       end
 
-    new_offers_total =
-      new_offers_after_tags
-      |> Enum.reduce(Decimal.new(0), fn o, acc ->
-        Decimal.add(acc, o.offer_amt || Decimal.new(0))
-      end)
-      |> Decimal.round(2)
-      |> Decimal.to_string()
-
     %{
       status: status,
       awaiting_event: Map.get(state, "awaiting_event"),
       next_step: next_step,
       steps: step_statuses,
       live_ads: live_ads,
-      new_offers_after_tags: %{
-        count: length(new_offers_after_tags),
-        total_value: new_offers_total,
-        offer_ids: Enum.map(new_offers_after_tags, & &1.id)
-      },
       essentials: essentials,
       tags: %{
         count: tag_count,
@@ -262,19 +234,19 @@ defmodule Qlarius.Qai.Onboarding do
       live_ads.ad_count > 0 ->
         plural = if live_ads.ad_count == 1, do: "ad", else: "ads"
 
-        "If you have a couple minutes now, I'd love to start you off right — you already have #{live_ads.ad_count} Sponster #{plural} offering $#{live_ads.total_value} ready for your wallet. Let's start by collecting that money into your wallet! (Text 'Later' anytime if you'd rather pick this up another time.)\n#{live_ads.ads_url}"
+        "If you have a couple minutes now, I'd love to start you off right.\n\nYou already have #{live_ads.ad_count} Sponster #{plural} offering $#{live_ads.total_value} ready for your wallet. Let's start there!\n\nText 'Later' anytime if you'd rather pick this up another time.\n#{live_ads.ads_url}"
 
       not essentials.complete? ->
         survey_line =
           if is_binary(essentials.survey_url), do: "\n#{essentials.survey_url}", else: ""
 
-        "If you have a couple minutes now, I'd love to start you off right — completing your #{essentials.survey_name} tags (#{essentials.remaining} quick ones) unlocks Sponster ads that pay into your wallet. Want to knock them out here or tap above to zip through in the app? (Text 'Later' anytime if you'd rather pick this up another time.)#{survey_line}"
+        "If you have a couple minutes now, I'd love to start you off right.\n\nLet's build your MeFile, one tag at a time, starting with your #{essentials.survey_name} tags (#{essentials.remaining} quick ones). Want to do them here, or in the app?\n\nText 'Later' anytime if you'd rather pick this up another time.#{survey_line}"
 
       tag_count < tag_goal ->
-        "If you have a couple minutes now, I'd love to start you off right — you're at #{tag_count}/#{tag_goal} tags! Reaching #{tag_goal} unlocks even more relevant Sponster offers. I can pick the best remaining ones for you here, though the app is often easier — just tap an empty tag and fill it in. (Text 'Later' anytime.)\n#{public_url("/go/mefile")}"
+        "If you have a couple minutes now, I'd love to start you off right.\n\nYou're at #{tag_count} of #{tag_goal} tags. I can suggest one here, or in the app just tap an empty tag and fill it in.\n\nText 'Later' anytime.\n#{public_url("/go/mefile")}"
 
       not web_push_enabled?(true_user) ->
-        "If you have a minute now, turning on notifications ensures you catch fresh Sponster ads right when they drop — before campaigns fill up. You can also tell me your preferred hours right here so I only text when it fits your schedule. (Text 'Later' anytime.)\n#{public_url("/go/notifications")}"
+        "If you have a minute now, turn on notifications for a heads-up when fresh Sponster ads drop. You can also tell me your preferred hours, so I only text when it suits you.\n\nText 'Later' anytime.\n#{public_url("/go/notifications")}"
 
       true ->
         referral_code = ensure_referral_code(me_file)
@@ -284,7 +256,7 @@ defmodule Qlarius.Qai.Onboarding do
             do: " Your referral code is #{referral_code}.",
             else: ""
 
-        "Your MeFile is off to a great start! Next quick win: share your referral link with friends and you'll earn a bonus every time they collect Sponster ads — an easy way to grow your wallet passively.#{code_note} (Text 'Later' anytime.)\n#{public_url("/go/referrals")}"
+        "Your MeFile is off to a great start!\n\nNext quick win: share your referral link with friends and earn a bonus every time they collect Sponster ads.#{code_note}\n\nText 'Later' anytime.\n#{public_url("/go/referrals")}"
     end
   end
 
@@ -538,14 +510,6 @@ defmodule Qlarius.Qai.Onboarding do
   end
 
   defp format_next_step_guidance(%{
-         next_step: "post_essentials_ads",
-         new_offers_after_tags: new_ads,
-         live_ads: ads
-       }) do
-    "CURRENT RECOMMENDED NEXT STEP: post_essentials_ads — #{new_ads.count} newly matched Sponster ads, $#{new_ads.total_value}, appeared right after their new tags! Celebrate how adding tags unlocked relevant ads and share #{ads.ads_url}."
-  end
-
-  defp format_next_step_guidance(%{
          next_step: "tag_goal_25",
          tags: tags,
          best_remaining_tags: best
@@ -560,7 +524,7 @@ defmodule Qlarius.Qai.Onboarding do
   end
 
   defp format_next_step_guidance(%{next_step: "notifications", notifications: notif}) do
-    "CURRENT RECOMMENDED NEXT STEP: notifications — Explain in 1–2 compelling sentences why notifications pay off (instant heads-up when high-value Sponster ads drop before campaigns fill up, plus they can tell you their preferred hours right here so you only text when it fits their schedule). Share #{notif.url}."
+    "CURRENT RECOMMENDED NEXT STEP: notifications — Explain in 1–2 compelling sentences why notifications pay off (a heads-up when fresh Sponster ads drop, plus they can tell you their preferred hours right here so you only text when it fits their schedule). Share #{notif.url}."
   end
 
   defp format_next_step_guidance(%{next_step: "referrals", referrals: ref}) do
@@ -581,7 +545,7 @@ defmodule Qlarius.Qai.Onboarding do
   end
 
   def wrap_up_reply(:completed) do
-    "Awesome — you're all set up and ready to make the most of Qadabra! Thanks for running through that with me. I'll check back in on occasion when there are worthwhile offers or quick ways to boost your earnings. Text me anytime!"
+    "Awesome — you're all set up and ready to make the most of Qadabra! Thanks for running through that with me. I'll check back in on occasion when there's something worth a look. Text me anytime!"
   end
 
   ## Live Data Helpers
@@ -737,18 +701,10 @@ defmodule Qlarius.Qai.Onboarding do
     end
   end
 
-  defp resolve_post_essentials_ads_status(stored_steps, state, essentials, new_offers_after_tags) do
+  defp resolve_post_essentials_ads_status(stored_steps, essentials) do
     case Map.get(stored_steps, "post_essentials_ads") do
-      status when status in ["done", "skipped", "skipped_empty"] ->
-        status
-
-      _ ->
-        cond do
-          Map.get(state, "essentials_was_complete") == true -> "skipped_empty"
-          not essentials.complete? -> "waiting"
-          new_offers_after_tags != [] -> "pending"
-          true -> "skipped_empty"
-        end
+      status when status in ["done", "skipped", "skipped_empty"] -> status
+      _ -> if essentials.complete?, do: "skipped_empty", else: "waiting"
     end
   end
 

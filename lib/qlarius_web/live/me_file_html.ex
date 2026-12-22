@@ -414,7 +414,8 @@ defmodule QlariusWeb.MeFileHTML do
   attr :me_file_id, :integer, required: true
   attr :selected_ids, :list, default: []
   attr :show_modal, :boolean, default: false
-  attr :show_sensitivity_notice, :boolean, default: false
+  attr :sensitivity_prompt, :atom, default: nil, doc: ":notice or :very_personal, shown first"
+  attr :very_personal, :atom, default: nil, doc: "Builder's setting for Very personal suggestions"
   attr :show_delete_confirm, :boolean, default: false
   attr :show_skip_conflict, :boolean, default: false
   attr :show_empty_selection, :boolean, default: false
@@ -447,10 +448,10 @@ defmodule QlariusWeb.MeFileHTML do
       class={[
         "modal modal-bottom md:modal-middle tag-edit-modal",
         @dual_pane && "modal-dual-pane",
-        @show_modal && "modal-open"
+        @show_modal && !@sensitivity_prompt && "modal-open"
       ]}
-      aria-hidden={not @show_modal or @show_sensitivity_notice}
-      inert={not @show_modal or @show_sensitivity_notice}
+      aria-hidden={not @show_modal or @sensitivity_prompt != nil}
+      inert={not @show_modal or @sensitivity_prompt != nil}
     >
       <div class="modal-backdrop tag-edit-modal__backdrop">
         <button type="button" phx-click="close_modal" aria-label="Close modal">
@@ -491,6 +492,7 @@ defmodule QlariusWeb.MeFileHTML do
             :if={@show_modal && @trait_in_edit}
             id={"tag-sensitivity-guide-#{@trait_in_edit.id}"}
             score={@trait_in_edit.sensitivity_score}
+            very_personal={@very_personal}
           />
           <.tag_issues
             :if={@mode == "review" && @trait_in_edit && issue_rows(@quality, @trait_in_edit) != []}
@@ -914,7 +916,7 @@ defmodule QlariusWeb.MeFileHTML do
       <%!-- <pre :if={@trait_in_edit} class="py-4 overflow-auto max-h-96 whitespace-pre-wrap bg-base-200 rounded-lg p-4">{inspect(@trait_in_edit, pretty: true, width: 60)}</pre> --%>
     </div>
     <div
-      :if={@show_modal && @show_sensitivity_notice}
+      :if={@show_modal && @sensitivity_prompt}
       role="dialog"
       aria-modal="true"
       aria-labelledby="sensitivity-notice-heading"
@@ -928,7 +930,9 @@ defmodule QlariusWeb.MeFileHTML do
       >
         <div class="mb-3 flex items-center justify-between gap-2">
           <h2 id="sensitivity-notice-heading" class="text-sm font-medium text-base-content/70">
-            A quick note about data sensitivity
+            {if @sensitivity_prompt == :very_personal,
+              do: "Very personal tags",
+              else: "A quick note about data sensitivity"}
           </h2>
           <button
             type="button"
@@ -939,7 +943,12 @@ defmodule QlariusWeb.MeFileHTML do
             <.icon name="hero-x-mark" class="size-5" />
           </button>
         </div>
-        <.sensitivity_notice show_branding />
+        <.very_personal_prompt :if={@sensitivity_prompt == :very_personal} />
+        <.sensitivity_notice
+          :if={@sensitivity_prompt == :notice}
+          show_branding
+          decline="close_modal"
+        />
       </.focus_wrap>
     </div>
     """

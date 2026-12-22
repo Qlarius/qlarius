@@ -35,6 +35,7 @@ defmodule Qlarius.Jobs.AdvanceQaiOnboardingWorker do
   alias Qlarius.Repo
   alias Qlarius.Sponster.AdEvent
   alias Qlarius.YouData.MeFiles.MeFile
+  alias Qlarius.YouData.TagRecommendations.Pause
 
   @impl Oban.Worker
   def perform(%Oban.Job{
@@ -129,66 +130,42 @@ defmodule Qlarius.Jobs.AdvanceQaiOnboardingWorker do
         :ok
       else
         survey_name = eval.essentials.survey_name
-        new_ads = eval.new_offers_after_tags
-        base_steps = Map.get(state, "steps", %{}) |> Map.put("essentials", "done")
 
-        if new_ads.count > 0 do
-          plural = if new_ads.count == 1, do: "ad", else: "ads"
+        # New ads are never announced here: right after tagging, the news would
+        # read as payment for particular answers. The usual alerts cover them.
+        steps =
+          state
+          |> Map.get("steps", %{})
+          |> Map.merge(%{"essentials" => "done", "post_essentials_ads" => "skipped_empty"})
 
-          reply_text =
-            "Nice work finishing #{survey_name}! Adding those tags already matched you with #{new_ads.count} new Sponster #{plural}, $#{new_ads.total_value}. (Text 'Later' anytime if you want to bail.)\n#{eval.live_ads.ads_url}"
+        updated_state =
+          state
+          |> Map.put("steps", steps)
+          |> Map.put("known_offer_ids", eval.live_ads.offer_ids)
+          |> Map.put("awaiting_event", nil)
+          |> Map.put("awaiting_since", nil)
 
-          updated_state =
-            state
-            |> Map.put("steps", base_steps)
-            |> Map.put("known_offer_ids", eval.live_ads.offer_ids)
-            |> Map.put("awaiting_event", "post_essentials_ads")
-            |> Map.put("awaiting_since", DateTime.to_iso8601(now))
+        {:ok, updated_conn} =
+          Messaging.update_connection(conn, %{onboarding_state: updated_state})
 
-          {:ok, updated_conn} =
-            Messaging.update_connection(conn, %{onboarding_state: updated_state})
+        eval_after = Onboarding.evaluate(me_file, connection: updated_conn, true_user: true_user)
 
-          send_onboarding_message(
-            updated_conn,
-            true_user,
-            active_user,
-            me_file,
-            reply_text,
-            "onboarding_auto_post_essentials_ads",
-            now
+        reply_text =
+          build_next_step_followup(
+            "Nice! Your #{survey_name} tags are saved to your MeFile.",
+            eval_after,
+            Pause.active?(me_file.id, now)
           )
-        else
-          steps = Map.put(base_steps, "post_essentials_ads", "skipped_empty")
 
-          updated_state =
-            state
-            |> Map.put("steps", steps)
-            |> Map.put("known_offer_ids", eval.live_ads.offer_ids)
-            |> Map.put("awaiting_event", nil)
-            |> Map.put("awaiting_since", nil)
-
-          {:ok, updated_conn} =
-            Messaging.update_connection(conn, %{onboarding_state: updated_state})
-
-          eval_after =
-            Onboarding.evaluate(me_file, connection: updated_conn, true_user: true_user)
-
-          reply_text =
-            build_next_step_followup(
-              "Nice work finishing #{survey_name}!",
-              eval_after
-            )
-
-          send_onboarding_message(
-            updated_conn,
-            true_user,
-            active_user,
-            me_file,
-            reply_text,
-            "onboarding_auto_essentials_done",
-            now
-          )
-        end
+        send_onboarding_message(
+          updated_conn,
+          true_user,
+          active_user,
+          me_file,
+          reply_text,
+          "onboarding_auto_essentials_done",
+          now
+        )
       end
     end
   end
@@ -208,16 +185,18 @@ defmodule Qlarius.Jobs.AdvanceQaiOnboardingWorker do
     intro =
       "Looks like you found the ads and added $#{collected_total} to your wallet. Woohoo!"
 
-    if not eval.essentials.complete? do
+    paused? = Pause.active?(me_file.id, now)
+
+    if not eval.essentials.complete? and not paused? do
       survey_line =
         if is_binary(eval.essentials.survey_url), do: "\n#{eval.essentials.survey_url}", else: ""
 
       text =
-        "#{intro} Next up, completing your #{eval.essentials.survey_name} tags (#{eval.essentials.remaining} quick ones) unlocks even more relevant Sponster offers. Want to knock them out here or tap above to zip through in the app? (Text 'Later' anytime if you want to bail.)#{survey_line}"
+        "#{intro}\n\nNext up: your #{eval.essentials.survey_name} tags (#{eval.essentials.remaining} quick ones). Want to do them here, or in the app?\n\nText 'Later' anytime.#{survey_line}"
 
       {"essentials", DateTime.to_iso8601(now), text}
     else
-      {nil, nil, build_next_step_followup(intro, eval)}
+      {nil, nil, build_next_step_followup(intro, eval, paused?)}
     end
   end
 
@@ -228,24 +207,27 @@ defmodule Qlarius.Jobs.AdvanceQaiOnboardingWorker do
          true_user,
          conn,
          steps,
-         _now
+         now
        ) do
     temp_conn = %{conn | onboarding_state: Map.put(conn.onboarding_state || %{}, "steps", steps)}
     eval = Onboarding.evaluate(me_file, connection: temp_conn, true_user: true_user)
 
     intro =
-      "Looks like you grabbed those new ads and added another $#{collected_total} to your wallet. Woohoo!"
+      "Looks like you added another $#{collected_total} to your wallet. Woohoo!"
 
-    {nil, nil, build_next_step_followup(intro, eval)}
+    {nil, nil, build_next_step_followup(intro, eval, Pause.active?(me_file.id, now))}
   end
 
-  defp build_next_step_followup(intro, eval) do
+  # Paused tagging still leaves the confirmation, without a next question.
+  defp build_next_step_followup(intro, _eval, true), do: intro
+
+  defp build_next_step_followup(intro, eval, false) do
     case eval.next_step do
       "tag_goal_25" ->
-        "#{intro} If you've got a couple more minutes, getting to #{eval.tags.goal} tags (you're at #{eval.tags.count}) unlocks even better Sponster offers. I can pick the best remaining ones for you here, though the app is often easier — just tap an empty tag and fill it in. (Text 'Later' anytime if you want to bail.)\n#{eval.tags.mefile_url}"
+        "#{intro}\n\nWant to keep building your MeFile? You're at #{eval.tags.count} of #{eval.tags.goal} tags. I can suggest one here, or in the app just tap an empty tag and fill it in.\n\nText 'Later' anytime.\n#{eval.tags.mefile_url}"
 
       "notifications" ->
-        "#{intro} Next quick win: turn on notifications so you get a heads-up the moment fresh Sponster ads drop — before campaigns fill up. You can also tell me your preferred hours right here so I only text when it fits your schedule. (Text 'Later' anytime.)\n#{eval.notifications.url}"
+        "#{intro}\n\nNext quick win: turn on notifications for a heads-up when fresh Sponster ads drop. You can also tell me your preferred hours, so I only text when it suits you.\n\nText 'Later' anytime.\n#{eval.notifications.url}"
 
       "referrals" ->
         code_note =
@@ -253,13 +235,13 @@ defmodule Qlarius.Jobs.AdvanceQaiOnboardingWorker do
             do: " Your code is #{eval.referrals.code}.",
             else: ""
 
-        "#{intro} Next quick win: share your referral link with friends and you'll earn a bonus every time they collect Sponster ads — an easy way to grow your wallet passively.#{code_note} (Text 'Later' anytime.)\n#{eval.referrals.url}"
+        "#{intro}\n\nNext quick win: share your referral link with friends and earn a bonus every time they collect Sponster ads.#{code_note}\n\nText 'Later' anytime.\n#{eval.referrals.url}"
 
       "install_app" ->
-        "#{intro} Last quick tip: add Qadabra to your Home Screen for the best day-to-day experience and 1-tap access to ads and your wallet. (Text 'Later' anytime.)\n#{eval.install_app.url}"
+        "#{intro}\n\nLast quick tip: add Qadabra to your Home Screen for 1-tap access to your ads and wallet.\n\nText 'Later' anytime.\n#{eval.install_app.url}"
 
       _ ->
-        "#{intro} " <> Onboarding.wrap_up_reply(:completed)
+        "#{intro}\n\n" <> Onboarding.wrap_up_reply(:completed)
     end
   end
 

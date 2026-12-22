@@ -573,7 +573,7 @@ defmodule Qlarius.Qai.TagIntegrityTest do
           me_file.id
         )
 
-      assert same_reply =~ "While we're on #{travel_cat.name}"
+      assert same_reply =~ "something else in #{travel_cat.name}?"
       assert same_reply =~ "Ideal Vacation: Destinations"
       refute same_reply =~ "Industry (NAICS)"
       refute same_reply =~ "shopping needs"
@@ -598,8 +598,8 @@ defmodule Qlarius.Qai.TagIntegrityTest do
           me_file.id
         )
 
-      assert switch_reply =~ "Looks like you're all set on #{travel_cat.name}"
-      assert switch_reply =~ "switching gears to Industry (NAICS)"
+      assert switch_reply =~ "You're all set on #{travel_cat.name}"
+      assert switch_reply =~ "- Industry (NAICS)\n\n"
     end
   end
 

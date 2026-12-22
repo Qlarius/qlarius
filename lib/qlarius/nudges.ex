@@ -19,9 +19,11 @@ defmodule Qlarius.Nudges do
   alias Qlarius.System
   alias Qlarius.YouData.MeFiles.MeFileTag
   alias Qlarius.YouData.Surveys
+  alias Qlarius.YouData.TagRecommendations.Pause
   alias Qlarius.YouData.Traits.Trait
 
   @home_limit 6
+  @tagging_keys ~w(essentials tag_goal)
   @qai_popover_key "qai_connect_popover"
   @qai_popover_dismiss_seconds 24 * 60 * 60
 
@@ -32,6 +34,7 @@ defmodule Qlarius.Nudges do
 
   defp home_nudges(me_file, trait_count, now, opts) do
     states = states(me_file.id)
+    tagging_paused? = Pause.tagging_paused?(me_file.id, now)
 
     me_file
     |> context(trait_count, opts)
@@ -39,6 +42,7 @@ defmodule Qlarius.Nudges do
     |> Enum.filter(fn nudge ->
       not nudge.dismissible or visible?(Map.get(states, nudge.key), now)
     end)
+    |> Enum.reject(&(tagging_paused? and &1.key in @tagging_keys))
     |> Enum.sort_by(& &1.priority)
     |> Enum.take(@home_limit)
   end

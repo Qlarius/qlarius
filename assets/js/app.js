@@ -3618,7 +3618,7 @@ window.addEventListener("phx:focus", (e) => {
     setTimeout(() => {
       const search = el.getAttribute("role") === "searchbox"
       el.focus(search ? { preventScroll: true } : undefined)
-      el.select()
+      el.select?.()
     }, 100)
   }
 })

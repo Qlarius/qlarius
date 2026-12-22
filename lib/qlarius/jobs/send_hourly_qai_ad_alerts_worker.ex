@@ -168,7 +168,7 @@ defmodule Qlarius.Jobs.SendHourlyQaiAdAlertsWorker do
           "Quick heads up from Qai: #{count} live Sponster #{plural} waiting for your wallet, $#{total}: #{url}"
 
         _ ->
-          "#{count} Sponster #{plural} ready for you, $#{total}. Tap whenever you've got a minute: #{url}"
+          "#{count} Sponster #{plural} ready for you, $#{total}, whenever you've got a minute: #{url}"
       end
 
     if unanswered >= 3 do

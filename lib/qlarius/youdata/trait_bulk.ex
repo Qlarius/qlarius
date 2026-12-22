@@ -8,7 +8,7 @@ defmodule Qlarius.YouData.TraitBulk do
   alias Qlarius.YouData.Traits.Trait
 
   @max_items 1000
-  @rule_keys ~w(ideal_min_tags ideal_max_tags hard_max_tags unripe_days ripen_days stale_days expired_days skip_exempt nudge_text)
+  @rule_keys ~w(ideal_min_tags ideal_max_tags hard_max_tags unripe_days ripen_days stale_days expired_days skip_exempt nudge_text builder_headline builder_description builder_enabled sensitivity_score)
 
   def apply_rules(scope, params) when is_map(params) do
     items = params["items"] || []
@@ -57,19 +57,32 @@ defmodule Qlarius.YouData.TraitBulk do
         }
 
       %Trait{} = trait ->
-        attrs = rule_attrs(item)
-
-        case TraitManager.update_parent_trait(scope, trait, attrs, ensure_skip: false) do
-          {:ok, updated} ->
-            %{status: "updated", trait_id: updated.id}
-
-          {:error, %Ecto.Changeset{} = changeset} ->
-            %{status: "error", trait_id: trait.id, errors: errors_of(changeset)}
-        end
+        if expected?(trait, item["expect_trait_name"]),
+          do: update_rules(scope, trait, item),
+          else: %{
+            status: "error",
+            trait_id: trait.id,
+            errors: %{"expect_trait_name" => ["is not this trait's name: #{trait.trait_name}"]}
+          }
     end
   end
 
   defp rule_item(_scope, _), do: %{status: "error", errors: %{"item" => ["must be an object"]}}
+
+  # Ids can differ between environments. Copy written against one must not land
+  # on another trait in the next.
+  defp expected?(_trait, nil), do: true
+  defp expected?(trait, name), do: trait.trait_name == name
+
+  defp update_rules(scope, trait, item) do
+    case TraitManager.update_parent_trait(scope, trait, rule_attrs(item), ensure_skip: false) do
+      {:ok, updated} ->
+        %{status: "updated", trait_id: updated.id}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        %{status: "error", trait_id: trait.id, errors: errors_of(changeset)}
+    end
+  end
 
   defp search_item(scope, item) when is_map(item) do
     with {:ok, trait} <- search_target(item) do

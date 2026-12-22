@@ -26,7 +26,7 @@ defmodule QlariusWeb.MeFileLive do
             me_file_id={@current_scope.user.me_file.id}
             selected_ids={@selected_child_trait_ids || []}
             show_modal={@show_modal}
-            show_sensitivity_notice={@show_sensitivity_notice}
+            sensitivity_prompt={@sensitivity_prompt}
             show_delete_confirm={@show_delete_confirm}
             show_skip_conflict={@show_skip_conflict}
             show_empty_selection={@show_empty_selection}
@@ -425,6 +425,7 @@ defmodule QlariusWeb.MeFileLive do
       socket
       |> assign(:title, "MeFile")
       |> assign(:current_path, "/me_file")
+      |> assign(:hold_offer_stats, true)
       |> assign(:me_file_tag_map_by_category_trait_tag, [])
       |> assign(:tag_display_map, [])
       |> assign(:tag_match_notes, %{})
@@ -434,7 +435,7 @@ defmodule QlariusWeb.MeFileLive do
       |> assign(:trait_in_edit_values, [])
       |> assign(:selected_child_trait_ids, [])
       |> assign(:show_modal, false)
-      |> assign(:show_sensitivity_notice, false)
+      |> assign(:sensitivity_prompt, nil)
       |> assign(:show_delete_confirm, false)
       |> assign(:show_skip_conflict, false)
       |> assign(:show_empty_selection, false)

@@ -32,6 +32,25 @@ as `{"sensitivity_score": 2}`. Send `{"sensitivity_score": 0}` to reset it.
 Omit the key to leave it unchanged; `null` is invalid. In a design pack put
 the score on `parent`, never on individual children.
 
+To set many at once, use `PATCH /api/admin/traits/bulk_rules` with
+`sensitivity_score` and `expect_trait_name` on each item. Send `dry_run: true`
+first. The reviewed starting levels are in
+`priv/trait_copy/sensitivity_levels.json`.
+
+What a level changes:
+
+- Everyday tags are suggested from the start.
+- Personal tags are suggested in Builder once someone has tagged 10 topics and
+  joined at least 3 days ago. Opening the first one shows the sensitivity
+  notice. Qai suggests them only after that notice is accepted.
+- Very personal tags are suggested only in Builder, after 25 topics, 14 days
+  and that acceptance. Opening the first one asks for a separate yes. They are also left out of the "Why you?" panel, need the
+  wider data grant for assistants, and are answered in Builder rather than in
+  chat.
+- Only Everyday tags count toward the Essentials.
+
+Every tag stays open in the Index at every level.
+
 ## Write with a design pack
 
 `POST /api/admin/traits/design_packs` creates or reforms a parent, its
@@ -396,6 +415,88 @@ blank to stay quiet. People can always skip again.
 
 Set `skip_exempt` on a parent that must be answered, so it never receives
 an automatic skip.
+
+## Builder cards
+
+Builder shows a parent as a card with a question. These optional fields on a
+parent change that card and nothing else. The survey question keeps its own
+wording in the Edit Tag window. Send the fields with
+`PATCH /api/admin/traits/:id`, on `parent` in a design pack, or for many
+parents at once with `PATCH /api/admin/traits/bulk_rules`.
+
+- `builder_headline` (up to 90 characters): a short, natural question, such as
+  "How do you usually get around?". Blank uses the survey question as plain
+  text.
+- `builder_description` (up to 160 characters): one supporting line. Use "tag"
+  as noun and verb. Never promise ads, offers or money for an answer, and never
+  hint at which answer is wanted.
+- `builder_enabled`: `false` keeps the parent out of suggestions. People can
+  still find it in the Index and in search.
+
+Omit a key to leave it alone. `null` clears the two text fields.
+
+To write or revise card text:
+
+1. `GET /api/admin/traits?missing_builder_headline=true` lists parents without
+   a headline. Leave the filter off for all of them. Each row has the three
+   fields and `question_text`, the survey question as plain text. Read
+   `GET /api/admin/traits/:id` for the answers: the headline has to fit all of
+   them.
+2. Send the text with `"dry_run": true` first, then without it. It is all or
+   nothing: one bad item stops the whole request.
+
+```json
+{"items": [{"trait_id": 2462, "expect_trait_name": "Current Auto Financing",
+  "builder_headline": "Do you own, lease or finance your main ride?",
+  "builder_description": "Tag the car you drive most."}], "dry_run": true}
+```
+
+`expect_trait_name` is optional. When sent, the item is an error unless it is
+that trait's exact name. Use it whenever ids came from another environment.
+Changes appear in the audit log as `rules`.
+
+Writing style:
+
+- Ask one natural question. No "Select all that apply" or "Which of the
+  following".
+- Never "tell us" or "get to know you". People are building their own data, not
+  disclosing it to anyone.
+- For health, money, faith, politics and identity, be plain and neutral. No
+  jokes, and make it clear the tag is optional.
+
+The first full set of copy is in `priv/trait_copy/builder_headlines.json`,
+ready to send as the body of that request.
+
+### Category artwork
+
+Artwork belongs to a trait category, one image per theme. It is optional: a
+card without it is complete.
+
+An admin can add, preview, replace and remove it at
+`/admin/trait_categories/:id/edit`. The API below stores the same images.
+
+- `GET /api/admin/trait_categories/:id/artwork` lists what is stored.
+- `PUT /api/admin/trait_categories/:id/artwork/:theme` adds or replaces it.
+  `theme` is `light` or `dark`. Send multipart form data with the file in
+  `image`:
+  `curl -X PUT -H "Authorization: Bearer $TOKEN" -F image=@food.png .../artwork/light`
+- `DELETE /api/admin/trait_categories/:id/artwork/:theme` removes it.
+
+The file must be a square PNG or WebP, 96 to 1024 px on each side, 512 KB or
+smaller. The type is read from the file itself. SVG is refused. If only one
+theme is stored, both themes use it. The response has a `url` that changes
+whenever the image does.
+
+Prompt for the artist or image agent, with the category name filled in:
+
+> Illustrate **{category}** with one recognizable everyday object. Match the
+> YouData ESSENTIALS nudge's silhouette, rounded forms and visual weight. Use
+> YouData lavender #8585AD, #D5D5E7 highlights and #45455C shadows. Center on a
+> transparent square with generous padding. Keep it legible at 48 px on light
+> and dark panels. No lettering, logos, answer cues or money imagery. Export an
+> optimized 512 px PNG.
+
+The style reference is `priv/static/images/nudges/essentials.svg`.
 
 ## Integrity report
 

@@ -382,7 +382,7 @@ defmodule Qlarius.Sponster.Campaigns.Targets do
       |> Qlarius.Jobs.PopulateTargetWorker.new(queue: :targets)
       |> Oban.insert()
 
-    :ok
+    Qlarius.Jobs.RefreshTargetingSnapshotWorker.request()
   end
 
   @doc """
