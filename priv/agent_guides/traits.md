@@ -34,8 +34,18 @@ the score on `parent`, never on individual children.
 
 To set many at once, use `PATCH /api/admin/traits/bulk_rules` with
 `sensitivity_score` and `expect_trait_name` on each item. Send `dry_run: true`
-first. The reviewed starting levels are in
-`priv/trait_copy/sensitivity_levels.json`.
+first.
+
+Choose a level from what the parent asks and the answers it offers:
+
+- Very personal: health conditions, sexual orientation, gender identity,
+  religion, politics.
+- Personal: income, credit, race or ethnicity, children, body and weight,
+  allergies, job seeking.
+- Everyday: everything else.
+
+Read the current scores first. Keep a score someone has already set, and show
+the admin the changes you suggest before saving them.
 
 What a level changes:
 
@@ -44,9 +54,9 @@ What a level changes:
   joined at least 3 days ago. Opening the first one shows the sensitivity
   notice. Qai suggests them only after that notice is accepted.
 - Very personal tags are suggested only in Builder, after 25 topics, 14 days
-  and that acceptance. Opening the first one asks for a separate yes. They are also left out of the "Why you?" panel, need the
-  wider data grant for assistants, and are answered in Builder rather than in
-  chat.
+  and that acceptance. Opening the first one asks for a separate yes. They are
+  also left out of the "Why you?" panel, need the wider data grant for
+  assistants, and are answered in Builder rather than in chat.
 - Only Everyday tags count toward the Essentials.
 
 Every tag stays open in the Index at every level.
@@ -136,9 +146,9 @@ the one that breaks the tie.
 ## The skip answer
 
 Every parent keeps one child flagged `is_skipped_tag`, shown to people as
-Skip, unless the parent is zip or `skip_exempt`. Age (93), Sex (Bio) (1),
-Home Zip (4), and Days From Birthday (2607) are exempt, and so is every zip
-parent. You do not need to include the skip: if no child is flagged, one
+Skip, unless the parent is zip or `skip_exempt`. Age, Sex (Bio), Home Zip, and
+Days From Birthday are exempt, and so is every zip parent.
+`GET /api/admin/traits/:id` shows `skip_exempt`. You do not need to include the skip: if no child is flagged, one
 named "Prefer not to say" is added and returned as `inserted_children`. An
 empty list means nothing new was inserted. To use your own wording, include
 a child with `is_skipped_tag: true`. A child named "Prefer not to say"
@@ -368,8 +378,8 @@ order because they have no direction.
 
 ```json
 {"create": [
-  {"trait_id": 1101, "related_trait_id": 1665, "type": "excludes", "note": "Vegans eat no seafood"},
-  {"trait_id": 1101, "related_trait_id": 1668, "type": "excludes", "severity": "soft", "note": "Steak-and-potatoes eaters rarely order sushi"}
+  {"trait_id": 1, "related_trait_id": 2, "type": "excludes", "note": "Vegans eat no seafood"},
+  {"trait_id": 1, "related_trait_id": 3, "type": "excludes", "severity": "soft", "note": "Steak-and-potatoes eaters rarely order sushi"}
 ], "dry_run": true}
 ```
 
@@ -445,18 +455,19 @@ To write or revise card text:
    a headline. Leave the filter off for all of them. Each row has the three
    fields and `question_text`, the survey question as plain text. Read
    `GET /api/admin/traits/:id` for the answers: the headline has to fit all of
-   them.
+   them. Write from the question and answers this API returns, never from copy
+   written for another system.
 2. Send the text with `"dry_run": true` first, then without it. It is all or
    nothing: one bad item stops the whole request.
 
 ```json
-{"items": [{"trait_id": 2462, "expect_trait_name": "Current Auto Financing",
-  "builder_headline": "Do you own, lease or finance your main ride?",
-  "builder_description": "Tag the car you drive most."}], "dry_run": true}
+{"items": [{"trait_id": 1, "expect_trait_name": "<trait_name from this system>",
+  "builder_headline": "How do you usually get around?",
+  "builder_description": "Car, bus, bike: tag each one you use."}], "dry_run": true}
 ```
 
 `expect_trait_name` is optional. When sent, the item is an error unless it is
-that trait's exact name. Use it whenever ids came from another environment.
+that trait's exact name. Always send it: it catches a wrong id.
 Changes appear in the audit log as `rules`.
 
 Writing style:
@@ -475,17 +486,14 @@ Writing style:
 - For health, money, faith, politics and identity, be plain and neutral. No
   jokes, and make it clear the tag is optional.
 
-Before and after:
+Before and after. These show the style; they are not questions to look for:
 
 | Survey question | `builder_headline` | `builder_description` |
 | --- | --- | --- |
-| Which of the following coffee-based drinks do you enjoy? (Select all that apply.) | What's your coffee shop order? | Tag every drink you enjoy. |
-| Indicate the type of your current home/residence. | What kind of place do you live in? | Apartment, house, dorm or something else. |
-| Which of these video game console platforms are used regularly by someone in your household? | Which game consoles does your household play? | Tag every one that gets regular use. |
-| Which of the choices below best describes your current political party affiliation or preference? | Do you identify with a political party? | Only add this if you want it in your MeFile. |
-
-The first full set of copy is in `priv/trait_copy/builder_headlines.json`,
-ready to send as the body of that request.
+| Which of the following do you typically use for transportation? (Select all that apply.) | How do you usually get around? | Car, bus, bike: tag each one you use. |
+| Indicate the musical instrument(s) you currently play. | What instruments do you play these days? | Tag each one, even if you're still learning. |
+| On average, how many books do you read per year? | How many books do you read a year? | A rough number is fine. None counts too. |
+| Which of the following best describes your current level of religious observance? | How big a part does faith play in your life, if any? | Only add this if you want it in your MeFile. |
 
 ### Category artwork
 
@@ -516,7 +524,7 @@ Prompt for the artist or image agent, with the category name filled in:
 > and dark panels. No lettering, logos, answer cues or money imagery. Export an
 > optimized 512 px PNG.
 
-The style reference is `priv/static/images/nudges/essentials.svg`.
+The style reference is `/images/nudges/essentials.svg` on this host.
 
 ## Integrity report
 

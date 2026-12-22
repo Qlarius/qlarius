@@ -536,12 +536,19 @@ defmodule QlariusWeb.Api.Admin.ContentGroupControllerTest do
         |> json_response(200)
 
       assert body["topics"] == ["overview", "content_groups"]
-      assert body["version"] == "2026-11-28.1"
+      assert body["version"] == "2026-12-21.1"
       assert body["guide"] =~ "differences.image"
       assert body["guide"] =~ "rss_imports"
       assert body["guide"] =~ "show_piece_thumbnails"
       assert body["guide"] =~ "replaces the stored image"
       assert is_list(body["endpoints"])
+    end
+
+    test "never points at files or servers an agent on another system can't reach",
+         %{token: token} do
+      body = authed(token) |> get(~p"/api/admin/agent_guide") |> response(200)
+
+      refute body =~ ~r{\bpriv/|localhost|127\.0\.0\.1|:4000|:4001}
     end
 
     test "an unknown topic is 404", %{token: token} do
