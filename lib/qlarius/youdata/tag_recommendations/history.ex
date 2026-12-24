@@ -7,7 +7,6 @@ defmodule Qlarius.YouData.TagRecommendations.History do
 
   alias Qlarius.Repo
   alias Qlarius.YouData.MeFiles.MeFileTagSuggestion
-  alias Qlarius.YouData.Traits.Trait
 
   @channels ~w(builder home ads qai)
   @first_snooze_days 7
@@ -109,51 +108,54 @@ defmodule Qlarius.YouData.TagRecommendations.History do
     :ok
   end
 
-  @doc "Not interested: hidden from every suggestion until restored."
+  @doc """
+  Not interested: no longer suggested, though the Index still lists it.
+  `SecondChance` may bring it back once. A no after that, or one given to Qai,
+  is for good.
+  """
   def not_interested(me_file_id, trait_id, channel, now \\ DateTime.utc_now())
       when channel in @channels do
     now = DateTime.truncate(now, :second)
+    for_good? = channel == "qai"
+
+    on_conflict =
+      from(s in MeFileTagSuggestion,
+        update: [
+          set: [
+            not_interested_at: ^now,
+            declined_for_good:
+              fragment(
+                "? OR ? IS NOT NULL OR ?",
+                s.declined_for_good,
+                s.returned_at,
+                ^for_good?
+              ),
+            last_channel: ^channel,
+            updated_at: ^now
+          ]
+        ]
+      )
 
     %MeFileTagSuggestion{
       me_file_id: me_file_id,
       trait_id: trait_id,
       not_interested_at: now,
+      declined_for_good: for_good?,
       last_channel: channel
     }
-    |> Repo.insert!(
-      on_conflict: [set: [not_interested_at: now, last_channel: channel, updated_at: now]],
-      conflict_target: [:me_file_id, :trait_id]
-    )
+    |> Repo.insert!(on_conflict: on_conflict, conflict_target: [:me_file_id, :trait_id])
 
     :ok
   end
 
-  def restore(me_file_id, trait_id) do
+  @doc "Records that a tag marked Not interested was seen again."
+  def record_return(me_file_id, trait_id, now \\ DateTime.utc_now()) do
     from(s in MeFileTagSuggestion,
-      where: s.me_file_id == ^me_file_id and s.trait_id == ^trait_id
+      where: s.me_file_id == ^me_file_id and s.trait_id == ^trait_id,
+      where: not is_nil(s.not_interested_at) and is_nil(s.returned_at)
     )
-    |> Repo.update_all(
-      set: [
-        not_interested_at: nil,
-        snoozed_until: nil,
-        snooze_count: 0,
-        updated_at: DateTime.utc_now() |> DateTime.truncate(:second)
-      ]
-    )
+    |> Repo.update_all(set: [returned_at: DateTime.truncate(now, :second)])
 
     :ok
-  end
-
-  @doc "Tags marked Not interested, so the person can bring one back."
-  def hidden(me_file_id) do
-    from(s in MeFileTagSuggestion,
-      join: t in Trait,
-      on: t.id == s.trait_id,
-      where: s.me_file_id == ^me_file_id and not is_nil(s.not_interested_at),
-      where: t.is_active == true,
-      order_by: [asc: t.trait_name],
-      select: %{id: t.id, name: t.trait_name}
-    )
-    |> Repo.all()
   end
 end

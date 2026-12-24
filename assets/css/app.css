@@ -3259,11 +3259,15 @@
   }
 
   /*
-   * Guided Builder: one spotlight tag and up to three more. The section is the
-   * container, so the layout follows the width left beside the docked menu:
-   * stacked rows, then a spotlight over a small grid, then side by side.
+   * Guided Builder: a row of three cards and a closing one. One card is centred
+   * and its neighbours peek in at the sides. The section is the container, so
+   * card width follows the space left beside the docked menu. The row bleeds
+   * through the page's 1rem padding to the screen edge.
    */
   .guided-builder {
+    --guided-spring: linear(
+      0, 0.02 3%, 0.29 13%, 0.62 23%, 0.86 32%, 1.01 41%, 1.05 50%, 1.05 58%, 1.01 76%, 1
+    );
     container-type: inline-size;
     max-width: 68rem;
   }
@@ -3276,22 +3280,79 @@
     @apply mb-4;
   }
 
+  /* Under the cards the line keeps its place, so a save never moves anything. */
+  .guided-status--row,
+  .guided-status--row:not(:empty) {
+    @apply mt-2 mb-0 min-h-6 justify-center text-center;
+  }
+
+  /* Ends hidden rather than removed, so the page under it doesn't jump. */
+  .guided-status__message {
+    animation: guided-message-fade 500ms ease-out 4s forwards;
+  }
+
+  @keyframes guided-message-fade {
+    to {
+      opacity: 0;
+      visibility: hidden;
+    }
+  }
+
   .guided-review {
     @apply mb-4 flex w-full cursor-pointer items-center justify-between gap-3 rounded-full border px-4 py-2.5 text-left text-sm font-medium text-qai-600 transition-colors hover:bg-base-200/50 dark:text-qai-300;
     border-color: color-mix(in oklab, var(--color-qai-400) 35%, transparent);
   }
 
-  .guided-cards {
-    @apply grid gap-4;
+  .guided-scroller {
+    @apply relative -mx-4 overflow-x-auto overflow-y-hidden;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
   }
 
-  .guided-spotlight,
+  .guided-scroller::-webkit-scrollbar {
+    display: none;
+  }
+
+  .guided-track {
+    --guided-card: min(100cqi - 3rem, 34rem);
+    @apply m-0 flex w-max list-none items-stretch gap-3 pt-1 pb-3;
+    padding-inline: calc((100cqi + 2rem - var(--guided-card)) / 2);
+  }
+
+  .guided-card,
   .guided-message {
-    @apply relative overflow-hidden rounded-2xl bg-base-100 p-5 shadow-sm;
+    @apply relative rounded-2xl bg-base-100 p-5 shadow-sm;
     border: 1px solid color-mix(in oklab, var(--color-youdata-500) 26%, transparent);
   }
 
-  .guided-spotlight__head {
+  .guided-card {
+    @apply flex shrink-0 flex-col;
+    width: var(--guided-card);
+    scroll-snap-align: center;
+    scroll-snap-stop: always;
+    transition:
+      scale 520ms var(--guided-spring),
+      opacity 200ms ease-out,
+      border-color 200ms ease-out;
+    animation: guided-deal 560ms var(--guided-spring) backwards;
+    animation-delay: calc(var(--guided-place, 0) * 60ms);
+  }
+
+  /* Set by the GuidedDeck hook on every card but the centred one. */
+  .guided-card[data-peek] {
+    @apply cursor-pointer opacity-60;
+    scale: 0.95;
+  }
+
+  @keyframes guided-deal {
+    from {
+      opacity: 0;
+      scale: 0.86;
+    }
+  }
+
+  .guided-card__head {
     @apply flex items-center gap-3;
   }
 
@@ -3304,61 +3365,25 @@
     background-color: color-mix(in oklab, var(--color-youdata-500) 16%, transparent);
   }
 
-  .guided-spotlight__title {
+  .guided-card__title {
     @apply mt-3 text-2xl font-bold leading-tight tracking-tight text-base-content;
     text-wrap: balance;
   }
 
-  .guided-spotlight__title:focus,
-  .guided-note__text:focus {
+  .guided-card__title:focus {
     outline: none;
   }
 
-  .guided-spotlight__text {
+  .guided-card__text {
     @apply mt-2 max-w-prose text-base leading-snug text-base-content/70;
   }
 
-  .guided-spotlight__actions {
-    @apply mt-5 flex flex-wrap items-center gap-x-2 gap-y-2;
+  .guided-card__actions {
+    @apply mt-auto flex flex-wrap items-center justify-center gap-x-2 gap-y-1 pt-5;
   }
 
   .guided-quiet {
-    @apply inline-flex min-h-10 cursor-pointer items-center rounded-full px-3 text-sm font-medium text-base-content/65 transition-colors hover:bg-base-200/70 hover:text-base-content;
-  }
-
-  .guided-mix {
-    @apply m-0 grid list-none gap-2.5 p-0;
-  }
-
-  .guided-mix__card {
-    @apply relative flex min-w-0 items-stretch overflow-hidden rounded-2xl;
-    /* A tint over the page, not over a card color, so these sit back in dark too. */
-    background-color: color-mix(in oklab, var(--color-youdata-500) 8%, transparent);
-    border: 1px solid color-mix(in oklab, var(--color-youdata-500) 14%, transparent);
-  }
-
-  .guided-mix__card .guided-eyebrow {
-    @apply text-youdata-700 dark:text-youdata-300;
-  }
-
-  .guided-mix__open {
-    @apply flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3.5 pr-11 pl-4 text-left transition-colors hover:bg-base-100/70;
-  }
-
-  .guided-mix__copy {
-    @apply flex min-w-0 flex-1 flex-col gap-0.5;
-  }
-
-  .guided-mix__title {
-    @apply text-base font-medium leading-snug text-base-content;
-  }
-
-  .guided-mix__later {
-    @apply absolute top-1 right-1 flex size-10 cursor-pointer items-center justify-center rounded-full text-base-content/55 transition-colors hover:bg-base-100 hover:text-base-content/80;
-  }
-
-  .guided-mix__done {
-    @apply min-w-0 flex-1 px-4 py-3.5;
+    @apply inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-3 text-sm font-medium text-base-content/65 transition-colors hover:bg-base-200/70 hover:text-base-content;
   }
 
   .guided-builder button:focus-visible,
@@ -3367,22 +3392,25 @@
     outline-offset: 2px;
   }
 
-  .guided-mix__open:focus-visible {
-    outline-offset: -3px !important;
-    border-radius: 1rem;
-  }
-
   .guided-card--saved {
-    border-color: color-mix(in oklab, var(--color-success) 45%, transparent);
+    border-color: color-mix(in oklab, var(--color-success) 55%, transparent);
   }
 
   .guided-saved {
-    @apply mt-3 flex flex-wrap items-center gap-2;
+    @apply mt-4 flex flex-1 flex-col items-start gap-3;
+  }
+
+  .guided-saved .guided-quiet {
+    @apply mt-auto -ml-3;
+  }
+
+  .guided-saved__label {
+    @apply flex items-center gap-2 text-base font-semibold text-success;
   }
 
   .guided-saved__check {
-    @apply h-6 w-6 shrink-0 text-success;
-    animation: guided-check 320ms ease-out;
+    @apply h-7 w-7 shrink-0;
+    animation: guided-check 520ms var(--guided-spring);
   }
 
   .guided-saved__tags {
@@ -3397,92 +3425,100 @@
   @keyframes guided-check {
     from {
       opacity: 0;
-      scale: 0.6;
+      scale: 0.4;
     }
   }
 
-  .guided-art {
-    @apply block size-12 shrink-0;
+  .guided-finish {
+    @apply items-center justify-center text-center;
   }
 
-  .guided-art--large {
-    @apply size-16;
+  .guided-finish .guided-card__actions {
+    @apply w-full;
+  }
+
+  .guided-finish__check {
+    @apply h-12 w-12 text-success;
+  }
+
+  .guided-art {
+    @apply block size-16 shrink-0;
   }
 
   .guided-art img {
     @apply h-full w-full object-contain;
   }
 
-  .guided-note {
-    @apply mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2;
-  }
-
-  .guided-note__text {
-    @apply text-base text-base-content/75;
-  }
-
-  .guided-note__actions {
-    @apply flex flex-wrap items-center gap-2;
-  }
-
   .guided-foot {
-    @apply mt-4 flex items-center justify-between gap-2;
+    @apply grid items-center;
+    grid-template-columns: 1fr auto 1fr;
   }
 
-  .guided-hidden {
-    @apply mt-6 text-sm text-base-content/65;
+  .guided-foot__start {
+    @apply -ml-3 justify-self-start;
   }
 
-  .guided-hidden summary {
-    @apply inline-flex min-h-10 cursor-pointer items-center rounded-full px-1;
+  .guided-foot__end {
+    @apply -mr-3 justify-self-end;
   }
 
-  .guided-hidden ul {
-    @apply m-0 max-w-md list-none p-0;
+  .guided-dots {
+    @apply col-start-2 row-start-1 flex items-center;
   }
 
-  .guided-hidden li {
-    @apply flex items-center justify-between gap-3 py-1 pl-1;
+  .guided-foot__end {
+    @apply col-start-3;
   }
 
-  @container (min-width: 38rem) {
-    .guided-spotlight,
+  /* The button is the tap area; the dot is drawn inside it. */
+  .guided-dot {
+    @apply flex h-8 min-w-6 cursor-pointer items-center justify-center rounded-full;
+  }
+
+  .guided-dot::before {
+    @apply block size-2.5 rounded-full bg-primary;
+    content: "";
+    transition:
+      width 420ms var(--guided-spring),
+      background-color 200ms ease-out;
+  }
+
+  .guided-dot[aria-current]::before {
+    @apply w-7;
+  }
+
+  .guided-dot--done::before {
+    @apply bg-success;
+  }
+
+  @container (min-width: 32rem) {
+    .guided-card,
     .guided-message {
       @apply p-7;
     }
 
-    .guided-spotlight__title {
+    .guided-card__title {
       @apply text-3xl;
     }
 
-    .guided-mix {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+    .guided-card__actions {
+      @apply justify-start;
     }
 
-    .guided-mix__open {
-      @apply flex-col items-start justify-start;
-    }
-  }
-
-  @container (min-width: 56rem) {
-    .guided-cards {
-      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-      align-items: stretch;
-    }
-
-    .guided-mix {
-      grid-template-columns: minmax(0, 1fr);
-      align-content: start;
-    }
-
-    .guided-mix__open {
-      @apply flex-row items-center;
+    .guided-finish .guided-card__actions {
+      @apply justify-center;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .guided-card,
     .guided-saved__check {
       animation: none;
+      transition: none;
+    }
+
+    .guided-dot::before {
+      transition: none;
     }
   }
 

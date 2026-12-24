@@ -93,8 +93,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
                   <span
                     class="progress-line__fill"
                     style={"width: #{survey_percent(answered, total)}%"}
-                  >
-                  </span>
+                  ></span>
                 </span>
             <% end %>
             <p class="survey-progress__intro !text-xl">Tap a tag to fill or change it.</p>
@@ -153,7 +152,14 @@ defmodule QlariusWeb.MeFileBuilderLive do
             else: "Tap any row to add or edit tags."}
         </Layouts.mobile_page_intro>
 
-        <p id="builder-save-status" role="status" class="guided-status">{@save_message}</p>
+        <p
+          :if={@builder_view == :index or searchable?(@trait_search)}
+          id="builder-save-status"
+          role="status"
+          class="guided-status"
+        >
+          <.save_confirmation message={@save_message} count={@guided.saves} />
+        </p>
 
         <%!-- Hidden while a survey is open: that survey already owns the
              trait-card ids the strobe looks up. --%>
@@ -192,6 +198,8 @@ defmodule QlariusWeb.MeFileBuilderLive do
           :if={@builder_view == :builder and not searchable?(@trait_search)}
           guided={@guided}
           review_count={review_count(@index)}
+          save_message={@save_message}
+          tag_count={@current_scope.trait_count}
         />
 
         <.async_result
@@ -323,8 +331,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
                           <span
                             class="progress-line__fill"
                             style={"width: #{survey_percent(answered, total)}%"}
-                          >
-                          </span>
+                          ></span>
                         </span>
                       </span>
                       <%= cond do %>
@@ -422,11 +429,12 @@ defmodule QlariusWeb.MeFileBuilderLive do
     ~p"/me_file_builder?#{params}"
   end
 
-  defp own_path(socket), do: builder_path(socket.assigns.builder_mode, socket.assigns.builder_view)
+  defp own_path(socket),
+    do: builder_path(socket.assigns.builder_mode, socket.assigns.builder_view)
 
   # Whatever just came into view: load the guided cards the first time they
-  # are needed, count their showing, and use up a Skip nudge only when a list
-  # that prints it is on screen.
+  # are needed, and use up a Skip nudge only when a list that prints it is on
+  # screen.
   defp sync_visible(socket) do
     socket
     |> GuidedTagging.sync(guided_visible?(socket))
@@ -577,9 +585,14 @@ defmodule QlariusWeb.MeFileBuilderLive do
      |> push_patch(to: own_path(socket))}
   end
 
-  def handle_event("set_builder_view", %{"mode" => mode}, socket) when mode in ~w(builder index) do
+  def handle_event("set_builder_view", %{"mode" => mode}, socket)
+      when mode in ~w(builder index) do
     view = if mode == "index", do: :index, else: :builder
-    {:noreply, push_patch(socket, to: builder_path(socket.assigns.builder_mode, view))}
+
+    {:noreply,
+     socket
+     |> assign(:save_message, nil)
+     |> push_patch(to: builder_path(socket.assigns.builder_mode, view))}
   end
 
   def handle_event("guided_open", %{"id" => id}, socket) do
@@ -590,9 +603,17 @@ defmodule QlariusWeb.MeFileBuilderLive do
       else: {:noreply, socket}
   end
 
+  def handle_event("guided_seen", %{"id" => id}, socket) do
+    if guided_visible?(socket),
+      do: {:noreply, GuidedTagging.seen(socket, parse_id(id))},
+      else: {:noreply, socket}
+  end
+
   def handle_event("guided_" <> _ = event, params, socket) do
     socket = assign(socket, :save_message, nil)
-    {:noreply, event |> GuidedTagging.handle_event(parse_id(params["id"]), socket) |> sync_visible()}
+
+    {:noreply,
+     event |> GuidedTagging.handle_event(parse_id(params["id"]), socket) |> sync_visible()}
   end
 
   def handle_event("open_trait", %{"id" => id}, socket) do
@@ -944,6 +965,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
   # follow-up search keeps the rows already on screen.
   defp assign_trait_search(socket, q) do
     q = q |> to_string() |> String.slice(0, @trait_search_max_length)
+    socket = assign(socket, :save_message, nil)
 
     case TraitSearch.tokenize(q) do
       {:error, :empty_query} ->

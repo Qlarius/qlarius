@@ -95,6 +95,16 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
     })
   end
 
+  defp yes(ctx, id), do: entry(ctx, id).yes.id
+
+  defp finish_set(view, ctx) do
+    ids = card_ids(view)
+    for id <- ids, do: save(view, id, yes(ctx, id))
+    ids
+  end
+
+  defp seen(view, id), do: render_hook(view, "guided_seen", %{"id" => to_string(id)})
+
   defp shown_count(ctx, id) do
     case Repo.get_by(MeFileTagSuggestion, me_file_id: ctx.me_file.id, trait_id: id) do
       nil -> 0
@@ -102,17 +112,29 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
     end
   end
 
-  test "Builder is the default: a spotlight, three more, and nothing about demand", ctx do
+  test "Builder is the default: three tags in a row, and nothing about demand", ctx do
     dead = ctx.conn |> get("/me_file_builder") |> html_response(200)
     assert dead =~ "guided-builder-skeleton"
 
     view = open!(ctx.conn)
     html = render(view)
+    [first | _] = ids = card_ids(view)
 
     assert html =~ "Build your MeFile, one tag at a time."
-    assert length(card_ids(view)) == 4
-    assert has_element?(view, ".guided-spotlight__title", "How about")
-    assert view |> element(".guided-spotlight .btn-primary") |> render() =~ ~r/>\s*Add tag\s*</
+    assert length(ids) == 3
+    assert has_element?(view, "#guided-deck-1[data-start='guided-card-#{first}']")
+    assert has_element?(view, "#guided-card-#{first} .guided-card__title", "How about")
+    assert has_element?(view, "#guided-card-#{first} .btn-primary", "Add tag")
+
+    for {id, n} <- Enum.with_index(ids, 1) do
+      assert has_element?(
+               view,
+               ".guided-dot[data-go='guided-card-#{id}'][aria-label='Tag #{n} of 3, not added yet']"
+             )
+    end
+
+    refute has_element?(view, ".guided-dot--done")
+    refute has_element?(view, "#guided-finish")
     refute html =~ "&lt;p&gt;"
     refute html =~ "campaign"
     assert has_element?(view, "#guided-done", "Done for now")
@@ -150,23 +172,73 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
     assert has_element?(view, "#guided-builder")
   end
 
-  test "a save shows the tag on its card, leaves the others alone and opens nothing", ctx do
+  test "a save completes its card in place, then moves to the next one", ctx do
     view = open!(ctx.conn)
-    [first | rest] = card_ids(view)
+    [first, second, third] = card_ids(view)
     %{yes: yes} = entry(ctx, first)
 
     save(view, first, yes.id)
 
     assert has_element?(view, "#builder-save-status", "Nice! Tag saved to your MeFile.")
+    assert has_element?(view, "#guided-card-#{first}.guided-card--saved", "Tag added")
     assert has_element?(view, "#guided-card-#{first} .guided-saved__tags", yes.trait_name)
-    assert card_ids(view) == [first | rest]
+    assert has_element?(view, ".guided-dot--done[data-go='guided-card-#{first}']")
+    assert card_ids(view) == [first, second, third]
     refute has_element?(view, ".tag-edit-modal.modal-open")
-    assert_push_event(view, "focus", %{id: "guided-open-" <> _})
 
-    view |> element("#guided-next-button") |> render_click()
-    after_next = card_ids(view)
-    refute first in after_next
-    assert rest -- after_next == []
+    next = "guided-card-#{second}"
+    assert_push_event(view, "guided_go", %{id: ^next, delay: delay, focus: true})
+    assert delay > 0
+  end
+
+  test "each save shows a fresh confirmation, and leaving the view clears it", ctx do
+    view = open!(ctx.conn)
+    [first, second | _] = card_ids(view)
+
+    save(view, first, yes(ctx, first))
+    assert has_element?(view, "#builder-save-message-1.guided-status__message")
+
+    save(view, second, yes(ctx, second))
+    assert has_element?(view, "#builder-save-message-2")
+    refute has_element?(view, "#builder-save-message-1")
+
+    view |> element("#builder-view-switch button", "Index") |> render_click()
+    refute has_element?(view, ".guided-status__message")
+  end
+
+  test "answering out of order comes back for the one left behind", ctx do
+    view = open!(ctx.conn)
+    [first, second, third] = card_ids(view)
+
+    save(view, second, yes(ctx, second))
+    third_card = "guided-card-#{third}"
+    assert_push_event(view, "guided_go", %{id: ^third_card})
+
+    save(view, third, yes(ctx, third))
+    first_card = "guided-card-#{first}"
+    assert_push_event(view, "guided_go", %{id: ^first_card})
+    refute has_element?(view, "#guided-finish")
+  end
+
+  test "changing a saved answer keeps its card in view", ctx do
+    view = open!(ctx.conn)
+    [first | _] = card_ids(view)
+    save(view, first, yes(ctx, first))
+    assert_push_event(view, "guided_go", %{})
+
+    save(view, first, entry(ctx, first).no.id)
+    assert has_element?(view, "#guided-card-#{first} .guided-saved__tags", "no")
+    refute_push_event(view, "guided_go", %{}, 50)
+  end
+
+  test "coming back from the Index starts at the first unanswered card", ctx do
+    view = open!(ctx.conn)
+    [first, second | _] = card_ids(view)
+    save(view, first, yes(ctx, first))
+
+    view |> element("#builder-view-switch button", "Index") |> render_click()
+    view |> element("#builder-view-switch button", "Guided") |> render_click()
+    assert has_element?(view, "#guided-deck-1[data-start='guided-card-#{second}']")
   end
 
   test "cancel, Skip and an unchanged save are not confirmed as new tags", ctx do
@@ -192,18 +264,58 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
     refute yes.id in Enum.map(MeFiles.real_tags(ctx.me_file.id, topic.id), &elem(&1, 0))
   end
 
-  test "three new traits is a stopping point, offered once", ctx do
+  test "a finished set moves to a closing card, which can deal another", ctx do
+    for name <- ~w(Books Cars), do: topic!(insert_category!("#{name} things"), name)
     view = open!(ctx.conn)
-    ids = view |> card_ids() |> Enum.take(3)
+    ids = view |> card_ids() |> Enum.filter(&entry(ctx, &1))
 
-    for id <- ids, do: save(view, id, entry(ctx, id).yes.id)
-    assert has_element?(view, "#guided-stop", "good place to stop")
+    # Cards from the two extra topics have no answers to save here.
+    for id <- card_ids(view) -- ids, do: render_click(view, "guided_later", %{"id" => "#{id}"})
+    first_set = finish_set(view, ctx)
 
-    view |> element("#guided-stop button", "Keep tagging") |> render_click()
-    refute has_element?(view, "#guided-stop")
+    assert_push_event(view, "guided_go", %{id: "guided-finish", delay: 1100})
+    assert has_element?(view, "#guided-finish", "You added 3 tags")
+    assert has_element?(view, "#guided-finish #guided-done", "Done for now")
+    assert has_element?(view, ".guided-dot--done[data-go='guided-finish']")
+    refute has_element?(view, "#guided-shuffle")
+
+    view |> element("#guided-next-button", "Load 3 more") |> render_click()
+    render_async(view)
+    next_set = card_ids(view)
+    assert next_set != []
+    assert next_set -- first_set == next_set
+    refute has_element?(view, "#guided-finish")
+    refute has_element?(view, ".guided-dot--done")
   end
 
-  test "Maybe later and Not interested replace only that card; the second can be undone", ctx do
+  test "Load 3 more looks again when fewer than three are left", ctx do
+    view = open!(ctx.conn)
+    done = finish_set(view, ctx)
+    view |> element("#guided-next-button") |> render_click()
+    render_async(view)
+
+    left = Enum.map(ctx.topics, & &1.topic.id) -- done
+    assert Enum.sort(card_ids(view)) == Enum.sort(left)
+
+    finish_set(view, ctx)
+    assert has_element?(view, "#guided-finish", "You added 2 tags")
+    view |> element("#guided-next-button") |> render_click()
+    render_async(view)
+    assert has_element?(view, "#guided-message-title", "Nothing new to suggest")
+  end
+
+  test "removing a saved answer reopens its card and the set", ctx do
+    view = open!(ctx.conn)
+    [first | _] = finish_set(view, ctx)
+    assert has_element?(view, "#guided-finish")
+
+    view |> element("#guided-open-#{first}") |> render_click()
+    render_click(view, "confirm_delete_tags")
+    refute has_element?(view, "#guided-finish")
+    assert has_element?(view, "#guided-card-#{first} .btn-primary", "Add tag")
+  end
+
+  test "Maybe later and Not interested replace only that card", ctx do
     view = open!(ctx.conn)
     [first | rest] = card_ids(view)
 
@@ -212,21 +324,26 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
     assert rest -- card_ids(view) == []
     assert History.suppressed?(History.by_trait(ctx.me_file.id)[first], DateTime.utc_now())
 
-    [spotlight | _] = card_ids(view)
-    view |> element("#guided-card-#{spotlight} button", "Not interested") |> render_click()
-    refute spotlight in card_ids(view)
+    [replacement | _] = card_ids(view)
+    card = "guided-card-#{replacement}"
+    assert_push_event(view, "guided_go", %{id: ^card, delay: 0})
 
-    view |> element("#guided-hidden button", "Suggest again") |> render_click()
-    render_async(view)
-    refute has_element?(view, "#guided-hidden")
-    assert History.hidden(ctx.me_file.id) == []
+    view |> element("##{card} button", "Not interested") |> render_click()
+    refute replacement in card_ids(view)
+
+    assert History.by_trait(ctx.me_file.id)[replacement].not_interested_at
+    refute has_element?(view, "#guided-builder", "Suggest again")
   end
 
-  test "Shuffle rejects nothing", ctx do
+  test "Shuffle swaps only unanswered cards and rejects nothing", ctx do
     view = open!(ctx.conn)
-    before = card_ids(view)
+    [first | rest] = card_ids(view)
+    save(view, first, yes(ctx, first))
+
     view |> element("#guided-shuffle") |> render_click()
-    refute card_ids(view) == before
+    assert [^first | shuffled] = card_ids(view)
+    assert length(shuffled) == 2
+    refute shuffled == rest
 
     now = DateTime.utc_now()
 
@@ -241,10 +358,10 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
     assert has_element?(view, "#guided-message-title", "all set for today")
     assert Pause.active?(ctx.me_file.id)
 
-    assert ctx.conn |> open!() |> card_ids() |> length() == 4
+    assert ctx.conn |> open!() |> card_ids() |> length() == 3
   end
 
-  test "only cards on screen count as shown", ctx do
+  test "a card counts as shown once it reaches the middle", ctx do
     survey_id =
       Repo.one!(
         from(s in "survey_question_surveys",
@@ -260,10 +377,16 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
 
     render_click(view, "close_slide_over")
     render_async(view)
-    ids = card_ids(view)
-    assert length(ids) == 4
-    for id <- ids, do: assert(shown_count(ctx, id) == 1)
-    assert Repo.aggregate(MeFileTagSuggestion, :count) == 4
+    [first, second, _third] = card_ids(view)
+    assert Repo.aggregate(MeFileTagSuggestion, :count) == 0
+
+    for id <- [first, first, second], do: seen(view, id)
+    for id <- [first, second], do: assert(shown_count(ctx, id) == 1)
+
+    # Not on a card, and not a number.
+    seen(view, hd(Enum.map(ctx.topics, & &1.topic.id) -- card_ids(view)))
+    seen(view, "x")
+    assert Repo.aggregate(MeFileTagSuggestion, :count) == 2
   end
 
   test "a due Skip nudge is kept until a list that shows it is on screen", ctx do
@@ -300,7 +423,7 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
     render_click(view, "toggle_trait_search")
     assert_patch(view, "/me_file_builder")
     render_async(view)
-    assert length(card_ids(view)) == 4
+    assert length(card_ids(view)) == 3
   end
 
   test "with nothing left to suggest, Builder offers the Index", ctx do
@@ -315,7 +438,7 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
     other = topic!(insert_category!("Other"), "Other")
     render_click(view, "guided_not_interested", %{"id" => to_string(other.id)})
     render_click(view, "guided_open", %{"id" => to_string(other.id)})
-    assert History.hidden(ctx.me_file.id) == []
+    refute Map.has_key?(History.by_trait(ctx.me_file.id), other.id)
     refute has_element?(view, ".tag-edit-modal.modal-open")
   end
 
@@ -358,16 +481,36 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
         Acknowledgements.record_acceptance(ctx.me_file.id, ctx.user.id, "me_file_builder")
     end
 
+    # The first set is Everyday, so a sensitive card turns up in the second.
+    defp second_set!(conn) do
+      view = open!(conn)
+      view |> element("#guided-shuffle") |> render_click()
+      view
+    end
+
     test "a new MeFile sees no sensitive cards", ctx do
       view = open!(ctx.conn)
-      refute ctx.private.id in card_ids(view)
-      refute ctx.personal.id in card_ids(view)
+
+      for _ <- 1..3 do
+        refute ctx.private.id in card_ids(view)
+        refute ctx.personal.id in card_ids(view)
+        view |> element("#guided-shuffle") |> render_click()
+      end
+    end
+
+    test "the first set is Everyday even once sensitive tags are earned", ctx do
+      joined!(ctx, 14)
+      accept!(ctx)
+      Trust.include_very_personal(ctx.me_file.id)
+      ids = card_ids(open!(ctx.conn))
+      assert length(ids) == 3
+      refute Enum.any?(ids, &(&1 in [ctx.private.id, ctx.personal.id]))
     end
 
     test "the first Personal card opens the notice, then the editor", ctx do
       joined!(ctx, 14)
       {:ok, _} = Acknowledgements.record_notice(ctx.me_file.id, ctx.user.id, "connect")
-      view = open!(ctx.conn)
+      view = second_set!(ctx.conn)
       card = "#guided-open-#{ctx.personal.id}"
 
       assert has_element?(view, "#guided-builder", "Personal")
@@ -398,7 +541,7 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
       joined!(ctx, 14)
       accept!(ctx)
       Repo.update!(Ecto.Changeset.change(ctx.personal, is_active: false))
-      view = open!(ctx.conn)
+      view = second_set!(ctx.conn)
       card = "#guided-open-#{ctx.private.id}"
       refute hd(card_ids(view)) == ctx.private.id
 
@@ -423,22 +566,22 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
       refute Trust.very_personal_included?(ctx.me_file.id)
       render_click(view, "close_modal")
       refute ctx.private.id in card_ids(view)
-      refute ctx.private.id in card_ids(open!(ctx.conn))
+      refute ctx.private.id in card_ids(second_set!(ctx.conn))
     end
 
     test "Not now to Very personal closes it and rests those cards", ctx do
       joined!(ctx, 14)
       accept!(ctx)
       Repo.update!(Ecto.Changeset.change(ctx.personal, is_active: false))
-      view = open!(ctx.conn)
+      view = second_set!(ctx.conn)
 
       view |> element("#guided-open-#{ctx.private.id}") |> render_click()
       view |> element("#very-personal-later") |> render_click()
       refute has_element?(view, "#very-personal-prompt")
       refute has_element?(view, ".tag-edit-modal.modal-open")
-      assert length(card_ids(view)) == 4
+      assert length(card_ids(view)) == 3
       refute ctx.private.id in card_ids(view)
-      refute ctx.private.id in card_ids(open!(ctx.conn))
+      refute ctx.private.id in card_ids(second_set!(ctx.conn))
     end
 
     test "the yes can't be given without the question on screen", ctx do
@@ -455,7 +598,7 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
       assert has_element?(view, ".tag-edit-modal.modal-open", "Faith")
     end
 
-    test "a sensitive card never moves into the spotlight while others are left", ctx do
+    test "a sensitive card never opens a set while others are left", ctx do
       joined!(ctx, 14)
       accept!(ctx)
       Trust.include_very_personal(ctx.me_file.id)

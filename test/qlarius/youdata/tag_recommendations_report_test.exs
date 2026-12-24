@@ -27,6 +27,22 @@ defmodule Qlarius.YouData.TagRecommendations.ReportTest do
            }
   end
 
+  test "counts what became of tags that were offered again" do
+    me_file = me_file_fixture()
+    [tagged, declined, waiting] = topics = for _ <- 1..3, do: parent_trait_fixture()
+
+    for topic <- topics do
+      History.not_interested(me_file.id, topic.id, "builder")
+      History.record_return(me_file.id, topic.id)
+    end
+
+    tag_me_file!(me_file, [trait_fixture(tagged)])
+    History.not_interested(me_file.id, declined.id, "builder")
+    refute waiting.id in [tagged.id, declined.id]
+
+    assert Report.build().second_chances == %{shown: 3, tagged: 1, declined_again: 1}
+  end
+
   test "a suggestion from today is not called abandoned yet" do
     History.record_shown(me_file_fixture().id, [parent_trait_fixture().id], "home")
     assert Repo.aggregate(MeFileTagSuggestion, :count) == 1

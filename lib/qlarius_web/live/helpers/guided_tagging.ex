@@ -1,7 +1,8 @@
 defmodule QlariusWeb.Live.Helpers.GuidedTagging do
   @moduledoc """
   Socket state for the guided Builder: loading the cards, counting showings,
-  and what happens to a card after a save, Skip, snooze or removal.
+  what happens to a card after a save, Skip, snooze or removal, and which card
+  comes into view next. The `GuidedDeck` hook does the moving.
   """
 
   import Phoenix.Component, only: [assign: 3, update: 3]
@@ -14,29 +15,44 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
 
   @channel "builder"
 
+  # Long enough to see the card turn complete before the next one slides in.
+  @saved_pause_ms 1100
+
   def init(socket) do
     socket
     |> assign(:guided, %{
       status: :loading,
       deck: %Deck{},
       art: %{},
-      hidden: [],
       very_personal: :ask,
       finished?: false,
-      stop?: false,
-      stop_seen?: false,
       saves: 0
     })
     |> assign(:guided_started?, false)
     |> assign(:guided_recorded, MapSet.new())
   end
 
-  @doc "Loads on first view and counts the cards on screen. Hidden cards never count."
+  @doc "Loads the cards the first time they are needed."
   def sync(socket, visible?) do
-    cond do
-      not visible? or not connected?(socket) -> socket
-      not socket.assigns.guided_started? -> load(socket)
-      true -> record_shown(socket)
+    if visible? and connected?(socket) and not socket.assigns.guided_started?,
+      do: load(socket),
+      else: socket
+  end
+
+  @doc """
+  Counts a showing once the card reaches the middle of the row. The cards beside
+  it only peek, so they don't count yet.
+  """
+  def seen(socket, id) do
+    recorded = socket.assigns.guided_recorded
+    card = Deck.card(socket.assigns.guided.deck, id)
+
+    if match?(%{tags: []}, card) and id not in recorded do
+      History.record_shown(me_file_id(socket), [id], @channel)
+      if card.returning?, do: History.record_return(me_file_id(socket), id)
+      assign(socket, :guided_recorded, MapSet.put(recorded, id))
+    else
+      socket
     end
   end
 
@@ -45,7 +61,6 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
       status: :ready,
       deck: Deck.new(loaded.suggestions),
       art: loaded.art,
-      hidden: loaded.hidden,
       very_personal: if(loaded.very_personal?, do: :included, else: :ask)
     )
   end
@@ -63,17 +78,16 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
     added = tags -- before
 
     socket =
-      cond do
-        tags == [] -> replace_card(socket, trait_id)
-        true -> show_tags(socket, trait_id, tags, before == [])
-      end
+      if tags == [],
+        do: replace_card(socket, trait_id),
+        else: socket |> show_tags(trait_id, tags) |> advance_from(trait_id, before)
 
     if added == [], do: assign(socket, :save_message, nil), else: confirm(socket)
   end
 
   @doc "After tags were removed: a card with none left asks its question again."
   def tags_changed(socket, trait_id) do
-    show_tags(socket, trait_id, MeFiles.real_tags(me_file_id(socket), trait_id), false)
+    show_tags(socket, trait_id, MeFiles.real_tags(me_file_id(socket), trait_id))
   end
 
   @doc "The first Very personal card opened here asks for a yes before its editor."
@@ -105,15 +119,10 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
   def handle_event("guided_not_interested", id, socket) do
     if card?(socket, id) do
       History.not_interested(me_file_id(socket), id, @channel)
-      socket |> replace_card(id) |> put(hidden: History.hidden(me_file_id(socket)))
+      replace_card(socket, id)
     else
       socket
     end
-  end
-
-  def handle_event("guided_restore", id, socket) when is_integer(id) do
-    History.restore(me_file_id(socket), id)
-    load(socket)
   end
 
   def handle_event("guided_very_personal_yes", _id, socket) do
@@ -128,12 +137,13 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
   def handle_event("guided_very_personal_later", _id, socket) do
     if asking?(socket) do
       Trust.put_off_very_personal(me_file_id(socket))
+      slot = Deck.slot(socket.assigns.guided.deck, socket.assigns.trait_in_edit.id) || 0
 
       socket
       |> assign(:show_modal, false)
       |> assign(:sensitivity_prompt, nil)
       |> deal(&Deck.leave_out_very_personal/1)
-      |> focus_first()
+      |> go_to_open(slot)
     else
       socket
     end
@@ -147,17 +157,21 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
   def handle_event("guided_shuffle", _id, socket), do: deal(socket, &Deck.shuffle/1)
 
   def handle_event("guided_next", _id, socket) do
-    socket |> put(stop?: false) |> deal(&Deck.next/1) |> focus_first()
+    if Deck.complete?(socket.assigns.guided.deck), do: next_set(socket), else: socket
   end
 
   def handle_event("guided_done", _id, socket) do
     Pause.pause_for_local_day(me_file_id(socket), socket.assigns.current_scope.user)
-    socket |> put(finished?: true, stop?: false) |> focus("guided-message-title")
+    socket |> put(finished?: true) |> focus("guided-message-title")
   end
 
   def handle_event("guided_keep_going", _id, socket) do
     Pause.resume(me_file_id(socket))
-    socket |> put(finished?: false) |> deal(&Deck.next/1) |> focus_first()
+    socket = put(socket, finished?: false)
+
+    if Deck.complete?(socket.assigns.guided.deck),
+      do: next_set(socket),
+      else: go_to_open(socket, 0)
   end
 
   def handle_event("guided_reload", _id, socket), do: load(socket)
@@ -174,50 +188,50 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
     |> put(status: :loading)
     |> start_async(:guided, fn ->
       suggestions =
-        TagRecommendations.suggestions(me_file_id, sensitivity: Trust.builder_level(me_file_id))
+        TagRecommendations.suggestions(me_file_id,
+          sensitivity: Trust.builder_level(me_file_id),
+          second_chances: true
+        )
 
       %{
         suggestions: suggestions,
         art: suggestions |> Enum.map(& &1.category_id) |> Enum.uniq() |> CategoryArtwork.urls(),
-        hidden: History.hidden(me_file_id),
         very_personal?: Trust.very_personal_included?(me_file_id)
       }
     end)
   end
 
-  defp record_shown(socket) do
-    guided = socket.assigns.guided
-    recorded = socket.assigns.guided_recorded
-
-    new =
-      if guided.finished?,
-        do: [],
-        else: Enum.reject(Deck.open_ids(guided.deck), &(&1 in recorded))
-
-    History.record_shown(me_file_id(socket), new, @channel)
-    assign(socket, :guided_recorded, MapSet.union(recorded, MapSet.new(new)))
+  # The pool is loaded in one go, so a long session can run it down. Asking again
+  # finds what has not been offered yet.
+  defp next_set(socket) do
+    case Deck.next_set(socket.assigns.guided.deck) do
+      {:ok, deck} -> socket |> put(deck: deck) |> go_to_open(0)
+      :short -> load(socket)
+    end
   end
 
   defp deal(socket, fun), do: update(socket, :guided, &%{&1 | deck: fun.(&1.deck)})
 
   defp replace_card(socket, id) do
-    if card?(socket, id),
-      do: socket |> deal(&Deck.drop(&1, id)) |> focus_first(),
-      else: update(socket, :guided, &%{&1 | deck: Deck.drop(&1.deck, id)})
+    slot = Deck.slot(socket.assigns.guided.deck, id)
+    socket = deal(socket, &Deck.drop(&1, id))
+    if slot, do: go_to_open(socket, slot), else: socket
   end
 
-  defp show_tags(socket, trait_id, tags, new?) do
+  defp show_tags(socket, trait_id, tags) do
     names = Enum.map(tags, fn {_id, name} -> name end)
-
-    socket
-    |> update(:guided, fn guided ->
-      deck = Deck.put_tags(guided.deck, trait_id, names)
-      deck = if new? and names != [], do: Deck.count_new(deck, trait_id), else: deck
-      stop? = Deck.natural_stop?(deck) and not guided.stop_seen?
-      %{guided | deck: deck, stop?: guided.stop? or stop?, stop_seen?: guided.stop_seen? or stop?}
-    end)
-    |> focus_card(%{id: trait_id})
+    socket |> deal(&Deck.put_tags(&1, trait_id, names)) |> focus_card(%{id: trait_id})
   end
+
+  # Changing an answer that was already there keeps its card in view.
+  defp advance_from(socket, trait_id, []) do
+    case Deck.slot(socket.assigns.guided.deck, trait_id) do
+      nil -> socket
+      slot -> go_to_open(socket, slot, @saved_pause_ms)
+    end
+  end
+
+  defp advance_from(socket, _trait_id, _before), do: socket
 
   defp confirm(socket) do
     saves = socket.assigns.guided.saves + 1
@@ -236,11 +250,20 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
     end
   end
 
-  defp focus_first(socket) do
-    case socket.assigns.guided.deck.cards do
-      [%{id: id} | _] -> focus(socket, "guided-open-#{id}")
-      [] -> focus(socket, "guided-message-title")
+  # Brings the next unanswered card to the middle, or the closing card when the
+  # set is done.
+  defp go_to_open(socket, slot, delay \\ 0) do
+    deck = socket.assigns.guided.deck
+
+    case Deck.next_open(deck, slot) do
+      %{id: id} -> go(socket, "guided-card-#{id}", delay)
+      nil when deck.cards == [] -> focus(socket, "guided-message-title")
+      nil -> go(socket, "guided-finish", delay)
     end
+  end
+
+  defp go(socket, id, delay) do
+    push_event(socket, "guided_go", %{id: id, delay: delay, focus: not socket.assigns.editing})
   end
 
   # An open survey covers the cards and keeps its own focus.

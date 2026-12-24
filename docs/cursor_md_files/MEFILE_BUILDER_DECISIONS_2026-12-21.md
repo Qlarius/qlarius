@@ -14,7 +14,7 @@ These are history, not implementation guidance.
 | Copy such as "Tell us a little" and "helps us get to know you" | Tags are the consumer's own data. Never describe tagging as disclosing something to anyone. |
 | "One topic at a time" and other survey or topic language | Use the tag metaphor: "Build your MeFile, one tag at a time." |
 | "You've got new matches! 3 new sponsorships are available" right after a save | No offer counts, amounts or deltas next to an edit. See "Progress and payouts" below. |
-| Options A, B and D as the main screen | Option C, Spotlight plus a personalized mix. Qai is an optional entrance. |
+| Options A, B and D as the main screen | Sets of three cards in a swipeable row (see "Sets of three" below). This replaced Option C, Spotlight plus a personalized mix, on 2026-12-23. Qai is an optional entrance. |
 
 ## Copy
 
@@ -25,6 +25,48 @@ These are history, not implementation guidance.
   This replaces the feedback's line about more relevant sponsors, so that no card
   links an answer to offers.
 - Saves are confirmed as ownership: "Nice! Tag saved to your MeFile."
+
+## Sets of three
+
+- Three cards sit in a row. One is centred and its neighbours peek in at the
+  sides. People can swipe, tap a side card or tap a dot.
+- A saved card turns green, shows its values, then the row springs to the next
+  card without a tag. Touching the row during that pause cancels the move.
+  Editing a tag that was already added does not move the row.
+- One dot per card: green once tagged, primary until then. The current dot is
+  wider.
+- When all three are tagged, a fourth card offers "Load 3 more" or "Done for now".
+- Not interested tags are not listed in Guided. The Index is where to find them.
+- Maybe later and Not interested swap the card in place. Shuffle swaps only the
+  cards without a tag.
+- A suggestion counts as shown when its card reaches the middle, not when it is
+  dealt.
+- A set takes one card per category, and repeats a category only to fill a place
+  that would stay empty.
+
+## Second chances for "Not interested"
+
+Not interested saves nothing to the MeFile. It is a long rest, and a
+high-value tag may come back once. Rules live in `TagRecommendations.SecondChance`.
+
+| Comes back | When | Label on the card |
+|------------|------|-------------------|
+| After 30 days | A tag added since then links to it (`requires`) | "Goes with your [name] tag" |
+| After 180 days | Tags in 3 or more topics were added since then | "Another look?" |
+
+- High-value means an Essentials tag, or one of the five unanswered tags that
+  could match the most for this MeFile (`near_match`). The second needs
+  `MEFILE_SCORING_MODE` = `on`; otherwise only Essentials come back.
+- A high score never shortens a wait, including one from Maybe later.
+- Everyday tags only. A no on any other tag stands.
+- A second Not interested is for good. So is one given to Qai.
+- Builder only, at most one per set, and never the first card.
+- The label never mentions value or sponsors. It names only an Everyday tag.
+- Links read one way: the new tag must be the one that `requires` the other.
+- Saving a tag again counts as adding it, because a save rewrites its row.
+
+The day and topic counts are starting points. If most returning tags are declined
+again, drop the 180-day rule and keep the linked one.
 
 ## Progress and payouts
 
@@ -81,6 +123,7 @@ are unaffected. The other three switches turn off by clearing them.
 |---------|-------|
 | Distinct non-skip topics, and MeFiles tagged on more than one day | report |
 | Suggestions tagged, put off or abandoned, by channel | report |
+| Tags offered again after Not interested: tagged or declined again (`second_chances`) | report |
 | MeFiles with an integrity warning (sample of up to 200) | report |
 | Current offers per tagging MeFile | report |
 | Rapid reversals: an answer swapped within 10 minutes | `qlarius.tagging.save` telemetry |
@@ -120,9 +163,8 @@ suggested. Every tag is always open in the Index.
   from the Index was the person's own choice, so it is not asked there.
 - "Stop suggesting very personal tags", in the editor for such a tag, takes back
   the yes for 180 days.
-- Sensitive cards carry the editor's dots and label. At most one is on screen,
-  after three Everyday ones, and it is never in the spotlight while others are
-  left.
+- Sensitive cards carry the editor's dots and label. A set holds at most
+  one, and it never opens the set unless nothing else is left.
 - Home and Ads suggest Everyday tags only. Qai suggests Personal tags only
   after acceptance and never a Very personal one. The yes in Builder does not
   change what Qai or any assistant can see.

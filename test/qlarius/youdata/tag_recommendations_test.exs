@@ -79,7 +79,7 @@ defmodule Qlarius.YouData.TagRecommendationsTest do
       [suggestion | _] = TagRecommendations.suggestions(me_file.id)
 
       assert suggestion |> Map.keys() |> Enum.sort() ==
-               ~w(category category_id description id name prompt reason sensitivity url)a
+               ~w(category category_id description id name prompt reason returning? sensitivity url)a
     end
 
     test "prefers the Builder headline, then the question without markup, then the name",
@@ -120,7 +120,10 @@ defmodule Qlarius.YouData.TagRecommendationsTest do
       assert Map.take(prompts, Map.keys(expected)) == expected
     end
 
-    test "cards come from different categories", %{me_file: me_file, category: category} do
+    test "cards come from different categories first, then repeats fill the set", %{
+      me_file: me_file,
+      category: category
+    } do
       for n <- 1..4, do: topic!(category, "Transport #{n}")
       food = insert_category!("Food")
       topic!(food, "Lunch")
@@ -128,9 +131,9 @@ defmodule Qlarius.YouData.TagRecommendationsTest do
       cards = me_file.id |> TagRecommendations.suggestions() |> TagRecommendations.pick_cards()
       categories = Enum.map(cards, & &1.category_id)
 
-      assert categories == Enum.uniq(categories)
-      assert category.id in categories
-      assert food.id in categories
+      assert length(cards) == 3
+      assert cards |> Enum.uniq_by(& &1.id) |> length() == 3
+      assert categories |> Enum.take(2) |> Enum.sort() == Enum.sort([category.id, food.id])
     end
 
     test "a grant's scope applies", %{me_file: me_file, category: category} do
@@ -241,8 +244,13 @@ defmodule Qlarius.YouData.TagRecommendationsTest do
       assert suggestions |> Enum.map(& &1.sensitivity) |> Enum.take(8) == [0, 0, 0, 1, 0, 0, 0, 2]
 
       cards = TagRecommendations.pick_cards(suggestions)
+      assert length(cards) == 3
       assert hd(cards).sensitivity == 0
-      assert Enum.count(cards, &TagRecommendations.sensitive?/1) == 1
+      assert Enum.count(cards, &TagRecommendations.sensitive?/1) <= 1
+
+      # One that comes up first waits a place instead of being passed over.
+      later = suggestions |> Enum.drop(3) |> TagRecommendations.pick_cards()
+      assert Enum.map(later, & &1.sensitivity) == [0, 1, 0]
     end
   end
 
@@ -296,6 +304,125 @@ defmodule Qlarius.YouData.TagRecommendationsTest do
     end
   end
 
+  describe "second chances" do
+    setup %{me_file: me_file, category: category} do
+      topic = topic!(category, "Commute")
+      now = DateTime.utc_now()
+      History.not_interested(me_file.id, topic.id, "builder", DateTime.add(now, -1, :hour))
+      %{topic: topic, now: now}
+    end
+
+    defp returning(ctx, days, opts \\ []) do
+      opts =
+        Keyword.merge(
+          [
+            limit: :all,
+            second_chances: true,
+            essentials_order: %{ctx.topic.id => 1},
+            now: ctx.now |> DateTime.add(days, :day) |> DateTime.to_naive()
+          ],
+          opts
+        )
+
+      ctx.me_file.id
+      |> TagRecommendations.suggestions(opts)
+      |> Enum.find(&(&1.id == ctx.topic.id))
+    end
+
+    defp add_topics!(ctx, count) do
+      for n <- 1..count do
+        parent = topic!(ctx.category, "Since #{n}")
+        insert_tag!(ctx.me_file, option!(parent, "Yes #{n}"), "Yes")
+        parent
+      end
+    end
+
+    test "a linked tag added since brings one back after 30 days", ctx do
+      [source] = add_topics!(ctx, 1)
+      relate!(source, ctx.topic, "requires")
+
+      refute returning(ctx, 29)
+
+      assert %{returning?: true, reason: "Goes with your Since 1 tag"} = returning(ctx, 31)
+    end
+
+    test "a sensitive tag never brings one back, since the card would name it", ctx do
+      [source] = add_topics!(ctx, 1)
+      relate!(source, ctx.topic, "requires")
+      source |> Ecto.Changeset.change(sensitivity_score: 1) |> Repo.update!()
+      refute returning(ctx, 31)
+    end
+
+    test "after 180 days it comes back only to someone still tagging", ctx do
+      add_topics!(ctx, 2)
+      refute returning(ctx, 181)
+
+      insert_tag!(ctx.me_file, option!(topic!(ctx.category, "Third"), "Yes"), "Yes")
+      refute returning(ctx, 179)
+      assert %{returning?: true, reason: "Another look?"} = returning(ctx, 181)
+    end
+
+    test "without scores only Essentials come back, and only where they are asked for", ctx do
+      add_topics!(ctx, 3)
+      assert returning(ctx, 181)
+      refute returning(ctx, 181, essentials_order: %{})
+      refute returning(ctx, 181, second_chances: false)
+
+      ctx.topic |> Ecto.Changeset.change(sensitivity_score: 1) |> Repo.update!()
+      refute returning(ctx, 181, sensitivity: 2)
+    end
+
+    test "one of the best matches for this MeFile comes back, after the same wait", ctx do
+      [source | _] = add_topics!(ctx, 3)
+      others = for n <- 1..5, do: topic!(ctx.category, "Open #{n}")
+
+      scored = fn near_match ->
+        others
+        |> Map.new(&{&1.id, %{near_match: 0.5, creator: 0.0}})
+        |> Map.put(ctx.topic.id, %{near_match: near_match, creator: 1.0})
+      end
+
+      best = [essentials_order: %{}, opportunity: scored.(1.0)]
+      refute returning(ctx, 179, best)
+      assert %{returning?: true, reason: "Another look?"} = returning(ctx, 181, best)
+
+      # Sixth of six, then no match at all.
+      for near_match <- [0.4, 0.0] do
+        refute returning(ctx, 181, essentials_order: %{}, opportunity: scored.(near_match))
+      end
+
+      relate!(source, ctx.topic, "requires")
+      refute returning(ctx, 29, best)
+      assert returning(ctx, 31, best)
+
+      History.snooze(ctx.me_file.id, ctx.topic.id, "builder", DateTime.add(ctx.now, 181, :day))
+      refute returning(ctx, 187, best)
+      assert returning(ctx, 189, best)
+    end
+
+    test "Maybe later still holds it, and a second no ends it", ctx do
+      add_topics!(ctx, 3)
+      History.snooze(ctx.me_file.id, ctx.topic.id, "builder", DateTime.add(ctx.now, 181, :day))
+      refute returning(ctx, 182)
+      assert returning(ctx, 189)
+
+      History.record_return(ctx.me_file.id, ctx.topic.id)
+      History.not_interested(ctx.me_file.id, ctx.topic.id, "builder", ctx.now)
+      refute returning(ctx, 900)
+    end
+
+    test "one per set, and never the first card" do
+      card = fn id, returning? ->
+        %{id: id, category_id: id, sensitivity: 0, returning?: returning?}
+      end
+
+      suggestions = [card.(1, true), card.(2, true), card.(3, false), card.(4, false)]
+
+      assert suggestions |> TagRecommendations.pick_cards() |> Enum.map(& &1.id) == [3, 1, 4]
+      assert TagRecommendations.pick_cards([card.(1, true)]) == []
+    end
+  end
+
   describe "history" do
     setup %{category: category}, do: %{topic: topic!(category, "Commute")}
 
@@ -309,7 +436,7 @@ defmodule Qlarius.YouData.TagRecommendationsTest do
       end
     end
 
-    test "a snooze ends by itself; not interested lasts until restored",
+    test "a snooze ends by itself; not interested does not",
          %{me_file: me_file, topic: topic} do
       now = DateTime.utc_now()
       History.snooze(me_file.id, topic.id, "builder", now)
@@ -321,11 +448,22 @@ defmodule Qlarius.YouData.TagRecommendationsTest do
       History.not_interested(me_file.id, topic.id, "builder", now)
       far = now |> DateTime.add(900, :day) |> DateTime.to_naive()
       refute topic.id in ids(me_file, now: far)
-      assert [%{id: id}] = History.hidden(me_file.id)
-      assert id == topic.id
+    end
 
-      History.restore(me_file.id, topic.id)
-      assert topic.id in ids(me_file)
+    test "a second no is for good, and so is one given to Qai", %{me_file: me_file, topic: topic} do
+      row = fn -> Repo.get_by!(MeFileTagSuggestion, trait_id: topic.id) end
+
+      # Twice before it came back, as from two open tabs.
+      for _ <- 1..2, do: History.not_interested(me_file.id, topic.id, "builder")
+      refute row.().declined_for_good
+
+      History.record_return(me_file.id, topic.id)
+      History.not_interested(me_file.id, topic.id, "builder")
+      assert row.().declined_for_good
+
+      Repo.delete!(row.())
+      History.not_interested(me_file.id, topic.id, "qai")
+      assert row.().declined_for_good
     end
 
     test "a reload is one showing", %{me_file: me_file, topic: topic} do

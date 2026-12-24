@@ -28,6 +28,7 @@ defmodule Qlarius.YouData.TagRecommendations.Report do
       median_topics: median(Enum.map(taggers, & &1.topics)),
       returned_another_day: Enum.count(taggers, &(&1.tagging_days > 1)),
       suggestions: suggestions(since),
+      second_chances: second_chances(since),
       quality_warnings: quality_warnings(ids),
       median_current_offers: median(current_offers(ids))
     }
@@ -85,6 +86,31 @@ defmodule Qlarius.YouData.TagRecommendations.Report do
          abandoned: Map.get(outcomes, :abandoned, 0)
        }}
     end)
+  end
+
+  # Tags marked Not interested that were seen again in this period.
+  defp second_chances(since) do
+    tagged =
+      from mt in MeFileTag,
+        join: t in Trait,
+        on: t.id == mt.trait_id,
+        where: mt.me_file_id == parent_as(:suggestion).me_file_id,
+        where: t.parent_trait_id == parent_as(:suggestion).trait_id,
+        where: t.is_skipped_tag == false and mt.added_date >= parent_as(:suggestion).returned_at
+
+    rows =
+      Repo.all(
+        from s in MeFileTagSuggestion,
+          as: :suggestion,
+          where: s.returned_at >= ^since,
+          select: %{tagged?: exists(tagged), declined?: s.declined_for_good}
+      )
+
+    %{
+      shown: length(rows),
+      tagged: Enum.count(rows, & &1.tagged?),
+      declined_again: Enum.count(rows, &(&1.declined? and not &1.tagged?))
+    }
   end
 
   defp outcome(%{tagged?: true}), do: :tagged

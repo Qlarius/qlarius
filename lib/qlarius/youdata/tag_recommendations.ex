@@ -25,7 +25,16 @@ defmodule Qlarius.YouData.TagRecommendations do
   alias Qlarius.System
   alias Qlarius.YouData.MeFiles.MeFileTag
   alias Qlarius.YouData.Surveys
-  alias Qlarius.YouData.TagRecommendations.{History, Opportunity, Pause, Rollout, Trust}
+
+  alias Qlarius.YouData.TagRecommendations.{
+    History,
+    Opportunity,
+    Pause,
+    Rollout,
+    SecondChance,
+    Trust
+  }
+
   alias Qlarius.YouData.Traits.{Trait, TraitCategory, TraitRelationship}
 
   @weights %{
@@ -45,6 +54,7 @@ defmodule Qlarius.YouData.TagRecommendations do
   @repeat_penalty_cap 16
   @unordered 999_999
   @everyday_between_sensitive 3
+  @top_matches 5
 
   def weights, do: @weights
 
@@ -115,6 +125,11 @@ defmodule Qlarius.YouData.TagRecommendations do
 
   `:sensitivity` is the highest level to include. It defaults to what `Trust`
   allows in chat; Builder passes its own.
+
+  `:second_chances` adds Everyday tags marked Not interested that `SecondChance`
+  says have rested. `ranked/2` keeps only those worth asking about again. Only
+  Builder asks for them: elsewhere a suggestion stands alone, and one of these
+  never leads.
   """
   def candidates(me_file_id, opts \\ []) when is_integer(me_file_id) do
     now = Keyword.get(opts, :now) || NaiveDateTime.utc_now()
@@ -133,7 +148,17 @@ defmodule Qlarius.YouData.TagRecommendations do
       |> without_names(Keyword.get(opts, :exclude_trait_names, []))
       |> Repo.all()
       |> Enum.filter(&Scope.allows?(scope, %{category_key: &1.category_id, trait_id: &1.id}))
-      |> Enum.reject(&History.suppressed?(history[&1.id], now_utc))
+
+    returning =
+      if opts[:second_chances],
+        do: second_chances(me_file_id, rows, history, now_utc),
+        else: %{}
+
+    rows =
+      Enum.reject(
+        rows,
+        &(History.suppressed?(history[&1.id], now_utc) and not is_map_key(returning, &1.id))
+      )
 
     options = option_counts(Enum.map(rows, & &1.id))
     related = related_parent_ids(me_file_id, scope, min(max_score, 1))
@@ -146,9 +171,16 @@ defmodule Qlarius.YouData.TagRecommendations do
         essential_order: Map.get(essentials, row.id),
         live_campaigns: Map.get(demand, row.id, 0),
         related?: MapSet.member?(related, row.id),
-        history: history[row.id]
+        history: history[row.id],
+        second_chance: returning[row.id]
       })
     end
+  end
+
+  # A no on a sensitive tag stands.
+  defp second_chances(me_file_id, rows, history, now) do
+    ids = for %{id: id, sensitivity: 0} <- rows, do: id
+    SecondChance.reasons(me_file_id, history, ids, now)
   end
 
   @doc """
@@ -194,11 +226,31 @@ defmodule Qlarius.YouData.TagRecommendations do
     opportunity =
       Keyword.get_lazy(opts, :opportunity, fn ->
         Opportunity.load(me_file_id, Enum.map(rows, & &1.id), fn scores ->
-          rows |> rank(scores, answered_count) |> arrange() |> Enum.map(& &1.id)
+          rows
+          |> worth_asking(scores)
+          |> rank(scores, answered_count)
+          |> arrange()
+          |> Enum.map(& &1.id)
         end)
       end)
 
-    rank(rows, opportunity, answered_count)
+    rows |> worth_asking(opportunity) |> rank(opportunity, answered_count)
+  end
+
+  # A tag marked Not interested comes back only as one of the Essentials or as
+  # one of this MeFile's best matches. Without scores, that leaves Essentials.
+  defp worth_asking(rows, opportunity) do
+    best = top_matches(rows, opportunity)
+    Enum.filter(rows, &(is_nil(&1.second_chance) or &1.essential? or &1.id in best))
+  end
+
+  defp top_matches(rows, opportunity) do
+    rows
+    |> Enum.map(&{&1.id, get_in(opportunity, [&1.id, :near_match]) || 0.0})
+    |> Enum.filter(fn {_id, near_match} -> near_match > 0 end)
+    |> Enum.sort_by(fn {id, near_match} -> {-near_match, id} end)
+    |> Enum.take(@top_matches)
+    |> Enum.map(&elem(&1, 0))
   end
 
   @doc "Orders candidate rows by score. Pure, so shadow runs can call it twice."
@@ -216,27 +268,41 @@ defmodule Qlarius.YouData.TagRecommendations do
 
   def sensitive?(suggestion), do: Map.get(suggestion, :sensitivity, 0) > 0
 
-  @doc """
-  One suggestion for the spotlight and up to three more, each from a different
-  category. Keeps the order the suggestions came in. At most one is sensitive,
-  and it leads only when nothing else is left.
-  """
-  def pick_cards(suggestions, count \\ 4) do
-    cards =
-      Enum.reduce_while(suggestions, [], fn suggestion, cards ->
-        cond do
-          length(cards) == count -> {:halt, cards}
-          fits?(suggestion, cards) -> {:cont, [suggestion | cards]}
-          true -> {:cont, cards}
-        end
-      end)
+  @doc "Marked Not interested before, and offered once more."
+  def returning?(suggestion), do: Map.get(suggestion, :returning?, false)
 
-    if cards == [], do: Enum.take(suggestions, 1), else: Enum.reverse(cards)
+  @doc "A set of cards, dealt one place at a time by `next_card/3`."
+  def pick_cards(suggestions, count \\ 3) do
+    1..count
+    |> Enum.reduce([], fn place, cards ->
+      List.wrap(next_card(suggestions, cards, place == 1)) ++ cards
+    end)
+    |> Enum.reverse()
   end
 
-  defp fits?(suggestion, cards) do
-    not Enum.any?(cards, &(&1.category_id == suggestion.category_id)) and
-      (not sensitive?(suggestion) or (cards != [] and not Enum.any?(cards, &sensitive?/1)))
+  @doc """
+  The first suggestion that suits an empty place beside the cards in `hand`, or
+  nil. A new category comes first; a repeat only fills a place that would stay
+  empty. At most one card is sensitive and at most one is returning; one that
+  can't go here waits for a later place. A sensitive card opens a set only when
+  nothing else is left, and a returning one never does.
+  """
+  def next_card(suggestions, hand, opening?) do
+    held = MapSet.new(hand, & &1.id)
+    leading? = opening? or hand == []
+
+    allowed =
+      Enum.reject(suggestions, fn suggestion ->
+        suggestion.id in held or
+          Enum.any?([&sensitive?/1, &returning?/1], fn kind? ->
+            kind?.(suggestion) and (leading? or Enum.any?(hand, kind?))
+          end)
+      end)
+
+    Enum.find(allowed, fn suggestion ->
+      not Enum.any?(hand, &(&1.category_id == suggestion.category_id))
+    end) || List.first(allowed) ||
+      if(hand == [], do: Enum.find(suggestions, &(not returning?(&1))))
   end
 
   # One sensitive tag after every three Everyday ones, so they turn up now and
@@ -467,7 +533,8 @@ defmodule Qlarius.YouData.TagRecommendations do
       description: row.builder_description,
       category_id: row.category_id,
       category: row.category_name,
-      reason: reason(row),
+      reason: row.second_chance || reason(row),
+      returning?: row.second_chance != nil,
       sensitivity: row.sensitivity,
       url: TagIntegrity.trait_builder_url(row.id, url_style)
     }

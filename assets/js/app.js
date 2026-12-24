@@ -1304,6 +1304,128 @@ Hooks.AdminSidebar = {
 
 
 
+// A damped spring from 1 to 0, sampled as keyframes. It overshoots once by about
+// 6%, then settles.
+const GUIDED_SPRING = Array.from({length: 31}, (_, i) => {
+  const t = i / 30
+  return i === 30 ? 0 : Math.exp(-7 * t) * (Math.cos(8 * t) + (7 / 8) * Math.sin(8 * t))
+})
+
+// Guided Builder's row of cards. Swipes use the browser's own scroll snapping.
+// Moves the page makes (after a save, from a dot, from a tap on a card at the
+// side) jump the scroll position and spring the row into place with a transform,
+// so they can overshoot at either end and never fight the snapping.
+Hooks.GuidedDeck = {
+  mounted() {
+    this.scroller = this.el.querySelector(".guided-scroller")
+    this.track = this.el.querySelector(".guided-track")
+    this.seen = new Set()
+
+    this.scroller.addEventListener("scroll", () => {
+      if (this.frame) return
+      this.frame = requestAnimationFrame(() => {
+        this.frame = null
+        this.mark()
+      })
+    }, {passive: true})
+
+    // Someone already moving around is not pulled to the next card.
+    const stay = () => clearTimeout(this.timer)
+    this.el.addEventListener("pointerdown", stay)
+    this.el.addEventListener("keydown", stay)
+    this.el.addEventListener("wheel", (e) => {
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) stay()
+    }, {passive: true})
+
+    // Capture, so a tap on a card at the side centres it before LiveView can
+    // open its editor. Keyboard clicks (detail 0) act on the focused button.
+    this.el.addEventListener("click", (e) => {
+      const dot = e.target.closest("[data-go]")
+      const side = e.detail > 0 && e.target.closest(".guided-card[data-peek]")
+      if (!dot && !side) return
+      e.preventDefault()
+      e.stopPropagation()
+      this.goTo(dot ? dot.dataset.go : side.id)
+    }, true)
+
+    this.handleEvent("guided_go", ({id, delay, focus}) => {
+      clearTimeout(this.timer)
+      this.timer = setTimeout(() => this.goTo(id, {focus}), delay)
+    })
+
+    this.goTo(this.el.dataset.start, {animate: false})
+  },
+
+  // A patch drops the attributes set here.
+  updated() {
+    this.mark()
+  },
+
+  destroyed() {
+    clearTimeout(this.timer)
+    cancelAnimationFrame(this.frame)
+  },
+
+  cards() {
+    return Array.from(this.track.children)
+  },
+
+  leftFor(card) {
+    return card.offsetLeft - (this.scroller.clientWidth - card.offsetWidth) / 2
+  },
+
+  goTo(id, {focus = false, animate = true} = {}) {
+    const card = this.cards().find((el) => el.id === id)
+    if (!card) return
+
+    const shift = new DOMMatrixReadOnly(getComputedStyle(this.track).transform).m41
+    const from = this.scroller.scrollLeft - shift
+    if (this.motion) this.motion.cancel()
+
+    this.scroller.style.scrollSnapType = "none"
+    this.scroller.scrollTo({left: this.leftFor(card), behavior: "instant"})
+    const distance = this.scroller.scrollLeft - from
+    this.mark()
+    if (focus) card.querySelector("[data-focus]")?.focus({preventScroll: true})
+
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    if (!animate || still || Math.abs(distance) < 1) {
+      this.scroller.style.scrollSnapType = ""
+      return
+    }
+
+    const motion = this.track.animate(
+      GUIDED_SPRING.map((x) => ({transform: `translateX(${x * distance}px)`})),
+      {duration: 680, easing: "linear"}
+    )
+    this.motion = motion
+    motion.onfinish = () => {
+      this.motion = null
+      this.scroller.style.scrollSnapType = ""
+    }
+  },
+
+  mark() {
+    const left = this.scroller.scrollLeft
+    const distance = (card) => Math.abs(this.leftFor(card) - left)
+    const cards = this.cards()
+    const current = cards.reduce((a, b) => (distance(b) < distance(a) ? b : a), cards[0])
+    if (!current) return
+
+    cards.forEach((card) => card.toggleAttribute("data-peek", card !== current))
+    this.el.querySelectorAll("[data-go]").forEach((dot) => {
+      if (dot.dataset.go === current.id) dot.setAttribute("aria-current", "true")
+      else dot.removeAttribute("aria-current")
+    })
+
+    const id = current.dataset.openId
+    if (id && !this.seen.has(id)) {
+      this.seen.add(id)
+      this.pushEvent("guided_seen", {id})
+    }
+  }
+}
+
 Hooks.AnimateTrait = {
   mounted() {
     this.pendingTimers = []

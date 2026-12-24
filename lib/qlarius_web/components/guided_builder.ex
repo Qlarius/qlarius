@@ -1,7 +1,8 @@
 defmodule QlariusWeb.Components.GuidedBuilder do
   @moduledoc """
-  The guided side of MeFile Builder: one spotlight tag and up to three more.
-  Styles are the `.guided-*` rules in app.css. Every card is complete as text;
+  The guided side of MeFile Builder: a row of three tags to swipe through, then
+  a card that closes the set. Styles are the `.guided-*` rules in app.css, and
+  the `GuidedDeck` hook moves between cards. Every card is complete as text;
   category artwork is added when there is some.
   """
   use Phoenix.Component
@@ -39,6 +40,8 @@ defmodule QlariusWeb.Components.GuidedBuilder do
 
   attr :guided, :map, required: true
   attr :review_count, :integer, default: 0
+  attr :save_message, :string, default: nil
+  attr :tag_count, :integer, default: 0
 
   def guided_builder(assigns) do
     ~H"""
@@ -75,7 +78,7 @@ defmodule QlariusWeb.Components.GuidedBuilder do
         <% @guided.finished? -> %>
           <.guided_message
             title="You're all set for today"
-            text="Your tags are saved to your MeFile. Come back whenever you like."
+            text={"#{saved_count(@tag_count)}Come back whenever you like."}
           >
             <.link navigate={~p"/home"} class="btn btn-primary rounded-full">Go to Home</.link>
             <button type="button" class="btn btn-ghost rounded-full" phx-click="guided_keep_going">
@@ -91,117 +94,146 @@ defmodule QlariusWeb.Components.GuidedBuilder do
             <.link navigate={~p"/home"} class="btn btn-ghost rounded-full">Go to Home</.link>
           </.guided_message>
         <% true -> %>
-          <.guided_note guided={@guided} />
-          <div class="guided-cards">
-            <.spotlight card={hd(@guided.deck.cards)} art={@guided.art} />
-            <ul :if={tl(@guided.deck.cards) != []} class="guided-mix" aria-label="More tags to add">
-              <.mix_card :for={card <- tl(@guided.deck.cards)} card={card} art={@guided.art} />
-            </ul>
-          </div>
-          <div class="guided-foot">
-            <button
-              id="guided-shuffle"
-              type="button"
-              class="btn btn-ghost rounded-full"
-              phx-click="guided_shuffle"
-            >
-              <.icon name="hero-arrow-path" class="h-4 w-4" /> Shuffle
-            </button>
-            <button
-              id="guided-done"
-              type="button"
-              class="btn btn-ghost rounded-full"
-              phx-click="guided_done"
-            >
-              Done for now
-            </button>
-          </div>
+          <.card_row deck={@guided.deck} art={@guided.art} />
       <% end %>
 
-      <details :if={@guided.hidden != []} id="guided-hidden" class="guided-hidden">
-        <summary>Not interested ({length(@guided.hidden)})</summary>
-        <ul>
-          <li :for={trait <- @guided.hidden}>
-            <span>{trait.name}</span>
-            <button
-              type="button"
-              class="guided-quiet"
-              phx-click="guided_restore"
-              phx-value-id={trait.id}
-              aria-label={"Suggest #{trait.name} again"}
-            >
-              Suggest again
-            </button>
-          </li>
-        </ul>
-      </details>
+      <p id="builder-save-status" role="status" class="guided-status guided-status--row">
+        <.save_confirmation message={@save_message} count={@guided.saves} />
+      </p>
     </section>
     """
   end
 
-  attr :guided, :map, required: true
+  attr :deck, :map, required: true
+  attr :art, :map, required: true
 
-  defp guided_note(assigns) do
+  # The id names the set, so a new set mounts fresh at its first card.
+  defp card_row(assigns) do
+    assigns =
+      assign(assigns,
+        complete?: Deck.complete?(assigns.deck),
+        total: length(assigns.deck.cards)
+      )
+
     ~H"""
-    <div :if={@guided.stop?} id="guided-stop" class="guided-note">
-      <p id="guided-stop-title" class="guided-note__text" tabindex="-1">
-        Nice set of tags. This is a good place to stop, or keep going if you like.
-      </p>
-      <div class="guided-note__actions">
-        <button type="button" class="btn btn-primary btn-sm rounded-full" phx-click="guided_done">
-          Done for now
-        </button>
-        <button type="button" class="btn btn-ghost btn-sm rounded-full" phx-click="guided_next">
-          Keep tagging
-        </button>
+    <div
+      id={"guided-deck-#{@deck.set}"}
+      class="guided-deck"
+      phx-hook="GuidedDeck"
+      data-start={start_id(@deck)}
+    >
+      <div class="guided-scroller">
+        <ol class="guided-track" aria-label="Suggested tags">
+          <.tag_card
+            :for={{card, index} <- Enum.with_index(@deck.cards)}
+            :key={card.id}
+            card={card}
+            index={index}
+            art={@art}
+          />
+          <.finish_card :if={@complete?} total={@total} />
+        </ol>
       </div>
-    </div>
-    <div :if={!@guided.stop? && Deck.any_saved?(@guided.deck)} id="guided-next" class="guided-note">
-      <p class="guided-note__text">Want to tag something else?</p>
-      <div class="guided-note__actions">
+      <div class="guided-foot">
         <button
-          id="guided-next-button"
+          :if={!@complete?}
+          id="guided-shuffle"
           type="button"
-          class="btn btn-primary btn-sm rounded-full"
-          phx-click="guided_next"
+          class="guided-quiet guided-foot__start"
+          phx-click="guided_shuffle"
         >
-          Show another
+          <.icon name="hero-arrow-path" class="h-4 w-4" /> Shuffle
+        </button>
+        <div class="guided-dots" role="group" aria-label="Go to a card">
+          <button
+            :for={{card, index} <- Enum.with_index(@deck.cards)}
+            type="button"
+            class={["guided-dot", card.tags != [] && "guided-dot--done"]}
+            data-go={"guided-card-#{card.id}"}
+            aria-label={"Tag #{index + 1} of #{@total}, #{if card.tags == [], do: "not added yet", else: "added"}"}
+          ></button>
+          <button
+            :if={@complete?}
+            type="button"
+            class="guided-dot guided-dot--done"
+            data-go="guided-finish"
+            aria-label="Set complete"
+          ></button>
+        </div>
+        <button
+          :if={!@complete?}
+          id="guided-done"
+          type="button"
+          class="guided-quiet guided-foot__end"
+          phx-click="guided_done"
+        >
+          Done for now
         </button>
       </div>
     </div>
     """
   end
 
+  attr :message, :string, default: nil
+  attr :count, :integer, required: true
+
+  @doc """
+  The line after a save, which fades by itself. The id changes with every save,
+  so a second one starts the timer again even when the words are the same.
+  """
+  def save_confirmation(assigns) do
+    ~H"""
+    <span :if={@message} id={"builder-save-message-#{@count}"} class="guided-status__message">
+      {@message}
+    </span>
+    """
+  end
+
+  defp saved_count(0), do: ""
+  defp saved_count(1), do: "1 tag is saved to your MeFile. "
+  defp saved_count(count), do: "#{count} tags are saved to your MeFile. "
+
+  defp start_id(deck) do
+    case Deck.next_open(deck, 0) do
+      nil -> "guided-finish"
+      card -> "guided-card-#{card.id}"
+    end
+  end
+
   attr :card, :map, required: true
+  attr :index, :integer, required: true
   attr :art, :map, required: true
 
-  defp spotlight(assigns) do
+  defp tag_card(assigns) do
     ~H"""
-    <article
+    <li
       id={"guided-card-#{@card.id}"}
-      class={["guided-spotlight", @card.tags != [] && "guided-card--saved"]}
+      class={["guided-card", @card.tags != [] && "guided-card--saved"]}
+      style={"--guided-place: #{@index}"}
+      data-open-id={@card.tags == [] && @card.id}
       aria-labelledby={"guided-title-#{@card.id}"}
     >
-      <div class="guided-spotlight__head">
-        <.category_art art={@art[@card.category_id]} class="guided-art guided-art--large" />
+      <div class="guided-card__head">
+        <.category_art art={@art[@card.category_id]} class="guided-art" />
         <p class="guided-eyebrow">
           <span :if={@card.category}>{@card.category}</span>
           <.sensitivity_level :if={@card.sensitivity > 0} score={@card.sensitivity} />
           <span :if={@card.reason} class="guided-reason">{@card.reason}</span>
         </p>
       </div>
-      <h2 id={"guided-title-#{@card.id}"} class="guided-spotlight__title">{@card.prompt}</h2>
+      <h2 id={"guided-title-#{@card.id}"} class="guided-card__title">{@card.prompt}</h2>
       <%= if @card.tags == [] do %>
-        <p class="guided-spotlight__text">
+        <p class="guided-card__text">
           {@card.description || default_description(@card.sensitivity)}
         </p>
-        <div class="guided-spotlight__actions">
+        <div class="guided-card__actions">
           <button
             id={"guided-open-#{@card.id}"}
             type="button"
-            class="btn btn-primary rounded-full"
+            class="btn btn-primary w-full rounded-full @min-[32rem]:w-auto"
             phx-click="guided_open"
             phx-value-id={@card.id}
+            data-focus
           >
             Add tag
           </button>
@@ -225,52 +257,44 @@ defmodule QlariusWeb.Components.GuidedBuilder do
       <% else %>
         <.saved_tags card={@card} />
       <% end %>
-    </article>
+    </li>
     """
   end
 
-  attr :card, :map, required: true
-  attr :art, :map, required: true
+  attr :total, :integer, required: true
 
-  defp mix_card(assigns) do
+  defp finish_card(assigns) do
     ~H"""
     <li
-      id={"guided-card-#{@card.id}"}
-      class={["guided-mix__card", @card.tags != [] && "guided-card--saved"]}
+      id="guided-finish"
+      class="guided-card guided-card--saved guided-finish"
+      aria-labelledby="guided-finish-title"
     >
-      <%= if @card.tags == [] do %>
+      <.icon name="hero-check-circle-solid" class="guided-finish__check" />
+      <h2 id="guided-finish-title" class="guided-card__title" tabindex="-1" data-focus>
+        Nice work! You added {if @total == 1, do: "a tag", else: "#{@total} tags"}.
+      </h2>
+      <p class="guided-card__text">
+        This is a good place to stop, or keep going if you like.
+      </p>
+      <div class="guided-card__actions">
         <button
-          id={"guided-open-#{@card.id}"}
+          id="guided-next-button"
           type="button"
-          class="guided-mix__open"
-          phx-click="guided_open"
-          phx-value-id={@card.id}
+          class="btn btn-primary w-full rounded-full @min-[32rem]:w-auto"
+          phx-click="guided_next"
         >
-          <.category_art art={@art[@card.category_id]} class="guided-art" />
-          <span class="guided-mix__copy">
-            <span class="guided-eyebrow">
-              <span :if={@card.category}>{@card.category}</span>
-              <.sensitivity_level :if={@card.sensitivity > 0} score={@card.sensitivity} />
-            </span>
-            <span class="guided-mix__title">{@card.prompt}</span>
-          </span>
+          Load 3 more
         </button>
         <button
+          id="guided-done"
           type="button"
-          class="guided-mix__later"
-          phx-click="guided_later"
-          phx-value-id={@card.id}
-          aria-label={"Maybe later: #{@card.prompt}"}
-          title="Maybe later"
+          class="btn btn-ghost rounded-full"
+          phx-click="guided_done"
         >
-          <.icon name="hero-x-mark-micro" class="h-4 w-4" />
+          Done for now
         </button>
-      <% else %>
-        <div class="guided-mix__done">
-          <span class="guided-mix__title">{@card.prompt}</span>
-          <.saved_tags card={@card} />
-        </div>
-      <% end %>
+      </div>
     </li>
     """
   end
@@ -280,7 +304,9 @@ defmodule QlariusWeb.Components.GuidedBuilder do
   defp saved_tags(assigns) do
     ~H"""
     <div class="guided-saved">
-      <.icon name="hero-check-circle-solid" class="guided-saved__check" />
+      <p class="guided-saved__label">
+        <.icon name="hero-check-circle-solid" class="guided-saved__check" /> Tag added
+      </p>
       <ul class="guided-saved__tags" aria-label="Values saved">
         <li :for={tag <- @card.tags}>{tag}</li>
       </ul>
@@ -291,6 +317,7 @@ defmodule QlariusWeb.Components.GuidedBuilder do
         phx-click="guided_open"
         phx-value-id={@card.id}
         aria-label={"Edit tag: #{@card.name}"}
+        data-focus
       >
         Edit tag
       </button>
@@ -326,9 +353,9 @@ defmodule QlariusWeb.Components.GuidedBuilder do
   defp guided_message(assigns) do
     ~H"""
     <div class="guided-message">
-      <h2 id="guided-message-title" class="guided-spotlight__title" tabindex="-1">{@title}</h2>
-      <p class="guided-spotlight__text">{@text}</p>
-      <div class="guided-spotlight__actions">{render_slot(@inner_block)}</div>
+      <h2 id="guided-message-title" class="guided-card__title" tabindex="-1">{@title}</h2>
+      <p class="guided-card__text">{@text}</p>
+      <div class="guided-card__actions">{render_slot(@inner_block)}</div>
     </div>
     """
   end
@@ -352,26 +379,20 @@ defmodule QlariusWeb.Components.GuidedBuilder do
     ~H"""
     <div
       id="guided-builder-skeleton"
-      class="guided-cards"
+      class="guided-deck"
       aria-busy="true"
       aria-label="Loading suggested tags"
     >
-      <div class="guided-spotlight" aria-hidden="true">
-        <span class="skeleton block h-3 w-28"></span>
-        <span class="skeleton mt-4 block h-7 w-4/5"></span>
-        <span class="skeleton mt-3 block h-4 w-3/5"></span>
-        <span class="skeleton mt-6 block h-10 w-32 rounded-full"></span>
-      </div>
-      <ul class="guided-mix" aria-hidden="true">
-        <li :for={_ <- 1..3} class="guided-mix__card">
-          <div class="guided-mix__open">
-            <span class="guided-mix__copy">
-              <span class="skeleton block h-3 w-20"></span>
-              <span class="skeleton mt-2 block h-4 w-4/5"></span>
-            </span>
+      <div class="guided-scroller" aria-hidden="true">
+        <div class="guided-track">
+          <div :for={index <- 0..1} class="guided-card" data-peek={index > 0}>
+            <span class="skeleton block h-3 w-28"></span>
+            <span class="skeleton mt-5 block h-7 w-4/5"></span>
+            <span class="skeleton mt-3 block h-4 w-3/5"></span>
+            <span class="skeleton mt-8 block h-10 w-32 rounded-full"></span>
           </div>
-        </li>
-      </ul>
+        </div>
+      </div>
     </div>
     """
   end
