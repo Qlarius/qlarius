@@ -29,19 +29,28 @@ defmodule Qlarius.YouData.TagRecommendations.ReportTest do
 
   test "counts what became of tags that were offered again" do
     me_file = me_file_fixture()
-    [tagged, declined, waiting] = topics = for _ <- 1..3, do: parent_trait_fixture()
+    [tagged, skipped, _waiting] = topics = for _ <- 1..3, do: parent_trait_fixture()
+    History.record_shown(me_file.id, Enum.map(topics, & &1.id), "builder")
+    for topic <- topics, do: History.record_return(me_file.id, topic.id)
 
-    for topic <- topics do
-      History.not_interested(me_file.id, topic.id, "builder")
-      History.record_return(me_file.id, topic.id)
-    end
-
-    tag_me_file!(me_file, [trait_fixture(tagged)])
-    History.not_interested(me_file.id, declined.id, "builder")
-    refute waiting.id in [tagged.id, declined.id]
-
-    assert Report.build().second_chances == %{shown: 3, tagged: 1, declined_again: 1}
+    tag_me_file!(me_file, [trait_fixture(tagged), skip_fixture(skipped)])
+    assert Report.build().second_chances == %{shown: 3, tagged: 1, skipped_again: 1}
   end
+
+  test "a skip counts as put off, not as tagged" do
+    me_file = me_file_fixture()
+    topic = parent_trait_fixture()
+    two_days_ago = DateTime.add(DateTime.utc_now(), -2, :day)
+    History.record_shown(me_file.id, [topic.id], "builder", two_days_ago)
+    tag_me_file!(me_file, [skip_fixture(topic)])
+
+    assert Report.build().suggestions == %{
+             "builder" => %{shown: 1, tagged: 0, put_off: 1, abandoned: 0}
+           }
+  end
+
+  defp skip_fixture(parent),
+    do: parent |> trait_fixture() |> Ecto.Changeset.change(is_skipped_tag: true) |> Repo.update!()
 
   test "a suggestion from today is not called abandoned yet" do
     History.record_shown(me_file_fixture().id, [parent_trait_fixture().id], "home")

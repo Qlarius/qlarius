@@ -1,6 +1,6 @@
 defmodule Qlarius.YouData.TagRecommendations.History do
   @moduledoc """
-  Pacing for suggested tags: showings, "Maybe later", and "Not interested".
+  Pacing for suggested tags: showings, "Later", and a stop asked of Qai.
   """
 
   import Ecto.Query
@@ -69,7 +69,7 @@ defmodule Qlarius.YouData.TagRecommendations.History do
     :ok
   end
 
-  @doc "Maybe later: hidden for 7 days, then 30, then 90 each time after."
+  @doc "Later: hidden for 7 days, then 30, then 90 each time after."
   def snooze(me_file_id, trait_id, channel, now \\ DateTime.utc_now())
       when channel in @channels do
     now = DateTime.truncate(now, :second)
@@ -109,52 +109,42 @@ defmodule Qlarius.YouData.TagRecommendations.History do
   end
 
   @doc """
-  Not interested: no longer suggested, though the Index still lists it.
-  `SecondChance` may bring it back once. A no after that, or one given to Qai,
-  is for good.
+  Told Qai to stop suggesting a tag. It saves no answer and is for good, though
+  the Index still lists the tag. On a card the same wish is a Skip, which is an
+  answer on file.
   """
   def not_interested(me_file_id, trait_id, channel, now \\ DateTime.utc_now())
       when channel in @channels do
     now = DateTime.truncate(now, :second)
-    for_good? = channel == "qai"
-
-    on_conflict =
-      from(s in MeFileTagSuggestion,
-        update: [
-          set: [
-            not_interested_at: ^now,
-            declined_for_good:
-              fragment(
-                "? OR ? IS NOT NULL OR ?",
-                s.declined_for_good,
-                s.returned_at,
-                ^for_good?
-              ),
-            last_channel: ^channel,
-            updated_at: ^now
-          ]
-        ]
-      )
 
     %MeFileTagSuggestion{
       me_file_id: me_file_id,
       trait_id: trait_id,
       not_interested_at: now,
-      declined_for_good: for_good?,
       last_channel: channel
     }
-    |> Repo.insert!(on_conflict: on_conflict, conflict_target: [:me_file_id, :trait_id])
+    |> Repo.insert!(
+      on_conflict: [set: [not_interested_at: now, last_channel: channel, updated_at: now]],
+      conflict_target: [:me_file_id, :trait_id]
+    )
 
     :ok
   end
 
-  @doc "Records that a tag marked Not interested was seen again."
+  @doc """
+  Records that a skipped tag was seen again: its one second chance. A tag skipped
+  in the Index may have no row yet.
+  """
   def record_return(me_file_id, trait_id, now \\ DateTime.utc_now()) do
-    from(s in MeFileTagSuggestion,
-      where: s.me_file_id == ^me_file_id and s.trait_id == ^trait_id,
-      where: not is_nil(s.not_interested_at) and is_nil(s.returned_at)
-    )
-    |> Repo.update_all(set: [returned_at: DateTime.truncate(now, :second)])
+    now = DateTime.truncate(now, :second)
+
+    on_conflict =
+      from(s in MeFileTagSuggestion,
+        update: [set: [returned_at: coalesce(s.returned_at, ^now), updated_at: ^now]]
+      )
+
+    %MeFileTagSuggestion{me_file_id: me_file_id, trait_id: trait_id, returned_at: now}
+    |> Repo.insert!(on_conflict: on_conflict, conflict_target: [:me_file_id, :trait_id])
 
     :ok
   end

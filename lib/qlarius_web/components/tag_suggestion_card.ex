@@ -32,7 +32,7 @@ defmodule QlariusWeb.Components.TagSuggestionCard do
           class="btn btn-ghost btn-sm rounded-full"
           phx-click="tag_suggestion_later"
         >
-          Maybe later
+          Later
         </button>
       </div>
     </section>

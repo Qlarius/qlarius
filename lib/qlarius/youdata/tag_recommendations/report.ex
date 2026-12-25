@@ -61,6 +61,9 @@ defmodule Qlarius.YouData.TagRecommendations.Report do
         where: t.parent_trait_id == parent_as(:suggestion).trait_id,
         where: mt.added_date >= parent_as(:suggestion).inserted_at
 
+    skipped = from [mt, t] in tagged, where: t.is_skipped_tag == true
+    tagged = from [mt, t] in tagged, where: t.is_skipped_tag == false
+
     rows =
       Repo.all(
         from s in MeFileTagSuggestion,
@@ -69,7 +72,7 @@ defmodule Qlarius.YouData.TagRecommendations.Report do
           select: %{
             channel: s.last_channel,
             tagged?: exists(tagged),
-            put_off?: s.snooze_count > 0 or not is_nil(s.not_interested_at)
+            put_off?: s.snooze_count > 0 or not is_nil(s.not_interested_at) or exists(skipped)
           }
       )
 
@@ -88,28 +91,31 @@ defmodule Qlarius.YouData.TagRecommendations.Report do
     end)
   end
 
-  # Tags marked Not interested that were seen again in this period.
+  # Skipped tags that were seen again in this period.
   defp second_chances(since) do
-    tagged =
+    answered =
       from mt in MeFileTag,
         join: t in Trait,
         on: t.id == mt.trait_id,
         where: mt.me_file_id == parent_as(:suggestion).me_file_id,
         where: t.parent_trait_id == parent_as(:suggestion).trait_id,
-        where: t.is_skipped_tag == false and mt.added_date >= parent_as(:suggestion).returned_at
+        where: mt.added_date >= parent_as(:suggestion).returned_at
+
+    skipped = from [mt, t] in answered, where: t.is_skipped_tag == true
+    tagged = from [mt, t] in answered, where: t.is_skipped_tag == false
 
     rows =
       Repo.all(
         from s in MeFileTagSuggestion,
           as: :suggestion,
           where: s.returned_at >= ^since,
-          select: %{tagged?: exists(tagged), declined?: s.declined_for_good}
+          select: %{tagged?: exists(tagged), skipped?: exists(skipped)}
       )
 
     %{
       shown: length(rows),
       tagged: Enum.count(rows, & &1.tagged?),
-      declined_again: Enum.count(rows, &(&1.declined? and not &1.tagged?))
+      skipped_again: Enum.count(rows, & &1.skipped?)
     }
   end
 

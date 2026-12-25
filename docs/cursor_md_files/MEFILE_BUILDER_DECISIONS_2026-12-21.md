@@ -20,10 +20,9 @@ These are history, not implementation guidance.
 
 - "Tag" is both the noun and the verb: "Add tag", "Edit tag", "Want to tag something else?"
 - One card is one tag, however many values it holds. Use "tags" only for several cards or topics.
-- Card questions are natural questions: "How do you usually get around?" A card
-  with no description of its own says "Add it now, change it whenever you like."
-  This replaces the feedback's line about more relevant sponsors, so that no card
-  links an answer to offers.
+- Card questions are natural questions: "How do you usually get around?" Nothing
+  sits under the question (2026-12-25). `builder_description` stays on file but
+  is not shown.
 - Saves are confirmed as ownership: "Nice! Tag saved to your MeFile."
 
 ## Sets of three
@@ -36,18 +35,21 @@ These are history, not implementation guidance.
 - One dot per card: green once tagged, primary until then. The current dot is
   wider.
 - When all three are tagged, a fourth card offers "Load 3 more" or "Done for now".
-- Not interested tags are not listed in Guided. The Index is where to find them.
-- Maybe later and Not interested swap the card in place. Shuffle swaps only the
+- Skip is the same choice as in the Index (2026-12-25): it saves the skip answer,
+  turns the card green as "Skipped", and moves on. It counts toward the set, the
+  tag count and targeting. It replaced Not interested, and earlier ones became
+  skips. A card whose topic has no skip answer shows no Skip.
+- Later saves nothing and swaps the card in place. Shuffle swaps only the
   cards without a tag.
 - A suggestion counts as shown when its card reaches the middle, not when it is
   dealt.
 - A set takes one card per category, and repeats a category only to fill a place
   that would stay empty.
 
-## Second chances for "Not interested"
+## Second chances for skips
 
-Not interested saves nothing to the MeFile. It is a long rest, and a
-high-value tag may come back once. Rules live in `TagRecommendations.SecondChance`.
+A skip can be changed in the Index at any time. A high-value one may also come
+back as a card once, wherever it was skipped. It stays on file unless changed. Rules live in `TagRecommendations.SecondChance`.
 
 | Comes back | When | Label on the card |
 |------------|------|-------------------|
@@ -57,15 +59,15 @@ high-value tag may come back once. Rules live in `TagRecommendations.SecondChanc
 - High-value means an Essentials tag, or one of the five unanswered tags that
   could match the most for this MeFile (`near_match`). The second needs
   `MEFILE_SCORING_MODE` = `on`; otherwise only Essentials come back.
-- A high score never shortens a wait, including one from Maybe later.
-- Everyday tags only. A no on any other tag stands.
-- A second Not interested is for good. So is one given to Qai.
+- A high score never shortens a wait, including one from Later.
+- Everyday tags only. A skip on any other tag stands.
+- Skipping again is for good. So is telling Qai to stop, which saves no answer.
 - Builder only, at most one per set, and never the first card.
 - The label never mentions value or sponsors. It names only an Everyday tag.
 - Links read one way: the new tag must be the one that `requires` the other.
 - Saving a tag again counts as adding it, because a save rewrites its row.
 
-The day and topic counts are starting points. If most returning tags are declined
+The day and topic counts are starting points. If most returning tags are skipped
 again, drop the 180-day rule and keep the linked one.
 
 ## Progress and payouts
@@ -123,7 +125,7 @@ are unaffected. The other three switches turn off by clearing them.
 |---------|-------|
 | Distinct non-skip topics, and MeFiles tagged on more than one day | report |
 | Suggestions tagged, put off or abandoned, by channel | report |
-| Tags offered again after Not interested: tagged or declined again (`second_chances`) | report |
+| Skipped tags offered again: tagged or skipped again (`second_chances`) | report |
 | MeFiles with an integrity warning (sample of up to 200) | report |
 | Current offers per tagging MeFile | report |
 | Rapid reversals: an answer swapped within 10 minutes | `qlarius.tagging.save` telemetry |

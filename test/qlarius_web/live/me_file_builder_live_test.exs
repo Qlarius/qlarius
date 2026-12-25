@@ -701,6 +701,8 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
     over = question!(traits, "Too Many", %{input_type: "multi_select", hard_max_tags: 1})
     tag_child!(me_file, over, "Only")
     tag_child!(me_file, over, "Extra")
+    # One over the limit is only a yellow warning; two over is red.
+    tag_child!(me_file, over, "Another")
     survey!(group, "Open Topic", [over, question!(traits, "Still open")])
 
     {:ok, view, _html} = live(conn, ~p"/me_file_builder?view=index")

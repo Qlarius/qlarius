@@ -69,9 +69,9 @@ children, the survey question, and the answers in one transaction.
 - `mode`: `create` or `reform` (reform needs `parent.id`).
 - `parent`: `trait_name`, `input_type` (`single_select` or `multi_select`),
   `trait_category_id` or `category_name_hint`, `has_search_filter`.
-- `parent.builder_headline` and `parent.builder_description`: the
-  conversational version of the question for the Builder card. Write both for
-  every new parent. See "Builder cards" for the style.
+- `parent.builder_headline`: the conversational version of the question for the
+  Builder card. Write one for every new parent. See "Builder cards" for the
+  style.
 - `survey_question.text`: the full question, shown in the Edit Tag window.
 - `children[]`: `trait_name`, `survey_answer_text`, `display_order`, and `id`
   when reforming an existing child.
@@ -440,10 +440,13 @@ parents at once with `PATCH /api/admin/traits/bulk_rules`.
 
 - `builder_headline` (up to 90 characters): a short, natural question, such as
   "How do you usually get around?". Blank uses the survey question as plain
-  text.
-- `builder_description` (up to 160 characters): one supporting line. Use "tag"
-  as noun and verb. Never promise ads, offers or money for an answer, and never
-  hint at which answer is wanted. Blank shows a standard line.
+  text. The headline is the only text on the card, so it has to stand alone.
+  Never promise ads, offers or money for an answer, and never hint at which
+  answer is wanted.
+- `builder_description` (up to 160 characters): stored but not shown. Leave it
+  out.
+- The card's Skip button saves the parent's `is_skipped_tag` child. A parent
+  without one, or with `skip_exempt`, shows no Skip.
 - `builder_enabled`: `false` keeps the parent out of suggestions. People can
   still find it in the Index and in search.
 
@@ -462,8 +465,7 @@ To write or revise card text:
 
 ```json
 {"items": [{"trait_id": 1, "expect_trait_name": "<trait_name from this system>",
-  "builder_headline": "How do you usually get around?",
-  "builder_description": "Car, bus, bike: tag each one you use."}], "dry_run": true}
+  "builder_headline": "How do you usually get around?"}], "dry_run": true}
 ```
 
 `expect_trait_name` is optional. When sent, the item is an error unless it is
@@ -477,23 +479,23 @@ Writing style:
   depend on it.
 - Ask one natural question. No "Select all that apply" or "Which of the
   following".
-- Put what the headline drops, such as a time frame or "more than one is fine",
-  in the description, and only if it helps someone answer.
+- Leave out "more than one is fine" and other directions. The full survey
+  question is in the Edit Tag window.
 - One card is one tag, however many values it holds. Say "tag" for the card, and
   "tags" only for several cards.
 - Never "tell us" or "get to know you". People are building their own data, not
   disclosing it to anyone.
 - For health, money, faith, politics and identity, be plain and neutral. No
-  jokes, and make it clear the tag is optional.
+  jokes, and leave room for "none", as in "if any".
 
 Before and after. These show the style; they are not questions to look for:
 
-| Survey question | `builder_headline` | `builder_description` |
-| --- | --- | --- |
-| Which of the following do you typically use for transportation? (Select all that apply.) | How do you usually get around? | Car, bus, bike: tag each one you use. |
-| Indicate the musical instrument(s) you currently play. | What instruments do you play these days? | Tag each one, even if you're still learning. |
-| On average, how many books do you read per year? | How many books do you read a year? | A rough number is fine. None counts too. |
-| Which of the following best describes your current level of religious observance? | How big a part does faith play in your life, if any? | Only add this if you want it in your MeFile. |
+| Survey question | `builder_headline` |
+| --- | --- |
+| Which of the following do you typically use for transportation? (Select all that apply.) | How do you usually get around? |
+| Indicate the musical instrument(s) you currently play. | What instruments do you play these days? |
+| On average, how many books do you read per year? | How many books do you read a year? |
+| Which of the following best describes your current level of religious observance? | How big a part does faith play in your life, if any? |
 
 ### Category artwork
 

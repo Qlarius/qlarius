@@ -116,7 +116,7 @@ defmodule QlariusWeb.HomeNudgesLiveTest do
       end
     end
 
-    test "shows on an empty Ads page, and Maybe later puts it off everywhere",
+    test "shows on an empty Ads page, and Later puts it off everywhere",
          %{conn: conn, user: user, topic: topic} do
       Qlarius.System.set_global_variable("MEFILE_SUGGESTIONS_CONTEXTUAL", "on")
       me_file = Repo.preload(user, :me_file).me_file
@@ -125,7 +125,7 @@ defmodule QlariusWeb.HomeNudgesLiveTest do
       assert has_element?(ads, "#ads-tag-suggestion", "How do you usually get around?")
       assert History.by_trait(me_file.id)[topic.id].last_channel == "ads"
 
-      ads |> element("#ads-tag-suggestion button", "Maybe later") |> render_click()
+      ads |> element("#ads-tag-suggestion button", "Later") |> render_click()
       refute has_element?(ads, "#ads-tag-suggestion")
       assert History.by_trait(me_file.id)[topic.id].snooze_count == 1
       assert TagRecommendations.contextual(me_file.id, "home") == nil

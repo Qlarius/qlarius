@@ -17,9 +17,6 @@ defmodule QlariusWeb.Components.GuidedBuilder do
 
   alias Qlarius.YouData.TagRecommendations.Deck
 
-  @sensitive_description "Add it only if it's worth it to you. You can remove it anytime."
-  @default_description "Add it now, change it whenever you like."
-
   attr :active, :atom, required: true
 
   def builder_view_switch(assigns) do
@@ -150,7 +147,7 @@ defmodule QlariusWeb.Components.GuidedBuilder do
             type="button"
             class={["guided-dot", card.tags != [] && "guided-dot--done"]}
             data-go={"guided-card-#{card.id}"}
-            aria-label={"Tag #{index + 1} of #{@total}, #{if card.tags == [], do: "not added yet", else: "added"}"}
+            aria-label={"Tag #{index + 1} of #{@total}, #{card_status(card)}"}
           ></button>
           <button
             :if={@complete?}
@@ -189,6 +186,10 @@ defmodule QlariusWeb.Components.GuidedBuilder do
     """
   end
 
+  defp card_status(%{tags: []}), do: "not added yet"
+  defp card_status(%{skipped?: true}), do: "skipped"
+  defp card_status(_card), do: "added"
+
   defp saved_count(0), do: ""
   defp saved_count(1), do: "1 tag is saved to your MeFile. "
   defp saved_count(count), do: "#{count} tags are saved to your MeFile. "
@@ -221,16 +222,15 @@ defmodule QlariusWeb.Components.GuidedBuilder do
           <span :if={@card.reason} class="guided-reason">{@card.reason}</span>
         </p>
       </div>
-      <h2 id={"guided-title-#{@card.id}"} class="guided-card__title">{@card.prompt}</h2>
+      <h2 id={"guided-title-#{@card.id}"} class="guided-card__title guided-card__title--question">
+        {@card.prompt}
+      </h2>
       <%= if @card.tags == [] do %>
-        <p class="guided-card__text">
-          {@card.description || default_description(@card.sensitivity)}
-        </p>
         <div class="guided-card__actions">
           <button
             id={"guided-open-#{@card.id}"}
             type="button"
-            class="btn btn-primary w-full rounded-full @min-[32rem]:w-auto"
+            class="btn btn-primary h-16! w-full rounded-full px-10! text-xl! @min-[32rem]:w-auto"
             phx-click="guided_open"
             phx-value-id={@card.id}
             data-focus
@@ -239,19 +239,20 @@ defmodule QlariusWeb.Components.GuidedBuilder do
           </button>
           <button
             type="button"
-            class="guided-quiet"
+            class="guided-quiet guided-quiet--faint"
             phx-click="guided_later"
             phx-value-id={@card.id}
           >
-            Maybe later
+            Later
           </button>
           <button
+            :if={@card.skippable?}
             type="button"
-            class="guided-quiet"
-            phx-click="guided_not_interested"
+            class="guided-quiet guided-quiet--faint"
+            phx-click="guided_skip"
             phx-value-id={@card.id}
           >
-            Not interested
+            Skip
           </button>
         </div>
       <% else %>
@@ -305,7 +306,8 @@ defmodule QlariusWeb.Components.GuidedBuilder do
     ~H"""
     <div class="guided-saved">
       <p class="guided-saved__label">
-        <.icon name="hero-check-circle-solid" class="guided-saved__check" /> Tag added
+        <.icon name="hero-check-circle-solid" class="guided-saved__check" />
+        {if @card.skipped?, do: "Skipped", else: "Tag added"}
       </p>
       <ul class="guided-saved__tags" aria-label="Values saved">
         <li :for={tag <- @card.tags}>{tag}</li>
@@ -396,7 +398,4 @@ defmodule QlariusWeb.Components.GuidedBuilder do
     </div>
     """
   end
-
-  defp default_description(0), do: @default_description
-  defp default_description(_sensitive), do: @sensitive_description
 end

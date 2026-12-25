@@ -609,6 +609,16 @@ defmodule QlariusWeb.MeFileBuilderLive do
       else: {:noreply, socket}
   end
 
+  def handle_event("guided_skip", %{"id" => id}, socket) do
+    with %{id: parent_id, name: name} <- GuidedTagging.skip_card(socket, parse_id(id)),
+         false <- QlariusWeb.Components.TraitComponents.protected_trait_name?(name),
+         %{id: child_id} <- Traits.active_skipped_child(parent_id) do
+      persist_builder_tags(socket, parent_id, [child_id])
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
   def handle_event("guided_" <> _ = event, params, socket) do
     socket = assign(socket, :save_message, nil)
 

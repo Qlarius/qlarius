@@ -7,7 +7,7 @@ defmodule Qlarius.YouData.TagRecommendationsTest do
 
   alias Qlarius.Accounts.{Acknowledgements, User}
   alias Qlarius.Repo
-  alias Qlarius.YouData.MeFiles.{MeFile, MeFileTagSuggestion}
+  alias Qlarius.YouData.MeFiles.{MeFile, MeFileTag, MeFileTagSuggestion}
   alias Qlarius.YouData.TagRecommendations
   alias Qlarius.YouData.TagRecommendations.{History, Pause, Trust}
   alias Qlarius.YouData.Traits.TraitRelationship
@@ -79,7 +79,7 @@ defmodule Qlarius.YouData.TagRecommendationsTest do
       [suggestion | _] = TagRecommendations.suggestions(me_file.id)
 
       assert suggestion |> Map.keys() |> Enum.sort() ==
-               ~w(category category_id description id name prompt reason returning? sensitivity url)a
+               ~w(category category_id id name prompt reason returning? sensitivity skippable? url)a
     end
 
     test "prefers the Builder headline, then the question without markup, then the name",
@@ -307,9 +307,22 @@ defmodule Qlarius.YouData.TagRecommendationsTest do
   describe "second chances" do
     setup %{me_file: me_file, category: category} do
       topic = topic!(category, "Commute")
+      skip = option!(topic, "Prefer not to say", %{is_skipped_tag: true})
       now = DateTime.utc_now()
-      History.not_interested(me_file.id, topic.id, "builder", DateTime.add(now, -1, :hour))
-      %{topic: topic, now: now}
+      skip!(me_file, skip, DateTime.add(now, -1, :hour))
+      %{topic: topic, skip: skip, now: now}
+    end
+
+    # As a save does: the old answer goes and a new row carries the date.
+    defp skip!(me_file, skip, at) do
+      Repo.delete_all(from t in MeFileTag, where: t.trait_id == ^skip.id)
+
+      me_file
+      |> insert_tag!(skip, skip.trait_name)
+      |> Ecto.Changeset.change(
+        added_date: at |> DateTime.to_naive() |> NaiveDateTime.truncate(:second)
+      )
+      |> Repo.update!()
     end
 
     defp returning(ctx, days, opts \\ []) do
@@ -400,15 +413,31 @@ defmodule Qlarius.YouData.TagRecommendationsTest do
       assert returning(ctx, 189, best)
     end
 
-    test "Maybe later still holds it, and a second no ends it", ctx do
+    test "Later still holds it, and a second skip ends it", ctx do
       add_topics!(ctx, 3)
       History.snooze(ctx.me_file.id, ctx.topic.id, "builder", DateTime.add(ctx.now, 181, :day))
       refute returning(ctx, 182)
       assert returning(ctx, 189)
 
-      History.record_return(ctx.me_file.id, ctx.topic.id)
-      History.not_interested(ctx.me_file.id, ctx.topic.id, "builder", ctx.now)
+      # Seen again and left alone: still open to a change of mind.
+      History.record_return(ctx.me_file.id, ctx.topic.id, DateTime.add(ctx.now, -50, :minute))
+      assert returning(ctx, 189)
+
+      skip!(ctx.me_file, ctx.skip, DateTime.add(ctx.now, -40, :minute))
       refute returning(ctx, 900)
+    end
+
+    test "a real answer, or a stop asked of Qai, ends it too", ctx do
+      add_topics!(ctx, 3)
+      assert returning(ctx, 181)
+
+      yes = insert_tag!(ctx.me_file, option!(ctx.topic, "Yes"), "Yes")
+      refute returning(ctx, 181)
+      Repo.delete!(yes)
+      assert returning(ctx, 181)
+
+      History.not_interested(ctx.me_file.id, ctx.topic.id, "qai", ctx.now)
+      refute returning(ctx, 181)
     end
 
     test "one per set, and never the first card" do
@@ -423,10 +452,23 @@ defmodule Qlarius.YouData.TagRecommendationsTest do
     end
   end
 
+  test "a card can be skipped only when its topic has a skip answer",
+       %{me_file: me_file, category: category} do
+    [open, none, exempt] = for n <- 1..3, do: topic!(category, "Topic #{n}")
+
+    for parent <- [open, exempt],
+        do: option!(parent, "Skip #{parent.id}", %{is_skipped_tag: true})
+
+    exempt |> Ecto.Changeset.change(skip_exempt: true) |> Repo.update!()
+
+    skippable = me_file.id |> TagRecommendations.suggestions() |> Map.new(&{&1.id, &1.skippable?})
+    assert skippable == %{open.id => true, none.id => false, exempt.id => false}
+  end
+
   describe "history" do
     setup %{category: category}, do: %{topic: topic!(category, "Commute")}
 
-    test "maybe later lasts 7, 30, then 90 days", %{me_file: me_file, topic: topic} do
+    test "later lasts 7, 30, then 90 days", %{me_file: me_file, topic: topic} do
       now = ~U[2026-12-21 12:00:00Z]
 
       for days <- [7, 30, 90, 90] do
@@ -436,7 +478,7 @@ defmodule Qlarius.YouData.TagRecommendationsTest do
       end
     end
 
-    test "a snooze ends by itself; not interested does not",
+    test "a snooze ends by itself; a stop asked of Qai does not",
          %{me_file: me_file, topic: topic} do
       now = DateTime.utc_now()
       History.snooze(me_file.id, topic.id, "builder", now)
@@ -445,25 +487,9 @@ defmodule Qlarius.YouData.TagRecommendationsTest do
       later = now |> DateTime.add(8, :day) |> DateTime.to_naive()
       assert topic.id in ids(me_file, now: later)
 
-      History.not_interested(me_file.id, topic.id, "builder", now)
+      History.not_interested(me_file.id, topic.id, "qai", now)
       far = now |> DateTime.add(900, :day) |> DateTime.to_naive()
       refute topic.id in ids(me_file, now: far)
-    end
-
-    test "a second no is for good, and so is one given to Qai", %{me_file: me_file, topic: topic} do
-      row = fn -> Repo.get_by!(MeFileTagSuggestion, trait_id: topic.id) end
-
-      # Twice before it came back, as from two open tabs.
-      for _ <- 1..2, do: History.not_interested(me_file.id, topic.id, "builder")
-      refute row.().declined_for_good
-
-      History.record_return(me_file.id, topic.id)
-      History.not_interested(me_file.id, topic.id, "builder")
-      assert row.().declined_for_good
-
-      Repo.delete!(row.())
-      History.not_interested(me_file.id, topic.id, "qai")
-      assert row.().declined_for_good
     end
 
     test "a reload is one showing", %{me_file: me_file, topic: topic} do

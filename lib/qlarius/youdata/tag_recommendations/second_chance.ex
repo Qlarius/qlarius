@@ -1,10 +1,11 @@
 defmodule Qlarius.YouData.TagRecommendations.SecondChance do
   @moduledoc """
-  When a tag marked "Not interested" may be offered once more, in Builder only.
+  When a skipped tag may be offered once more, in Builder only.
 
-  It rests for at least 30 days. After that it comes back when a tag added since
-  then links to it, or after 180 days when the person has kept tagging. A second
-  no, or one given to Qai, is for good: see `History.not_interested/4`.
+  A skip rests for at least 30 days. After that the tag comes back when one added
+  since then links to it, or after 180 days when the person has kept tagging. The
+  skip stays on file unless they change it. Skipping again is for good, and so is
+  telling Qai to stop.
 
   This is about time and history alone. Whether a tag is worth a second ask is
   up to the caller, and being worth more never shortens the wait.
@@ -21,38 +22,58 @@ defmodule Qlarius.YouData.TagRecommendations.SecondChance do
   @long_rest_days 180
   @active_topics 3
 
-  @doc "What to say on each card that may come back, by parent id."
-  def reasons(me_file_id, history, parent_ids, now) do
-    rested =
-      for id <- parent_ids, row = history[id], rested?(row, now), do: row
-
-    if rested == [], do: %{}, else: reasons(me_file_id, rested, now)
-  end
-
-  defp reasons(me_file_id, rested, now) do
-    first_no = rested |> Enum.map(& &1.not_interested_at) |> Enum.min(DateTime)
-    tags = tags_added_since(me_file_id, first_no)
-    links = links(tags, Enum.map(rested, & &1.trait_id))
-
-    for row <- rested, reason = reason(row, tags, links, now), into: %{} do
-      {row.trait_id, reason}
+  @doc "What to say on each skipped tag that may come back, by parent id."
+  def reasons(me_file_id, history, now) do
+    case me_file_id |> skips() |> Enum.filter(&rested?(&1, history[&1.parent_id], now)) do
+      [] -> %{}
+      rested -> reasons_for(me_file_id, rested, now)
     end
   end
 
-  defp rested?(%{not_interested_at: %DateTime{} = at, declined_for_good: false} = row, now) do
-    DateTime.diff(now, at, :day) >= @rest_days and
-      not History.suppressed?(%{row | not_interested_at: nil}, now)
+  defp reasons_for(me_file_id, rested, now) do
+    first_skip = rested |> Enum.map(& &1.skipped_at) |> Enum.min(DateTime)
+    tags = tags_added_since(me_file_id, first_skip)
+    links = links(tags, Enum.map(rested, & &1.parent_id))
+
+    for skip <- rested, reason = reason(skip, tags, links, now), into: %{} do
+      {skip.parent_id, reason}
+    end
   end
 
-  defp rested?(_row, _now), do: false
+  # Everyday tags only: a skip on a sensitive one stands.
+  defp skips(me_file_id) do
+    from(mt in MeFileTag,
+      join: t in Trait,
+      on: t.id == mt.trait_id,
+      join: p in Trait,
+      on: p.id == t.parent_trait_id,
+      where: mt.me_file_id == ^me_file_id and p.sensitivity_score == 0,
+      group_by: p.id,
+      having: fragment("bool_and(?)", t.is_skipped_tag),
+      select: %{parent_id: p.id, skipped_at: max(mt.added_date)}
+    )
+    |> Repo.all()
+    |> Enum.map(&%{&1 | skipped_at: DateTime.from_naive!(&1.skipped_at, "Etc/UTC")})
+  end
 
-  defp reason(row, tags, links, now) do
-    since = Enum.filter(tags, &(DateTime.compare(&1.added_at, row.not_interested_at) == :gt))
-    source = Enum.find(since, &linked?(&1, row.trait_id, links))
+  defp rested?(skip, row, now) do
+    DateTime.diff(now, skip.skipped_at, :day) >= @rest_days and
+      not History.suppressed?(row, now) and not skipped_again?(skip, row)
+  end
+
+  # Dates are kept to the second, so a quick second skip can share one.
+  defp skipped_again?(skip, %{returned_at: %DateTime{} = returned_at}),
+    do: DateTime.compare(skip.skipped_at, returned_at) != :lt
+
+  defp skipped_again?(_skip, _row), do: false
+
+  defp reason(skip, tags, links, now) do
+    since = Enum.filter(tags, &(DateTime.compare(&1.added_at, skip.skipped_at) == :gt))
+    source = Enum.find(since, &linked?(&1, skip.parent_id, links))
 
     cond do
       source -> "Goes with your #{source.parent_name} tag"
-      long_rested?(row, now) and active?(since) -> "Another look?"
+      long_rested?(skip, now) and active?(since) -> "Another look?"
       true -> nil
     end
   end
@@ -65,8 +86,8 @@ defmodule Qlarius.YouData.TagRecommendations.SecondChance do
 
   defp linked?(_tag, _target_id, _links), do: false
 
-  defp long_rested?(row, now),
-    do: DateTime.diff(now, row.not_interested_at, :day) >= @long_rest_days
+  defp long_rested?(skip, now),
+    do: DateTime.diff(now, skip.skipped_at, :day) >= @long_rest_days
 
   defp active?(tags),
     do: tags |> Enum.uniq_by(& &1.parent_id) |> length() >= @active_topics

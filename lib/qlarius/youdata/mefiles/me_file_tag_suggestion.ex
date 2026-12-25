@@ -13,7 +13,6 @@ defmodule Qlarius.YouData.MeFiles.MeFileTagSuggestion do
     field :snoozed_until, :utc_datetime
     field :not_interested_at, :utc_datetime
     field :returned_at, :utc_datetime
-    field :declined_for_good, :boolean, default: false
 
     belongs_to :me_file, Qlarius.YouData.MeFiles.MeFile
     belongs_to :trait, Qlarius.YouData.Traits.Trait

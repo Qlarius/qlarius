@@ -1088,6 +1088,9 @@ defmodule QlariusWeb.Admin.TraitManagerLive do
           label="Builder card supporting line"
           maxlength="160"
         />
+        <p class="text-xs text-base-content/60">
+          Kept on file. Cards show only the question.
+        </p>
         <.input
           field={@form[:builder_enabled]}
           type="checkbox"

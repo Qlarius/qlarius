@@ -35,6 +35,7 @@ defmodule Qlarius.YouData.TagRecommendations do
     Trust
   }
 
+  alias Qlarius.YouData.Traits
   alias Qlarius.YouData.Traits.{Trait, TraitCategory, TraitRelationship}
 
   @weights %{
@@ -126,10 +127,9 @@ defmodule Qlarius.YouData.TagRecommendations do
   `:sensitivity` is the highest level to include. It defaults to what `Trust`
   allows in chat; Builder passes its own.
 
-  `:second_chances` adds Everyday tags marked Not interested that `SecondChance`
-  says have rested. `ranked/2` keeps only those worth asking about again. Only
-  Builder asks for them: elsewhere a suggestion stands alone, and one of these
-  never leads.
+  `:second_chances` adds skipped Everyday tags that `SecondChance` says have
+  rested. `ranked/2` keeps only those worth asking about again. Only Builder asks
+  for them: elsewhere a suggestion stands alone, and one of these never leads.
   """
   def candidates(me_file_id, opts \\ []) when is_integer(me_file_id) do
     now = Keyword.get(opts, :now) || NaiveDateTime.utc_now()
@@ -141,24 +141,22 @@ defmodule Qlarius.YouData.TagRecommendations do
     demand = opts[:demand] || live_campaign_demand(now)
     history = History.by_trait(me_file_id)
 
+    returning =
+      if opts[:second_chances],
+        do: SecondChance.reasons(me_file_id, history, now_utc),
+        else: %{}
+
+    excluded_ids =
+      (answered_ids -- Map.keys(returning)) ++ Keyword.get(opts, :exclude_trait_ids, [])
+
     rows =
       max_score
-      |> eligible_query(answered_ids ++ Keyword.get(opts, :exclude_trait_ids, []))
+      |> eligible_query(excluded_ids)
       |> within_category(opts[:category_id])
       |> without_names(Keyword.get(opts, :exclude_trait_names, []))
       |> Repo.all()
       |> Enum.filter(&Scope.allows?(scope, %{category_key: &1.category_id, trait_id: &1.id}))
-
-    returning =
-      if opts[:second_chances],
-        do: second_chances(me_file_id, rows, history, now_utc),
-        else: %{}
-
-    rows =
-      Enum.reject(
-        rows,
-        &(History.suppressed?(history[&1.id], now_utc) and not is_map_key(returning, &1.id))
-      )
+      |> Enum.reject(&History.suppressed?(history[&1.id], now_utc))
 
     options = option_counts(Enum.map(rows, & &1.id))
     related = related_parent_ids(me_file_id, scope, min(max_score, 1))
@@ -177,12 +175,6 @@ defmodule Qlarius.YouData.TagRecommendations do
     end
   end
 
-  # A no on a sensitive tag stands.
-  defp second_chances(me_file_id, rows, history, now) do
-    ids = for %{id: id, sensitivity: 0} <- rows, do: id
-    SecondChance.reasons(me_file_id, history, ids, now)
-  end
-
   @doc """
   Suggestions in the order to offer them, safe to show.
 
@@ -196,6 +188,7 @@ defmodule Qlarius.YouData.TagRecommendations do
     |> arrange()
     |> take(Keyword.get(opts, :limit, 24))
     |> with_questions()
+    |> with_skips()
     |> Enum.map(&present(&1, Keyword.get(opts, :url_style, :relative)))
   end
 
@@ -237,8 +230,8 @@ defmodule Qlarius.YouData.TagRecommendations do
     rows |> worth_asking(opportunity) |> rank(opportunity, answered_count)
   end
 
-  # A tag marked Not interested comes back only as one of the Essentials or as
-  # one of this MeFile's best matches. Without scores, that leaves Essentials.
+  # A skipped tag comes back only as one of the Essentials or as one of this
+  # MeFile's best matches. Without scores, that leaves Essentials.
   defp worth_asking(rows, opportunity) do
     best = top_matches(rows, opportunity)
     Enum.filter(rows, &(is_nil(&1.second_chance) or &1.essential? or &1.id in best))
@@ -268,7 +261,7 @@ defmodule Qlarius.YouData.TagRecommendations do
 
   def sensitive?(suggestion), do: Map.get(suggestion, :sensitivity, 0) > 0
 
-  @doc "Marked Not interested before, and offered once more."
+  @doc "Skipped before, and offered once more."
   def returning?(suggestion), do: Map.get(suggestion, :returning?, false)
 
   @doc "A set of cards, dealt one place at a time by `next_card/3`."
@@ -425,7 +418,6 @@ defmodule Qlarius.YouData.TagRecommendations do
         input_type: t.input_type,
         sensitivity: t.sensitivity_score,
         builder_headline: t.builder_headline,
-        builder_description: t.builder_description,
         builder_enabled: t.builder_enabled
       }
     )
@@ -513,6 +505,12 @@ defmodule Qlarius.YouData.TagRecommendations do
     Enum.map(rows, &Map.put(&1, :question_text, questions[&1.id]))
   end
 
+  # Some parents have no skip answer, or must be answered.
+  defp with_skips(rows) do
+    skips = rows |> Enum.map(& &1.id) |> Traits.active_skipped_child_id_by_parent()
+    Enum.map(rows, &Map.put(&1, :skippable?, is_map_key(skips, &1.id)))
+  end
+
   @doc "Survey question markup by parent id: the oldest one when there are several."
   def question_texts(trait_ids) do
     from(sq in "survey_questions",
@@ -530,11 +528,11 @@ defmodule Qlarius.YouData.TagRecommendations do
       id: row.id,
       name: row.name,
       prompt: prompt(row),
-      description: row.builder_description,
       category_id: row.category_id,
       category: row.category_name,
       reason: row.second_chance || reason(row),
       returning?: row.second_chance != nil,
+      skippable?: row.skippable?,
       sensitivity: row.sensitivity,
       url: TagIntegrity.trait_builder_url(row.id, url_style)
     }

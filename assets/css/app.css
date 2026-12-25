@@ -3370,6 +3370,10 @@
     text-wrap: balance;
   }
 
+  .guided-card__title--question {
+    @apply text-[1.75rem];
+  }
+
   .guided-card__title:focus {
     outline: none;
   }
@@ -3384,6 +3388,10 @@
 
   .guided-quiet {
     @apply inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-3 text-sm font-medium text-base-content/65 transition-colors hover:bg-base-200/70 hover:text-base-content;
+  }
+
+  .guided-quiet--faint {
+    @apply text-base-content/45;
   }
 
   .guided-builder button:focus-visible,
@@ -3499,6 +3507,10 @@
 
     .guided-card__title {
       @apply text-3xl;
+    }
+
+    .guided-card__title--question {
+      @apply text-4xl;
     }
 
     .guided-card__actions {

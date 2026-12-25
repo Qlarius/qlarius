@@ -14,6 +14,7 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
   alias Qlarius.System, as: QSystem
   alias Qlarius.YouData.MeFiles
   alias Qlarius.YouData.MeFiles.{MeFileTagSuggestion, MeFileTraitNudge}
+  alias Qlarius.YouData.TagRecommendations
   alias Qlarius.YouData.TagRecommendations.{History, Pause, Trust}
   alias Qlarius.YouData.Traits.Trait
   alias Qlarius.Wallets.MeFileStatsBroadcaster
@@ -41,7 +42,13 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
       for name <- ~w(Commute Pets Lunch Music Travel) do
         category = insert_category!("#{name} things")
         topic = topic!(category, name)
-        %{topic: topic, yes: option!(topic, "#{name} yes"), no: option!(topic, "#{name} no")}
+
+        %{
+          topic: topic,
+          yes: option!(topic, "#{name} yes"),
+          no: option!(topic, "#{name} no"),
+          skip: option!(topic, "#{name} skip", %{is_skipped_tag: true})
+        }
       end
 
     me_file = Repo.preload(user, :me_file).me_file
@@ -241,27 +248,96 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
     assert has_element?(view, "#guided-deck-1[data-start='guided-card-#{second}']")
   end
 
-  test "cancel, Skip and an unchanged save are not confirmed as new tags", ctx do
+  test "cancel and an unchanged save are not confirmed as new tags", ctx do
     view = open!(ctx.conn)
-    [first, second | _] = card_ids(view)
-    %{topic: topic, yes: yes} = entry(ctx, first)
-    skip = option!(topic, "Skip", %{is_skipped_tag: true})
+    [first | _] = card_ids(view)
     status = "#builder-save-status"
 
     view |> element("#guided-open-#{first}") |> render_click()
     render_click(view, "close_modal")
     refute has_element?(view, status, "saved")
 
-    save(view, first, skip.id)
-    refute has_element?(view, status, "saved")
-    refute has_element?(view, "#guided-card-#{first}")
-
-    %{yes: yes_2} = entry(ctx, second)
-    save(view, second, yes_2.id)
+    save(view, first, yes(ctx, first))
     assert has_element?(view, status, "saved")
-    save(view, second, yes_2.id)
+    save(view, first, yes(ctx, first))
     refute has_element?(view, status, "saved")
-    refute yes.id in Enum.map(MeFiles.real_tags(ctx.me_file.id, topic.id), &elem(&1, 0))
+  end
+
+  test "Skip saves the skip answer and completes its card in place", ctx do
+    view = open!(ctx.conn)
+    [first, second, third] = card_ids(view)
+    %{topic: topic, skip: skip} = entry(ctx, first)
+
+    view |> element("#guided-card-#{first} button", "Skip") |> render_click()
+    assert MeFiles.skipped_tag(ctx.me_file.id, topic.id) == skip.trait_name
+    assert card_ids(view) == [first, second, third]
+    assert has_element?(view, "#guided-card-#{first}.guided-card--saved", "Skipped")
+    assert has_element?(view, ".guided-dot--done[data-go='guided-card-#{first}']")
+    assert has_element?(view, "#builder-save-status", "Skipped. You can change it anytime.")
+
+    next = "guided-card-#{second}"
+    assert_push_event(view, "guided_go", %{id: ^next, delay: 1100})
+
+    # From the editor it is the same choice, and it counts toward the set.
+    save(view, second, entry(ctx, second).skip.id)
+    assert has_element?(view, "#guided-card-#{second}.guided-card--saved", "Skipped")
+    save(view, third, yes(ctx, third))
+    assert has_element?(view, "#guided-finish", "You added 3 tags")
+
+    save(view, first, yes(ctx, first))
+    assert has_element?(view, "#guided-card-#{first}", "Tag added")
+    refute MeFiles.skipped_tag(ctx.me_file.id, topic.id)
+  end
+
+  test "a skipped tag comes back once, and skipping it again is for good", ctx do
+    now = NaiveDateTime.utc_now(:second)
+    %{topic: topic, skip: skip} = hd(ctx.topics)
+    essential_survey!(topic)
+
+    age! = fn tag, days ->
+      tag
+      |> Ecto.Changeset.change(added_date: NaiveDateTime.add(now, -days, :day))
+      |> Repo.update!()
+    end
+
+    ctx.me_file |> insert_tag!(skip, skip.trait_name) |> age!.(200)
+
+    # Three topics since the skip show someone still tagging.
+    since =
+      for n <- 1..3 do
+        parent = topic!(insert_category!("Since #{n}"), "Since #{n}")
+        ctx.me_file |> insert_tag!(option!(parent, "Since #{n} yes"), "Yes") |> age!.(10)
+      end
+
+    view = open!(ctx.conn)
+    assert topic.id in card_ids(view)
+    refute hd(card_ids(view)) == topic.id
+    assert has_element?(view, "#guided-card-#{topic.id}", "Another look?")
+
+    view |> element("#guided-card-#{topic.id} button", "Skip") |> render_click()
+    assert has_element?(view, "#guided-card-#{topic.id}.guided-card--saved", "Skipped")
+
+    assert History.by_trait(ctx.me_file.id)[topic.id].returned_at
+
+    # Tagging goes on after the second skip, which would bring back a first one.
+    for tag <- since, do: age!.(tag, -1)
+    later = NaiveDateTime.add(now, 900, :day)
+    opts = [second_chances: true, now: later, limit: :all]
+    refute topic.id in Enum.map(TagRecommendations.suggestions(ctx.me_file.id, opts), & &1.id)
+  end
+
+  defp essential_survey!(topic) do
+    survey_id =
+      Repo.one!(
+        from(s in "survey_question_surveys",
+          join: q in "survey_questions",
+          on: q.id == s.survey_question_id,
+          where: q.trait_id == ^topic.id,
+          select: s.survey_id
+        )
+      )
+
+    {:ok, _} = QSystem.set_global_variable("STRONG_START_SURVEY_ID", to_string(survey_id))
   end
 
   test "a finished set moves to a closing card, which can deal another", ctx do
@@ -315,24 +391,19 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
     assert has_element?(view, "#guided-card-#{first} .btn-primary", "Add tag")
   end
 
-  test "Maybe later and Not interested replace only that card", ctx do
+  test "Later replaces only that card and saves nothing", ctx do
     view = open!(ctx.conn)
     [first | rest] = card_ids(view)
 
-    view |> element("#guided-card-#{first} button", "Maybe later") |> render_click()
+    view |> element("#guided-card-#{first} button", "Later") |> render_click()
     refute first in card_ids(view)
     assert rest -- card_ids(view) == []
     assert History.suppressed?(History.by_trait(ctx.me_file.id)[first], DateTime.utc_now())
+    refute MeFiles.skipped_tag(ctx.me_file.id, first)
 
     [replacement | _] = card_ids(view)
     card = "guided-card-#{replacement}"
     assert_push_event(view, "guided_go", %{id: ^card, delay: 0})
-
-    view |> element("##{card} button", "Not interested") |> render_click()
-    refute replacement in card_ids(view)
-
-    assert History.by_trait(ctx.me_file.id)[replacement].not_interested_at
-    refute has_element?(view, "#guided-builder", "Suggest again")
   end
 
   test "Shuffle swaps only unanswered cards and rejects nothing", ctx do
@@ -390,9 +461,9 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
   end
 
   test "a due Skip nudge is kept until a list that shows it is on screen", ctx do
-    %{topic: topic} = hd(ctx.topics)
+    %{topic: topic, skip: skip} = hd(ctx.topics)
     topic |> Ecto.Changeset.change(nudge_text: "Still skipping?", ripen_days: 1) |> Repo.update!()
-    tag = insert_tag!(ctx.me_file, option!(topic, "Skip", %{is_skipped_tag: true}), "Skip")
+    tag = insert_tag!(ctx.me_file, skip, skip.trait_name)
     tag |> Ecto.Changeset.change(added_date: ~N[2026-01-01 00:00:00]) |> Repo.update!()
 
     view = open!(ctx.conn)
@@ -436,7 +507,8 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
   test "a card action for a trait that is not on a card does nothing", ctx do
     view = open!(ctx.conn)
     other = topic!(insert_category!("Other"), "Other")
-    render_click(view, "guided_not_interested", %{"id" => to_string(other.id)})
+    render_click(view, "guided_skip", %{"id" => to_string(other.id)})
+    render_click(view, "guided_later", %{"id" => to_string(other.id)})
     render_click(view, "guided_open", %{"id" => to_string(other.id)})
     refute Map.has_key?(History.by_trait(ctx.me_file.id), other.id)
     refute has_element?(view, ".tag-edit-modal.modal-open")

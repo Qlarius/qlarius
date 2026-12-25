@@ -271,6 +271,19 @@ defmodule Qlarius.YouData.MeFiles do
     |> Repo.all()
   end
 
+  @doc "The skip answer on file for one parent, by name, or nil."
+  def skipped_tag(me_file_id, parent_id) do
+    Repo.one(
+      from mt in MeFileTag,
+        join: t in Trait,
+        on: mt.trait_id == t.id,
+        where: mt.me_file_id == ^me_file_id and t.parent_trait_id == ^parent_id,
+        where: t.is_skipped_tag == true,
+        limit: 1,
+        select: t.trait_name
+    )
+  end
+
   @doc "True while a saved change is still being matched to sponsors and content."
   def matching_in_progress?(me_file_id) do
     workers =

@@ -27,9 +27,17 @@ defmodule Qlarius.YouData.TagRecommendations.Deck do
   def complete?(%__MODULE__{cards: []}), do: false
   def complete?(%__MODULE__{cards: cards}), do: Enum.all?(cards, &(&1.tags != []))
 
-  @doc "Shows what was saved on its card. An empty list reopens the card."
-  def put_tags(%__MODULE__{} = deck, id, tags) do
-    cards = Enum.map(deck.cards, &if(&1.id == id, do: %{&1 | tags: tags}, else: &1))
+  @doc """
+  Shows what was saved on its card, a skip answer included. An empty list reopens
+  the card.
+  """
+  def put_tags(%__MODULE__{} = deck, id, tags, skipped? \\ false) do
+    cards =
+      Enum.map(
+        deck.cards,
+        &if(&1.id == id, do: %{&1 | tags: tags, skipped?: skipped?}, else: &1)
+      )
+
     closed = if tags == [], do: MapSet.delete(deck.closed, id), else: MapSet.put(deck.closed, id)
     %{deck | cards: cards, closed: closed}
   end
@@ -66,7 +74,7 @@ defmodule Qlarius.YouData.TagRecommendations.Deck do
     cards =
       suggestions
       |> TagRecommendations.pick_cards(@set_size)
-      |> Enum.map(&Map.put(&1, :tags, []))
+      |> Enum.map(&unanswered/1)
 
     mark_seen(%{deck | cards: cards, set: deck.set + 1})
   end
@@ -90,9 +98,11 @@ defmodule Qlarius.YouData.TagRecommendations.Deck do
         {[], {fresh, hand}}
 
       suggestion ->
-        {[Map.put(suggestion, :tags, [])], {List.delete(fresh, suggestion), [suggestion | hand]}}
+        {[unanswered(suggestion)], {List.delete(fresh, suggestion), [suggestion | hand]}}
     end
   end
+
+  defp unanswered(suggestion), do: Map.merge(suggestion, %{tags: [], skipped?: false})
 
   defp waiting(deck), do: deck |> available() |> Enum.reject(&slot(deck, &1.id))
 

@@ -18,6 +18,8 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
   # Long enough to see the card turn complete before the next one slides in.
   @saved_pause_ms 1100
 
+  @skipped_message "Skipped. You can change it anytime."
+
   def init(socket) do
     socket
     |> assign(:guided, %{
@@ -70,25 +72,38 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
   def card?(socket, id), do: Deck.card(socket.assigns.guided.deck, id) != nil
 
   @doc """
-  After a committed save. Only values that were not there before are confirmed;
-  a Skip or an unchanged answer adds nothing.
+  The card a Skip was tapped on, or nil when it can't be skipped. Skipping one
+  that came back uses up its second chance.
+  """
+  def skip_card(socket, id) do
+    with %{tags: [], skippable?: true} = card <- Deck.card(socket.assigns.guided.deck, id) do
+      if card.returning?, do: History.record_return(me_file_id(socket), id)
+      card
+    else
+      _ -> nil
+    end
+  end
+
+  @doc """
+  After a committed save. A skip completes its card like any other answer. Only
+  values that were not there before are confirmed.
   """
   def saved(socket, trait_id, before) do
     tags = MeFiles.real_tags(me_file_id(socket), trait_id)
-    added = tags -- before
+    open? = match?(%{tags: []}, Deck.card(socket.assigns.guided.deck, trait_id))
+    socket = show_tags(socket, trait_id, tags)
+    socket = if open?, do: advance_from(socket, trait_id), else: socket
 
-    socket =
-      if tags == [],
-        do: replace_card(socket, trait_id),
-        else: socket |> show_tags(trait_id, tags) |> advance_from(trait_id, before)
-
-    if added == [], do: assign(socket, :save_message, nil), else: confirm(socket)
+    cond do
+      tags -- before != [] -> confirm(socket, &message(me_file_id(socket), &1))
+      tags == [] and open? -> confirm(socket, fn _saves -> @skipped_message end)
+      true -> assign(socket, :save_message, nil)
+    end
   end
 
   @doc "After tags were removed: a card with none left asks its question again."
-  def tags_changed(socket, trait_id) do
-    show_tags(socket, trait_id, MeFiles.real_tags(me_file_id(socket), trait_id))
-  end
+  def tags_changed(socket, trait_id),
+    do: show_tags(socket, trait_id, MeFiles.real_tags(me_file_id(socket), trait_id))
 
   @doc "The first Very personal card opened here asks for a yes before its editor."
   def ask_very_personal(socket, id) do
@@ -110,15 +125,6 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
   def handle_event("guided_later", id, socket) do
     if card?(socket, id) do
       History.snooze(me_file_id(socket), id, @channel)
-      replace_card(socket, id)
-    else
-      socket
-    end
-  end
-
-  def handle_event("guided_not_interested", id, socket) do
-    if card?(socket, id) do
-      History.not_interested(me_file_id(socket), id, @channel)
       replace_card(socket, id)
     else
       socket
@@ -220,25 +226,23 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
 
   defp show_tags(socket, trait_id, tags) do
     names = Enum.map(tags, fn {_id, name} -> name end)
-    socket |> deal(&Deck.put_tags(&1, trait_id, names)) |> focus_card(%{id: trait_id})
-  end
-
-  # Changing an answer that was already there keeps its card in view.
-  defp advance_from(socket, trait_id, []) do
-    case Deck.slot(socket.assigns.guided.deck, trait_id) do
-      nil -> socket
-      slot -> go_to_open(socket, slot, @saved_pause_ms)
-    end
-  end
-
-  defp advance_from(socket, _trait_id, _before), do: socket
-
-  defp confirm(socket) do
-    saves = socket.assigns.guided.saves + 1
+    skip = if names == [], do: MeFiles.skipped_tag(me_file_id(socket), trait_id)
 
     socket
-    |> put(saves: saves)
-    |> assign(:save_message, message(me_file_id(socket), saves))
+    |> deal(&Deck.put_tags(&1, trait_id, names ++ List.wrap(skip), skip != nil))
+    |> focus_card(%{id: trait_id})
+  end
+
+  # Called only for a card that was open. Changing an answer that was already
+  # there keeps its card in view.
+  defp advance_from(socket, trait_id) do
+    slot = Deck.slot(socket.assigns.guided.deck, trait_id)
+    go_to_open(socket, slot, @saved_pause_ms)
+  end
+
+  defp confirm(socket, message) do
+    saves = socket.assigns.guided.saves + 1
+    socket |> put(saves: saves) |> assign(:save_message, message.(saves))
   end
 
   # The second line says work is under way, so it only follows a queued match.
