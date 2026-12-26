@@ -64,18 +64,8 @@ defmodule QlariusWeb.MeFileBuilderLive do
         <:slide_over_content>
           <%!-- Same thin line, check, and status mark as the index row --%>
           <div :if={@survey_in_edit} class="survey-progress">
-            <% total = length(@survey_in_edit.parent_traits)
-
-            answered =
-              Enum.count(@survey_in_edit.parent_traits, fn {_id, _name, _order, tags} ->
-                tags != []
-              end)
-
-            alert =
-              survey_alert(
-                Enum.map(@survey_in_edit.parent_traits, &elem(&1, 0)),
-                @tag_quality
-              ) %>
+            <% {answered, total} = @survey_in_edit.survey_stats
+            alert = survey_alert(@survey_in_edit.trait_ids, @tag_quality) %>
             <%= cond do %>
               <% total > 0 and answered == total and alert -> %>
                 <p class="survey-progress__label">
@@ -302,7 +292,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
               </.surface_panel>
             </section>
 
-            <section :for={category <- visible_categories(index.categories)} class="mefile-category">
+            <section :for={category <- index.categories} class="mefile-category">
               <% {answered_total, question_total, _percent} =
                 Map.get(category, :category_stats, {0, 0, 0}) %>
               <div class="mefile-category__head">
@@ -357,17 +347,17 @@ defmodule QlariusWeb.MeFileBuilderLive do
     """
   end
 
-  # The index (categories with their counts, and Qai's suggestions) loads with
-  # `assign_async/3`, so the dead render and the wait for the socket show the
-  # skeleton from `<.async_result>`'s :loading slot, as on Arqade and Stash.
+  # The initial Index load is asynchronous so the first render shows a skeleton.
   def mount(_params, session, socket) do
     me_file_id = socket.assigns.current_scope.user.me_file.id
+    if connected?(socket), do: MeFiles.subscribe_to_tags(me_file_id)
 
     socket =
       socket
       |> assign(:current_path, "/me_file_builder")
       |> assign(:hold_offer_stats, true)
-      |> assign_async(:index, fn -> {:ok, %{index: load_index(me_file_id)}} end)
+      |> assign(:index, AsyncResult.loading())
+      |> start_async(:initial_index, fn -> load_index(me_file_id) end)
       |> assign(:editing, false)
       |> assign(:active_survey_id, nil)
       |> assign(:survey_in_edit, nil)
@@ -598,9 +588,11 @@ defmodule QlariusWeb.MeFileBuilderLive do
   def handle_event("guided_open", %{"id" => id}, socket) do
     id = parse_id(id)
 
-    if GuidedTagging.card?(socket, id),
-      do: {:noreply, socket |> open_trait_editor(id) |> GuidedTagging.ask_very_personal(id)},
-      else: {:noreply, socket}
+    if GuidedTagging.open_card?(socket, id),
+      do:
+        {:noreply,
+         socket |> open_trait_editor(id, guided?: true) |> GuidedTagging.ask_very_personal(id)},
+      else: {:noreply, GuidedTagging.prune(socket)}
   end
 
   def handle_event("guided_seen", %{"id" => id}, socket) do
@@ -785,25 +777,9 @@ defmodule QlariusWeb.MeFileBuilderLive do
              child_trait_ids
            ) do
         :ok ->
-          me_file_id = socket.assigns.current_scope.user.me_file.id
-
-          survey_in_edit =
-            if socket.assigns.survey_in_edit do
-              parent_traits_with_tags =
-                Surveys.parent_traits_for_survey_with_tags(
-                  socket.assigns.survey_in_edit.id,
-                  me_file_id
-                )
-
-              Map.put(socket.assigns.survey_in_edit, :parent_traits, parent_traits_with_tags)
-            else
-              nil
-            end
-
           socket =
             socket
             |> reload_index()
-            |> assign(:survey_in_edit, survey_in_edit)
             |> assign(:show_modal, false)
             |> assign(:show_delete_confirm, false)
             |> assign(:save_message, nil)
@@ -824,12 +800,37 @@ defmodule QlariusWeb.MeFileBuilderLive do
     {:noreply, socket |> GuidedTagging.loaded(result) |> sync_visible()}
   end
 
+  # An edit via a deep link can finish before the initial Index read. Keep the
+  # newer, synchronous progress snapshot in that case.
+  def handle_async(:initial_index, result, socket) do
+    index = socket.assigns.index
+
+    case {index.ok?, result} do
+      {true, _} ->
+        {:noreply, socket}
+
+      {false, {:ok, data}} ->
+        {:noreply, assign(socket, :index, AsyncResult.ok(index, data))}
+
+      {false, {:exit, reason}} ->
+        {:noreply, assign(socket, :index, AsyncResult.failed(index, reason))}
+    end
+  end
+
   def handle_info({:clear_skip_conflict, token}, socket) do
     if socket.assigns[:skip_conflict_token] == token do
       {:noreply, assign(socket, :show_skip_conflict, false)}
     else
       {:noreply, socket}
     end
+  end
+
+  def handle_info({:me_file_tags_changed, parent_id}, socket) do
+    {:noreply,
+     socket
+     |> reload_index()
+     |> assign_tag_quality()
+     |> GuidedTagging.tags_changed_elsewhere(parent_id)}
   end
 
   defp reveal_skip_conflict(socket) do
@@ -843,6 +844,19 @@ defmodule QlariusWeb.MeFileBuilderLive do
   end
 
   defp persist_builder_tags(socket, trait_id, child_trait_ids) do
+    if socket.assigns[:guided_editor_id] == trait_id and
+         not GuidedTagging.open_card?(socket, trait_id) do
+      {:noreply,
+       socket
+       |> assign(:show_modal, false)
+       |> assign(:guided_editor_id, nil)
+       |> GuidedTagging.prune()}
+    else
+      save_builder_tags(socket, trait_id, child_trait_ids)
+    end
+  end
+
+  defp save_builder_tags(socket, trait_id, child_trait_ids) do
     had_suggestion =
       Suggestions.pending_for_trait?(socket.assigns.current_scope.user.me_file.id, trait_id)
 
@@ -867,22 +881,8 @@ defmodule QlariusWeb.MeFileBuilderLive do
           MeFiles.set_tags_source_context(me_file_id, trait_id, "mecp_suggestion_confirmed")
         end
 
-        survey_in_edit =
-          if socket.assigns.survey_in_edit do
-            parent_traits_with_tags =
-              Surveys.parent_traits_for_survey_with_tags(
-                socket.assigns.survey_in_edit.id,
-                me_file_id
-              )
-
-            Map.put(socket.assigns.survey_in_edit, :parent_traits, parent_traits_with_tags)
-          else
-            nil
-          end
-
         socket
         |> reload_index()
-        |> assign(:survey_in_edit, survey_in_edit)
         |> assign(:show_modal, false)
         |> assign(:show_delete_confirm, false)
         |> assign(:show_skip_conflict, false)
@@ -935,10 +935,12 @@ defmodule QlariusWeb.MeFileBuilderLive do
   # The Builder index: every category with its survey counts, and Qai's
   # suggested surveys
   defp load_index(me_file_id) do
-    answered_ids = MeFiles.get_answered_survey_question_ids(me_file_id)
+    index_data(Surveys.list_survey_categories_with_surveys_and_stats(me_file_id), me_file_id)
+  end
 
+  defp index_data(categories, me_file_id) do
     %{
-      categories: Surveys.list_survey_categories_with_surveys_and_stats(me_file_id, answered_ids),
+      categories: categories,
       suggested_traits: Suggestions.suggested_traits_for_me_file(me_file_id)
     }
   end
@@ -948,9 +950,12 @@ defmodule QlariusWeb.MeFileBuilderLive do
   # the green confirmation plays over the new tag rather than the old one.
   defp reload_index(socket) do
     me_file_id = socket.assigns.current_scope.user.me_file.id
+    progress = Surveys.builder_progress(me_file_id, socket.assigns.active_survey_id)
+    index = index_data(progress.categories, me_file_id)
 
     socket
-    |> assign(:index, AsyncResult.ok(socket.assigns.index, load_index(me_file_id)))
+    |> assign(:index, AsyncResult.ok(socket.assigns.index, index))
+    |> assign(:survey_in_edit, progress.open_survey)
     |> refresh_search_tags(me_file_id)
   end
 
@@ -1063,6 +1068,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
 
     socket
     |> assign(:trait_in_edit, trait)
+    |> assign(:guided_editor_id, if(opts[:guided?], do: trait_id))
     |> assign(:trait_in_edit_values, Enum.map(existing, & &1.trait.trait_name))
     |> assign(:selected_child_trait_ids, selected_ids)
     |> assign(:tag_modal_mode, tag_modal_mode(quality_entry(socket.assigns.tag_quality, trait)))
@@ -1328,15 +1334,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
 
   defp open_survey(socket, survey_id) do
     me_file_id = socket.assigns.current_scope.user.me_file.id
-
-    survey = Surveys.get_survey!(survey_id)
-    parent_traits_with_tags = Surveys.parent_traits_for_survey_with_tags(survey_id, me_file_id)
-
-    survey_in_edit = %{
-      id: survey_id,
-      name: survey.name,
-      parent_traits: parent_traits_with_tags
-    }
+    survey_in_edit = Surveys.get_survey_with_progress!(survey_id, me_file_id)
 
     socket
     |> assign(editing: true, active_survey_id: survey_id)
@@ -1358,20 +1356,8 @@ defmodule QlariusWeb.MeFileBuilderLive do
   defp suggestion_byline(%{suggestion: %{source: "observed"}}), do: "Asked about by"
   defp suggestion_byline(_entry), do: "Suggested by"
 
-  # Surveys with no questions open empty, so the index leaves them (and any
-  # category left with none) out.
-  defp visible_categories(categories) do
-    for category <- categories,
-        surveys = Enum.reject(category.surveys, &(survey_question_total(&1) == 0)),
-        surveys != [],
-        do: %{category | surveys: surveys}
-  end
-
   defp review_count(%AsyncResult{result: %{suggested_traits: traits}}), do: length(traits)
   defp review_count(_index), do: 0
-
-  defp survey_question_total(%{survey_stats: {_answered, total}}), do: total
-  defp survey_question_total(_survey), do: 0
 
   # A category's only survey often shares its name ("Your Home"); say what's
   # inside instead of repeating it.

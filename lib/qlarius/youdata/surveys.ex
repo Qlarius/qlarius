@@ -2,10 +2,13 @@ defmodule Qlarius.YouData.Surveys do
   import Ecto.Query, warn: false
   alias Qlarius.Repo
 
+  alias Qlarius.YouData.MeFiles.MeFileTag
   alias Qlarius.YouData.Surveys.SurveyCategory
   alias Qlarius.YouData.Surveys.Survey
   alias Qlarius.YouData.Surveys.SurveyQuestion
+  alias Qlarius.YouData.Surveys.SurveyQuestionSurvey
   alias Qlarius.YouData.Surveys.SurveyAnswer
+  alias Qlarius.YouData.TraitApplicability
   alias Qlarius.YouData.Traits.Trait
 
   # Surveyed traits
@@ -47,92 +50,154 @@ defmodule Qlarius.YouData.Surveys do
     )
   end
 
-  def list_survey_categories_with_surveys_and_stats(_me_file_id) do
-    surveys_query = from(s in Survey, order_by: s.display_order)
-
-    Repo.all(
-      from c in SurveyCategory,
-        order_by: c.display_order,
-        preload: [surveys: ^surveys_query]
-    )
-    |> Enum.map(&add_survey_question_ids(&1))
-    |> Enum.map(&add_survey_stats(&1, []))
+  def list_survey_categories_with_surveys_and_stats(me_file_id) do
+    builder_progress(me_file_id, nil).categories
   end
 
-  # Preferred variant: pass in precomputed answered_survey_question_ids to avoid DB trips
-  def list_survey_categories_with_surveys_and_stats(_me_file_id, answered_survey_question_ids) do
-    surveys_query = from(s in Survey, order_by: s.display_order)
+  # When a tag changes, the Index and open survey can share the same progress read.
+  def builder_progress(me_file_id, open_survey_id) do
+    rows =
+      me_file_id
+      |> progress_query()
+      |> Repo.all()
+      |> Enum.group_by(& &1.survey_id)
 
-    Repo.all(
-      from c in SurveyCategory,
-        order_by: c.display_order,
-        preload: [surveys: ^surveys_query]
-    )
-    |> Enum.map(&add_survey_question_ids(&1))
-    |> Enum.map(&add_survey_stats(&1, answered_survey_question_ids))
+    categories =
+      list_survey_categories_with_surveys()
+      |> Enum.map(&add_category_progress(&1, rows))
+      |> Enum.reject(&(&1.surveys == []))
+
+    open_survey =
+      if open_survey_id do
+        survey = Repo.get!(Survey, open_survey_id)
+        survey_with_progress(survey, Map.get(rows, survey.id, []), me_file_id)
+      end
+
+    %{categories: categories, open_survey: open_survey}
   end
 
-  defp add_survey_question_ids(category) do
-    surveys_with_ids =
-      category
-      |> Map.get(:surveys)
-      |> Enum.map(fn survey ->
-        pairs = survey_question_rows(survey.id)
+  def get_survey_with_progress!(survey_id, me_file_id) do
+    survey = Repo.get!(Survey, survey_id)
+    rows = me_file_id |> progress_query(survey.id) |> Repo.all()
+    survey_with_progress(survey, rows, me_file_id)
+  end
 
-        survey
-        |> Map.put(:survey_question_ids, Enum.map(pairs, &elem(&1, 0)))
-        |> Map.put(:trait_ids, pairs |> Enum.map(&elem(&1, 1)) |> Enum.uniq())
+  defp survey_with_progress(survey, rows, me_file_id) do
+    {trait_ids, stats} = summarize_progress(rows)
+    visible = Enum.filter(rows, &(&1.applicable? or &1.answered?))
+    tags = saved_survey_tags(me_file_id, Enum.map(visible, & &1.parent_id))
+
+    parent_traits =
+      visible
+      |> Enum.sort_by(&{&1.display_order, &1.name, &1.parent_id})
+      |> Enum.map(fn row ->
+        {row.parent_id, row.name, row.display_order, Map.get(tags, row.parent_id, [])}
       end)
 
-    Map.put(category, :surveys, surveys_with_ids)
+    %{
+      id: survey.id,
+      name: survey.name,
+      parent_traits: parent_traits,
+      trait_ids: trait_ids,
+      survey_stats: stats
+    }
   end
 
-  defp survey_question_rows(survey_id) do
-    from(sqs in "survey_question_surveys",
-      join: sq in SurveyQuestion,
-      on: sq.id == sqs.survey_question_id,
-      where: sqs.survey_id == ^survey_id,
-      select: {sq.id, sq.trait_id}
-    )
-    |> Repo.all()
-  end
-
-  defp add_survey_stats(category, answered_survey_question_ids) do
-    surveys_with_stats =
-      category
-      |> Map.get(:surveys)
-      |> Enum.map(fn survey ->
-        survey_question_ids = Map.get(survey, :survey_question_ids, [])
-        total = length(survey_question_ids)
-
-        answered =
-          if total == 0 do
-            0
-          else
-            Enum.count(survey_question_ids, fn id -> id in answered_survey_question_ids end)
-          end
-
-        Map.put(survey, :survey_stats, {answered, total})
-      end)
+  defp add_category_progress(category, rows) do
+    surveys =
+      for survey <- category.surveys,
+          {trait_ids, {_answered, total} = stats} <-
+            [summarize_progress(Map.get(rows, survey.id, []))],
+          total > 0 do
+        Map.merge(survey, %{trait_ids: trait_ids, survey_stats: stats})
+      end
 
     {answered_total, question_total} =
-      Enum.reduce(surveys_with_stats, {0, 0}, fn survey, {acc_answered, acc_total} ->
-        case Map.get(survey, :survey_stats) do
-          {a, t} when is_integer(a) and is_integer(t) -> {acc_answered + a, acc_total + t}
-          _ -> {acc_answered, acc_total}
-        end
+      Enum.reduce(surveys, {0, 0}, fn %{survey_stats: {answered, total}}, {a, t} ->
+        {a + answered, t + total}
       end)
 
     percent_complete =
-      if question_total == 0 do
-        0
-      else
-        trunc(answered_total / question_total * 100)
-      end
+      if question_total == 0, do: 0, else: div(answered_total * 100, question_total)
 
     category
-    |> Map.put(:surveys, surveys_with_stats)
+    |> Map.put(:surveys, surveys)
     |> Map.put(:category_stats, {answered_total, question_total, percent_complete})
+  end
+
+  defp summarize_progress(rows) do
+    applicable = Enum.filter(rows, & &1.applicable?)
+
+    {Enum.map(applicable, & &1.parent_id),
+     {Enum.count(applicable, & &1.answered?), length(applicable)}}
+  end
+
+  defp progress_query(me_file_id, survey_id \\ nil) do
+    membership =
+      from link in SurveyQuestionSurvey,
+        join: question in SurveyQuestion,
+        on: question.id == link.survey_question_id,
+        group_by: [link.survey_id, question.trait_id],
+        select: %{
+          survey_id: link.survey_id,
+          parent_id: question.trait_id,
+          display_order: min(link.display_order)
+        }
+
+    membership =
+      if survey_id,
+        do: where(membership, [link], link.survey_id == ^survey_id),
+        else: membership
+
+    saved_parents =
+      from tag in MeFileTag,
+        join: trait in Trait,
+        on: trait.id == tag.trait_id,
+        where: tag.me_file_id == ^me_file_id,
+        distinct: true,
+        select: %{parent_id: coalesce(trait.parent_trait_id, trait.id)}
+
+    applicable = TraitApplicability.predicate(me_file_id)
+
+    from member in subquery(membership),
+      join: parent in Trait,
+      as: :applicable_parent,
+      on: parent.id == member.parent_id and is_nil(parent.parent_trait_id),
+      left_join: saved in subquery(saved_parents),
+      on: saved.parent_id == parent.id,
+      select: %{
+        survey_id: member.survey_id,
+        parent_id: member.parent_id,
+        display_order: member.display_order,
+        name: parent.trait_name,
+        answered?: not is_nil(saved.parent_id)
+      },
+      select_merge: ^%{applicable?: applicable}
+  end
+
+  defp saved_survey_tags(_me_file_id, []), do: %{}
+
+  defp saved_survey_tags(me_file_id, parent_ids) do
+    from(tag in MeFileTag,
+      join: trait in Trait,
+      on: trait.id == tag.trait_id,
+      where:
+        tag.me_file_id == ^me_file_id and coalesce(trait.parent_trait_id, trait.id) in ^parent_ids,
+      select:
+        {coalesce(trait.parent_trait_id, trait.id),
+         {trait.id,
+          fragment(
+            "CASE WHEN ? IS NULL THEN ? ELSE ? END",
+            trait.parent_trait_id,
+            tag.tag_value,
+            trait.trait_name
+          ), trait.display_order}}
+    )
+    |> Repo.all()
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Map.new(fn {id, tags} ->
+      {id, Enum.sort_by(tags, fn {_, name, order} -> {order, name} end)}
+    end)
   end
 
   def list_survey_answers do
@@ -227,27 +292,5 @@ defmodule Qlarius.YouData.Surveys do
     |> Repo.all()
     |> Enum.uniq_by(fn {id, _name, _sqs_order} -> id end)
     |> Enum.sort_by(fn {_id, _name, display_order} -> display_order end)
-  end
-
-  def parent_traits_for_survey_with_tags(survey_id, me_file_id) do
-    alias Qlarius.YouData.MeFiles
-
-    parent_traits_for_survey_ordered(survey_id)
-    |> Enum.map(fn {id, name, display_order} ->
-      tags =
-        MeFiles.existing_tags_per_parent_trait(me_file_id, id)
-        |> Enum.map(fn mt ->
-          # Match the pattern from add_tags_to_parent_traits
-          if mt.trait.parent_trait do
-            {mt.trait.id, mt.trait.trait_name, mt.trait.display_order}
-          else
-            {mt.trait.id, mt.tag_value, mt.trait.display_order}
-          end
-        end)
-        |> Enum.sort_by(fn {_id, name, display_order} -> [display_order, name] end)
-
-      {id, name, display_order, tags}
-    end)
-    |> Enum.sort_by(fn {_id, name, display_order, _tags} -> [display_order, name] end)
   end
 end

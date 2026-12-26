@@ -6,6 +6,8 @@ defmodule Qlarius.YouData.Traits.TraitRelationship do
       stored smaller id first. Read by MeFile data quality.
     * `requires` — holding `trait` usually means holding `related_trait`.
       Directed. Read by MeFile data quality.
+    * `prerequisite` — a question on `trait` applies when any linked
+      `related_trait` answer is saved. Directed from question to answer.
     * `excludes` — a marketer who targets `trait` will (hard) or may (soft)
       want to keep out people holding `related_trait`. Directed: "Burgers
       excludes Vegan" says nothing about a vegan restaurant, which may happily
@@ -18,7 +20,7 @@ defmodule Qlarius.YouData.Traits.TraitRelationship do
 
   alias Qlarius.YouData.Traits.Trait
 
-  @kinds ~w(conflicts requires excludes)
+  @kinds ~w(conflicts requires excludes prerequisite)
   @severities ~w(hard soft)
 
   schema "trait_relationships" do
@@ -54,7 +56,7 @@ defmodule Qlarius.YouData.Traits.TraitRelationship do
     )
   end
 
-  def directed?(%{kind: kind}), do: kind in ["requires", "excludes"]
+  def directed?(%{kind: kind}), do: kind in ["requires", "excludes", "prerequisite"]
 
   # Requires stays a yellow miss and does not use severity. A blank conflict or
   # excludes severity is hard.
@@ -66,7 +68,7 @@ defmodule Qlarius.YouData.Traits.TraitRelationship do
           _ -> changeset
         end
 
-      "requires" ->
+      kind when kind in ["requires", "prerequisite"] ->
         put_change(changeset, :severity, "hard")
 
       _ ->

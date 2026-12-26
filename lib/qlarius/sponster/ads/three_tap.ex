@@ -36,6 +36,8 @@ defmodule Qlarius.Sponster.Ads.ThreeTap do
                {:reuse, existing}
 
              :allow ->
+               CollectGuard.check_live_eligibility!(locked_offer)
+
                case insert_and_bill_banner(locked_offer, phase, recipient, split_amount, ip, url) do
                  {:ok, ad_event} -> {:created, ad_event}
                  {:error, reason} -> Repo.rollback(reason)
@@ -74,6 +76,8 @@ defmodule Qlarius.Sponster.Ads.ThreeTap do
                {:reuse, existing}
 
              nil ->
+               CollectGuard.check_live_eligibility!(locked_offer)
+
                case insert_and_bill_jump(locked_offer, recipient, split_amount, ip, url) do
                  {:ok, ad_event} -> {:created, ad_event}
                  {:error, reason} -> Repo.rollback(reason)

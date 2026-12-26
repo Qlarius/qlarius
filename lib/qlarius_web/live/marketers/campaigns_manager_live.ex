@@ -342,6 +342,9 @@ defmodule QlariusWeb.Live.Marketers.CampaignsManagerLive do
         {:error, %Ecto.Changeset{}} ->
           {:noreply, put_flash(socket, :error, "Failed to create campaign")}
 
+        {:error, {:target_prerequisite_violation, details}} ->
+          {:noreply, targeting_error(socket, details)}
+
         {:error, {:age_gate_violation, details}} ->
           {:noreply,
            put_flash(socket, :error, Qlarius.Sponster.Campaigns.AgeGate.format_error(details))}
@@ -441,6 +444,9 @@ defmodule QlariusWeb.Live.Marketers.CampaignsManagerLive do
            |> put_flash(:info, "Campaign reactivated successfully")
            |> assign_campaigns_data()}
 
+        {:error, {:target_prerequisite_violation, details}} ->
+          {:noreply, targeting_error(socket, details)}
+
         {:error, {:age_gate_violation, details}} ->
           {:noreply,
            put_flash(socket, :error, Qlarius.Sponster.Campaigns.AgeGate.format_error(details))}
@@ -471,6 +477,9 @@ defmodule QlariusWeb.Live.Marketers.CampaignsManagerLive do
            socket
            |> put_flash(:info, flash_message)
            |> assign_campaigns_data()}
+
+        {:error, {:target_prerequisite_violation, details}} ->
+          {:noreply, targeting_error(socket, details)}
 
         {:error, {:age_gate_violation, details}} ->
           {:noreply,
@@ -503,6 +512,9 @@ defmodule QlariusWeb.Live.Marketers.CampaignsManagerLive do
              socket
              |> put_flash(:info, flash_message)
              |> assign_campaigns_data()}
+
+          {:error, {:target_prerequisite_violation, details}} ->
+            {:noreply, targeting_error(socket, details)}
 
           {:error, {:age_gate_violation, details}} ->
             {:noreply,
@@ -688,6 +700,14 @@ defmodule QlariusWeb.Live.Marketers.CampaignsManagerLive do
     else
       {:noreply, socket}
     end
+  end
+
+  defp targeting_error(socket, details) do
+    put_flash(
+      socket,
+      :error,
+      Qlarius.Sponster.Campaigns.TargetPrerequisites.format_error(details)
+    )
   end
 
   defp blank_edit_form do
@@ -1696,8 +1716,7 @@ defmodule QlariusWeb.Live.Marketers.CampaignsManagerLive do
                 !row.done? && row.times > 0 && "bg-info"
               ]}
               style={"width: #{bar_width(row.people, @peak)}%"}
-            >
-            </span>
+            ></span>
           </span>
           <span class="text-right">
             <span class="font-semibold">{row.people}</span>

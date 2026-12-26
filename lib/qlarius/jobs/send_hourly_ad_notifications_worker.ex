@@ -2,15 +2,10 @@ defmodule Qlarius.Jobs.SendHourlyAdNotificationsWorker do
   use Oban.Worker, queue: :default, max_attempts: 3
 
   require Logger
-  import Ecto.Query
-
   alias Qlarius.DateTime, as: QlariusDateTime
   alias Qlarius.Notifications
   alias Qlarius.Qai.Messaging
   alias Qlarius.Qai.Messaging.Connection
-  alias Qlarius.Repo
-  alias Qlarius.Sponster.Campaigns.CampaignFilters
-  alias Qlarius.Sponster.Offer
   alias Qlarius.Sponster.Offers
 
   @impl Oban.Worker
@@ -103,13 +98,15 @@ defmodule Qlarius.Jobs.SendHourlyAdNotificationsWorker do
          me_file: me_file,
          is_proxy?: is_proxy?
        }) do
-    active_offers = get_active_offers(me_file.id)
-    ad_count = length(active_offers)
+    amounts = Offers.list_current_offer_amounts(me_file.id)
+    ad_count = length(amounts)
 
     if ad_count == 0 do
       {:ok, :no_ads}
     else
-      total_value = Offers.total_active_offer_amount(me_file) || Decimal.new(0)
+      total_value =
+        amounts |> Enum.reject(&is_nil/1) |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
+
       total_value_float = Decimal.to_float(total_value)
       opts = if is_proxy?, do: [proxy_alias: active_user.alias], else: []
 
@@ -121,18 +118,5 @@ defmodule Qlarius.Jobs.SendHourlyAdNotificationsWorker do
         opts
       )
     end
-  end
-
-  defp get_active_offers(me_file_id) do
-    now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
-
-    from(o in Offer,
-      join: c in assoc(o, :campaign),
-      as: :campaign,
-      where: o.me_file_id == ^me_file_id and o.is_current == true,
-      order_by: [desc: o.offer_amt]
-    )
-    |> CampaignFilters.live_now(now)
-    |> Repo.all()
   end
 end

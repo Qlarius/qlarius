@@ -299,12 +299,12 @@ defmodule Qlarius.YouData.TraitDesign do
         )
         |> Enum.reject(&MapSet.member?(kept_ids, &1))
 
-      Enum.each(stale_ids, fn id ->
-        trait = Repo.get!(Trait, id)
-        {:ok, _} = TraitManager.deactivate_trait(scope, trait)
+      Enum.reduce_while(stale_ids, {:ok, stale_ids}, fn id, result ->
+        case TraitManager.deactivate_trait(scope, Repo.get!(Trait, id)) do
+          {:ok, _} -> {:cont, result}
+          {:error, _} = error -> {:halt, error}
+        end
       end)
-
-      {:ok, stale_ids}
     else
       {:ok, []}
     end
@@ -449,6 +449,7 @@ defmodule Qlarius.YouData.TraitDesign do
       builder_headline: parent.builder_headline,
       builder_description: parent.builder_description,
       builder_enabled: parent.builder_enabled,
+      prerequisite_for_targeting: parent.prerequisite_for_targeting,
       exclusive_child_ids: Qlarius.YouData.TraitRelationships.exclusive_child_ids(parent.id),
       survey_question: question_json(Map.get(parent, :survey_question)),
       children: Enum.map(parent.child_traits || [], &child_json/1),

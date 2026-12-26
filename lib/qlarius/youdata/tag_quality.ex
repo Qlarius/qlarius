@@ -15,6 +15,7 @@ defmodule Qlarius.YouData.TagQuality do
   alias Qlarius.YouData.MeFiles.MeFile
   alias Qlarius.YouData.MeFiles.MeFileTag
   alias Qlarius.YouData.QualityConfirmations
+  alias Qlarius.YouData.TraitApplicability
   alias Qlarius.YouData.Traits.Trait
   alias Qlarius.YouData.Traits.TraitRelationship
 
@@ -32,6 +33,7 @@ defmodule Qlarius.YouData.TagQuality do
     relationships = relationships(MapSet.to_list(presence) ++ parent_ids)
     names = names_for(relationships, parents, rows)
     confirmed = QualityConfirmations.prepare(me_file_id, now)
+    missing = missing_prerequisites(me_file_id, relationships, presence)
 
     Enum.reduce(by_parent, %{}, fn {parent_id, parent_rows}, acc ->
       parent = Map.get(parents, parent_id)
@@ -69,6 +71,7 @@ defmodule Qlarius.YouData.TagQuality do
               confirmed.conflicts
             )
           )
+          |> Kernel.++(Map.get(missing, parent_id, []))
           |> collapse_confirmed()
 
         Map.put(acc, parent_id, %{status: status(reasons, parent_rows), reasons: reasons})
@@ -77,6 +80,48 @@ defmodule Qlarius.YouData.TagQuality do
       end
     end)
     |> put_birthdate(me_file_id)
+  end
+
+  defp missing_prerequisites(me_file_id, relationships, presence) do
+    conditional =
+      for %{kind: "prerequisite", trait_id: id} <- relationships, id in presence, do: id
+
+    applicable = TraitApplicability.allowed_parent_ids(me_file_id, conditional)
+    missing = conditional |> Enum.uniq() |> Enum.reject(&(&1 in applicable))
+
+    editors =
+      if missing == [] do
+        %{}
+      else
+        from(r in TraitRelationship,
+          join: answer in Trait,
+          on: answer.id == r.related_trait_id,
+          join: parent in Trait,
+          on: parent.id == answer.parent_trait_id,
+          where: r.kind == "prerequisite" and r.trait_id in ^missing,
+          where:
+            answer.is_active and not answer.is_skipped_tag and parent.is_active and
+              is_nil(parent.parent_trait_id) and parent.id != r.trait_id,
+          order_by: [asc: r.trait_id, asc: r.id],
+          distinct: r.trait_id,
+          select: {r.trait_id, %{id: parent.id, name: parent.trait_name}}
+        )
+        |> Repo.all()
+        |> Map.new()
+      end
+
+    Map.new(missing, fn id ->
+      editor = editors[id]
+
+      text =
+        if editor do
+          "This tag is still saved but doesn’t count toward progress. Review #{editor.name} or remove this answer if it’s out of date."
+        else
+          "This tag is still saved but doesn’t count toward progress. Remove this answer if it’s out of date."
+        end
+
+      {id, [reason(:red, :prerequisite, text, %{prerequisite_editor: editor})]}
+    end)
   end
 
   defp put_birthdate(quality, me_file_id) do

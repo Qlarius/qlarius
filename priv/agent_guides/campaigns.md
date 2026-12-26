@@ -263,14 +263,13 @@ Build groups before targets. A target never creates groups for you.
 ## Targets
 
 Bands are built bullseye outward. The bullseye holds every group. Each entry
-in `drop_order` peels that one group off to form the next, wider band. The
-last remaining group is the widest. Create the bullseye groups first so its
-band id is smallest: bids pay the tightest band the most.
+in `drop_order` removes one group, or a list of groups together, to form the
+next, wider band. Bids pay the tightest band the most.
 
 - `POST /api/admin/targets/builds` body:
   `{api_ref, marketer_id or creator_id, title, bullseye: [group ids],
-  drop_order: [group ids], dry_run?, on_existing?}`.
-  `drop_order` ids must be in the bullseye, and each step drops exactly one.
+  drop_order: [group id or list of group ids], dry_run?, on_existing?}`.
+  `drop_order` ids must be in the bullseye and cannot be dropped twice.
   The response includes `bands`, each with `trait_group_ids`,
   `include_group_ids`, `anti_group_ids`, `included` (people the include
   groups admit), `removed` (how many of those the anti groups take out), and
@@ -282,6 +281,14 @@ band id is smallest: bids pay the tightest band the most.
   (`422 include_group_required`, so an anti group can never be the last one
   standing), and no answer held by both an include group and an anti group
   on the same band (`422 trait_in_both_roles`, with the trait ids).
+- If a band uses answers to a trait marked **Also require for targeting**,
+  add a separate Include group containing only its qualifying prerequisite
+  answers. Mixing the follow-on and a prerequisite in one group, using an
+  unrelated OR answer in the qualifying group, or putting the trigger in an
+  Anti group or another band does not satisfy the rule. Invalid final bands
+  return `422 target_prerequisite_violation` with `offending_bands`. If a
+  wider band should drop both the follow-on and its prerequisite, put both
+  group ids in one `drop_order` entry.
 - `GET /api/admin/targets?marketer_id=&creator_id=&archived=` and
   `GET /api/admin/targets/:id` return bands, labels, frozen, and campaign
   ids. Each band lists `trait_groups`, `include_groups`, and `anti_groups`.
@@ -291,8 +298,9 @@ band id is smallest: bids pay the tightest band the most.
   the change is cosmetic. Bands, groups, bids, and `frozen` stay as they
   are. The audit action is `target_renamed`. Example:
   `{"title": "Phoenix taco fans", "description": "Bullseye copy", "dry_run": true}`.
-- `POST /api/admin/targets/:id/bands` with `{exclude_trait_group_id}` adds one
-  outer band. `DELETE /api/admin/targets/:id/bands/outermost` removes the
+- `POST /api/admin/targets/:id/bands` with `{exclude_trait_group_id}` or
+  `{exclude_trait_group_ids: [group ids]}` adds one outer band.
+  `DELETE /api/admin/targets/:id/bands/outermost` removes the
   widest band. Both refuse a target a launched campaign still uses.
 - `POST /api/admin/targets/:id/anti_groups` with `{trait_group_id,
   band_ids?, dry_run?}` attaches an existing Anti-Trait Group (same owner, `role`

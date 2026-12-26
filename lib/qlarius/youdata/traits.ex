@@ -568,6 +568,19 @@ defmodule Qlarius.YouData.Traits do
         %{}
       end
 
+    prerequisite_ids =
+      if include_relationships do
+        from(r in Qlarius.YouData.Traits.TraitRelationship,
+          where: r.kind == "prerequisite" and r.trait_id in ^parent_ids,
+          order_by: r.id,
+          select: {r.trait_id, r.related_trait_id}
+        )
+        |> Repo.all()
+        |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+      else
+        %{}
+      end
+
     children =
       if child_ids == [] do
         %{}
@@ -620,6 +633,9 @@ defmodule Qlarius.YouData.Traits do
             |> Map.put(:expired_days, meta && meta.expired_days)
             |> Map.put(:skip_exempt, meta && meta.skip_exempt)
             |> Map.put(:nudge_text, meta && meta.nudge_text)
+            |> Map.put(:builder_headline, meta && meta.builder_headline)
+            |> Map.put(:builder_enabled, meta && meta.builder_enabled)
+            |> Map.put(:prerequisite_for_targeting, meta && meta.prerequisite_for_targeting)
             |> Map.put(:survey_question, catalog_question(meta && meta.survey_question))
             |> Map.put(
               :active_survey_ids,
@@ -628,7 +644,9 @@ defmodule Qlarius.YouData.Traits do
             |> Map.put(:children, kids)
 
           if include_relationships do
-            Map.put(parent, :exclusive_child_ids, Map.get(exclusive_ids, parent.id, []))
+            parent
+            |> Map.put(:exclusive_child_ids, Map.get(exclusive_ids, parent.id, []))
+            |> Map.put(:prerequisite_answer_ids, Map.get(prerequisite_ids, parent.id, []))
           else
             parent
           end

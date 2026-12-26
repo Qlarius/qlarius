@@ -50,6 +50,23 @@ defmodule Qlarius.YouData.TagRecommendationsTest do
   end
 
   describe "suggestions/2" do
+    test "a Very personal prerequisite is private to Guided", %{
+      me_file: me_file,
+      category: category
+    } do
+      identity = topic!(category, "Identity", %{sensitivity_score: 2})
+      answer = option!(identity, "Identity answer")
+      follow_on = topic!(category, "Clothing size")
+      relate!(follow_on, answer, "prerequisite")
+
+      refute follow_on.id in ids(me_file, private_builder: true)
+      insert_tag!(me_file, answer, answer.trait_name)
+
+      assert follow_on.id in ids(me_file, private_builder: true)
+      refute follow_on.id in ids(me_file)
+      refute follow_on.id in ids(me_file, private_builder: true, grant: %{scope: %{}})
+    end
+
     test "leaves out answered, skipped, inactive, orphaned, sensitive and unanswerable traits",
          %{me_file: me_file, category: category} do
       open = topic!(category, "Commute")

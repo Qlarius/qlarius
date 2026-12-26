@@ -1,5 +1,5 @@
 defmodule QlariusWeb.SponsterRecipientSurface do
-  import Phoenix.Component, only: [assign: 3]
+  import Phoenix.Component, only: [assign: 3, update: 3]
   import Phoenix.LiveView, only: [put_flash: 3, push_event: 3]
 
   alias Qlarius.Accounts.Scope
@@ -542,15 +542,19 @@ defmodule QlariusWeb.SponsterRecipientSurface do
   defp do_handle_event("open_video_ad", %{"offer_id" => offer_id}, socket) do
     offer_id = String.to_integer(offer_id)
 
-    {offer, _rate} =
-      Enum.find(socket.assigns.video_offers, fn {o, _r} -> o.id == offer_id end)
-
-    socket
-    |> assign(:current_video_offer, offer)
-    |> assign(:show_video_player, true)
-    |> assign(:video_watched_complete, false)
-    |> assign(:show_replay_button, false)
-    |> assign(:show_collection_drawer, false)
+    with {offer, _rate} <-
+           Enum.find(socket.assigns.video_offers, fn {o, _r} -> o.id == offer_id end),
+         true <- Offers.still_available?(offer) do
+      socket
+      |> assign(:current_video_offer, offer)
+      |> assign(:show_video_player, true)
+      |> assign(:video_watched_complete, false)
+      |> assign(:show_replay_button, false)
+      |> assign(:show_collection_drawer, false)
+    else
+      _ ->
+        update(socket, :video_offers, &Enum.reject(&1, fn {o, _} -> o.id == offer_id end))
+    end
   end
 
   defp do_handle_event("close_video_player", _params, socket) do

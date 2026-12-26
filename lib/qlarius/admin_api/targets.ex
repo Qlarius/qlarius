@@ -19,6 +19,7 @@ defmodule Qlarius.AdminApi.Targets do
     Target,
     TargetBand,
     TargetBandTraitGroup,
+    TargetPrerequisites,
     Targets,
     TraitGroup
   }
@@ -40,20 +41,30 @@ defmodule Qlarius.AdminApi.Targets do
   end
 
   def build(scope, params, opts) do
+    TargetPrerequisites.transaction(fn -> build_locked(scope, params, opts) end)
+  end
+
+  defp build_locked(scope, params, opts) do
     with :ok <- require_ref(params["api_ref"]),
          {:ok, owner} <- owner(params),
          {:ok, groups} <- load_groups(params["bullseye"], owner),
          {:ok, planned} <- plan(groups, params["drop_order"] || []) do
-      bands = Enum.map(planned, &band_plan/1)
       existing = Repo.get_by(Target, api_ref: params["api_ref"])
 
       cond do
         opts[:dry_run] && is_nil(existing) ->
-          {:ok, %{result: "would_create", bands: bands, target: nil}}
+          with :ok <- check_planned_bands(nil, planned) do
+            {:ok, %{result: "would_create", bands: Enum.map(planned, &band_plan/1), target: nil}}
+          end
 
         opts[:dry_run] && same_owner?(existing, owner) ->
-          with :ok <- check_planned_age_gate(existing, planned) do
-            {:ok, %{result: "would_update", bands: bands, target: present(existing)}}
+          with :ok <- check_planned_bands(existing, planned) do
+            {:ok,
+             %{
+               result: "would_update",
+               bands: Enum.map(planned, &band_plan/1),
+               target: present(existing)
+             }}
           end
 
         existing && !same_owner?(existing, owner) ->
@@ -101,9 +112,9 @@ defmodule Qlarius.AdminApi.Targets do
     end
   end
 
-  def add_band(target, trait_group_id) do
+  def add_band(target, trait_group_ids) do
     with :ok <- editable(target) do
-      Targets.create_outer_band(target.id, int(trait_group_id))
+      Targets.create_outer_band(target.id, List.wrap(trait_group_ids) |> Enum.map(&int/1))
     end
   end
 
@@ -121,12 +132,11 @@ defmodule Qlarius.AdminApi.Targets do
         copy_structure(target, dest, params)
       else
         case Targets.clone_across_orgs(scope, target, dest,
-               title: params["title"] || target.title
+               title: params["title"] || target.title,
+               api_ref: params["api_ref"]
              ) do
           {:ok, clone} ->
-            with {:ok, clone} <- Targets.update_target(clone, %{"api_ref" => params["api_ref"]}) do
-              {:ok, present(clone)}
-            end
+            {:ok, present(clone)}
 
           {:error, reason} ->
             {:error, reason}
@@ -179,7 +189,8 @@ defmodule Qlarius.AdminApi.Targets do
       }
       |> Map.merge(owner_attrs(owner))
 
-    with {:ok, target} <- Targets.create_target(attrs),
+    with :ok <- check_planned_bands(nil, planned),
+         {:ok, target} <- Targets.create_target(attrs),
          :ok <- write_bands(target, planned) do
       {:ok, %{result: "created", target: present(target), bands: Enum.map(planned, &band_plan/1)}}
     end
@@ -187,7 +198,7 @@ defmodule Qlarius.AdminApi.Targets do
 
   defp rebuild(target, planned, params) do
     with :ok <- editable(target),
-         :ok <- check_planned_age_gate(target, planned),
+         :ok <- check_planned_bands(target, planned),
          {:ok, target} <-
            Targets.update_target(target, Map.take(params, ["title", "description"])),
          :ok <- clear_bands(target),
@@ -196,48 +207,51 @@ defmodule Qlarius.AdminApi.Targets do
     end
   end
 
-  defp check_planned_age_gate(target, planned) do
+  defp check_planned_bands(target, planned) do
+    target_id = target && target.id
+
     planned_bands =
       planned
       |> Enum.with_index()
       |> Enum.map(fn {groups, idx} ->
-        %{id: nil, is_bullseye: if(idx == 0, do: "1", else: "0"), trait_groups: groups}
+        %{
+          id: nil,
+          target_id: target_id,
+          is_bullseye: if(idx == 0, do: "1", else: "0"),
+          trait_groups: groups
+        }
       end)
 
-    AgeGate.check_campaigns_using_target(target.id, planned_bands)
-  end
-
-  defp write_bands(target, [bullseye | rest]) do
-    with {:ok, band} <- Targets.create_bullseye_band(target.id),
-         :ok <- attach(band.id, bullseye),
-         :ok <- drop_rest(target.id, rest, bullseye) do
-      :ok
+    with :ok <- TargetPrerequisites.validate_bands(planned_bands) do
+      if target_id, do: AgeGate.check_campaigns_using_target(target_id, planned_bands), else: :ok
     end
   end
 
-  defp drop_rest(_target_id, [], _previous), do: :ok
+  defp write_bands(target, planned) do
+    Enum.each(Enum.with_index(planned), fn {groups, index} ->
+      band =
+        %TargetBand{}
+        |> TargetBand.changeset(%{
+          target_id: target.id,
+          is_bullseye: if(index == 0, do: "1", else: "0")
+        })
+        |> Repo.insert!()
 
-  defp drop_rest(target_id, [band | rest], previous) do
-    dropped = Enum.map(previous, & &1.id) -- Enum.map(band, & &1.id)
-
-    case dropped do
-      [trait_group_id] ->
-        with {:ok, _} <- Targets.create_outer_band(target_id, trait_group_id) do
-          drop_rest(target_id, rest, band)
-        end
-
-      _ ->
-        {:error, :band_drop_mismatch}
-    end
-  end
-
-  defp attach(band_id, groups) do
-    Enum.reduce_while(groups, :ok, fn group, :ok ->
-      case Targets.add_trait_group_to_band(band_id, group.id) do
-        {:ok, _} -> {:cont, :ok}
-        {:error, reason} -> {:halt, {:error, reason}}
-      end
+      write_band_links(band.id, groups)
     end)
+
+    :ok
+  end
+
+  defp write_band_links(band_id, groups) do
+    now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+
+    rows =
+      Enum.map(groups, fn group ->
+        %{target_band_id: band_id, trait_group_id: group.id, created_at: now, updated_at: now}
+      end)
+
+    if rows != [], do: Repo.insert_all(TargetBandTraitGroup, rows)
   end
 
   defp clear_bands(target) do
@@ -253,6 +267,10 @@ defmodule Qlarius.AdminApi.Targets do
   end
 
   defp copy_structure(target, dest, params) do
+    TargetPrerequisites.transaction(fn -> copy_structure_locked(target, dest, params) end)
+  end
+
+  defp copy_structure_locked(target, dest, params) do
     attrs =
       %{
         "title" => params["title"] || "#{target.title} copy",
@@ -261,10 +279,11 @@ defmodule Qlarius.AdminApi.Targets do
       }
       |> Map.merge(owner_attrs(dest))
 
-    with {:ok, clone} <- Targets.create_target(attrs) do
-      now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+    bands = Targets.get_bands_for_target(target.id)
 
-      Enum.each(Targets.get_bands_for_target(target.id), fn band ->
+    with :ok <- TargetPrerequisites.validate_bands(bands),
+         {:ok, clone} <- Targets.create_target(attrs) do
+      Enum.each(bands, fn band ->
         {:ok, copied} =
           %TargetBand{}
           |> TargetBand.changeset(%{
@@ -274,35 +293,29 @@ defmodule Qlarius.AdminApi.Targets do
           })
           |> Repo.insert()
 
-        rows =
-          Enum.map(band.trait_groups, fn group ->
-            %{
-              target_band_id: copied.id,
-              trait_group_id: group.id,
-              created_at: now,
-              updated_at: now
-            }
-          end)
-
-        Repo.insert_all(TargetBandTraitGroup, rows)
+        write_band_links(copied.id, band.trait_groups)
       end)
 
       {:ok, present(clone)}
     end
   end
 
-  defp plan(groups, drop_order) do
+  defp plan(groups, drop_order) when is_list(drop_order) do
     by_id = Map.new(groups, &{&1.id, &1})
-    drop_ids = Enum.map(drop_order, &int/1)
+    drops = Enum.map(drop_order, fn step -> Enum.map(List.wrap(step), &int/1) end)
+    drop_ids = List.flatten(drops)
 
     cond do
       Enum.any?(drop_ids, &(not Map.has_key?(by_id, &1))) ->
         {:error, :drop_not_in_bullseye}
 
+      length(Enum.uniq(drop_ids)) != length(drop_ids) or [] in drops ->
+        {:error, :band_drop_mismatch}
+
       true ->
         {planned, _} =
-          Enum.reduce(drop_ids, {[groups], groups}, fn drop_id, {acc, current} ->
-            next = Enum.reject(current, &(&1.id == drop_id))
+          Enum.reduce(drops, {[groups], groups}, fn step, {acc, current} ->
+            next = Enum.reject(current, &(&1.id in step))
             {acc ++ [next], next}
           end)
 
@@ -321,6 +334,8 @@ defmodule Qlarius.AdminApi.Targets do
         end
     end
   end
+
+  defp plan(_groups, _drop_order), do: {:error, :band_drop_mismatch}
 
   # Include groups attach before Anti-Trait Groups so a band is never anti-only
   # mid-build.
@@ -346,7 +361,8 @@ defmodule Qlarius.AdminApi.Targets do
         {:error, :trait_group_not_available}
 
       true ->
-        {:ok, Enum.map(ids, &Map.fetch!(found, &1))}
+        groups = groups |> Repo.preload(:traits) |> Map.new(&{&1.id, &1})
+        {:ok, Enum.map(Enum.uniq(ids), &Map.fetch!(groups, &1))}
     end
   end
 
@@ -478,8 +494,7 @@ defmodule Qlarius.AdminApi.Targets do
   end
 
   defp present(target) do
-    target = Repo.preload(target, [target_bands: [trait_groups: :traits]], force: true)
-    bands = Targets.get_bands_for_target(target.id)
+    bands = Targets.get_bands_for_target(target.id, groups_only: true)
 
     %{
       id: target.id,

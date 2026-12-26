@@ -2,6 +2,8 @@ defmodule Qlarius.YouData.TraitManager do
   import Ecto.Query, warn: false
 
   alias Qlarius.Repo
+  alias Qlarius.Sponster.Campaigns.TargetPrerequisites
+  alias Qlarius.YouData.TraitRelationships
   alias Qlarius.YouData.TraitAudit
   alias Qlarius.YouData.Traits.{Trait, TraitCategory}
   alias Qlarius.YouData.Surveys.{SurveyQuestion, SurveyAnswer}
@@ -162,9 +164,11 @@ defmodule Qlarius.YouData.TraitManager do
 
   defp save_parent(scope, before, attrs, opts) do
     save = fn ->
-      changeset = before |> Trait.changeset(attrs) |> check_current_score()
+      changeset =
+        before |> Trait.changeset(attrs) |> lock_prerequisite_edits() |> check_current_score()
 
       with {:ok, trait} <- Repo.insert_or_update(changeset),
+           :ok <- validate_targeting_change(changeset, trait),
            :ok <- TraitAudit.record_changes(before, trait, attrs),
            :ok <- sync_child_categories(scope, before, trait),
            {:ok, inserted} <- maybe_ensure_skipped_child(scope, trait, opts) do
@@ -200,6 +204,37 @@ defmodule Qlarius.YouData.TraitManager do
   end
 
   defp check_current_score(changeset), do: changeset
+
+  @prerequisite_fields [
+    :prerequisite_for_targeting,
+    :sensitivity_score,
+    :is_active,
+    :is_skipped_tag,
+    :parent_trait_id
+  ]
+
+  defp prerequisite_change?(changeset),
+    do: Enum.any?(@prerequisite_fields, &Ecto.Changeset.changed?(changeset, &1))
+
+  defp lock_prerequisite_edits(changeset) do
+    if changeset.valid? and prerequisite_change?(changeset), do: TraitRelationships.lock_catalog()
+    changeset
+  end
+
+  defp validate_targeting_change(changeset, trait) do
+    if prerequisite_change?(changeset) do
+      case TargetPrerequisites.validate_catalog_change(trait.id) do
+        :ok ->
+          :ok
+
+        {:error, reason} ->
+          message = TraitRelationships.prerequisite_error_message(reason)
+          {:error, Ecto.Changeset.add_error(changeset, :prerequisite_for_targeting, message)}
+      end
+    else
+      :ok
+    end
+  end
 
   # Children keep the category they were created with unless this copies the
   # parent's new category onto them. MeFile grouping also prefers the parent.
@@ -256,6 +291,8 @@ defmodule Qlarius.YouData.TraitManager do
       trait = Repo.preload(trait, [:child_traits, :survey_question])
 
       Repo.transaction(fn ->
+        protect_prerequisite_triggers([trait.id | Enum.map(trait.child_traits, & &1.id)])
+
         if trait.survey_question do
           Repo.delete_all(
             from sa in SurveyAnswer, where: sa.survey_question_id == ^trait.survey_question.id
@@ -280,12 +317,18 @@ defmodule Qlarius.YouData.TraitManager do
 
     if stats.tags_count == 0 && stats.grps_count == 0 do
       Repo.transaction(fn ->
+        protect_prerequisite_triggers([trait.id])
         Repo.delete_all(from sa in SurveyAnswer, where: sa.trait_id == ^trait.id)
         Repo.delete!(trait)
       end)
     else
       {:error, :has_associations}
     end
+  end
+
+  defp protect_prerequisite_triggers(ids) do
+    TraitRelationships.lock_catalog()
+    if TraitRelationships.prerequisite_trigger?(ids), do: Repo.rollback(:has_associations)
   end
 
   def batch_create_child_traits(scope, %Trait{} = parent_trait, names_text) do
@@ -709,17 +752,18 @@ defmodule Qlarius.YouData.TraitManager do
   defp persist_child_update(scope, trait, attrs) do
     result =
       Repo.transaction(fn ->
+        attrs = Map.put(attrs, "modified_by", scope.true_user.id)
+        changeset = trait |> Trait.changeset(attrs) |> lock_prerequisite_edits()
+
         if setting_skip?(attrs) && trait.parent_trait_id do
           clear_other_skip_flags(scope, trait.parent_trait_id, trait.id)
         end
 
-        attrs = Map.put(attrs, "modified_by", scope.true_user.id)
-
-        case trait |> Trait.changeset(attrs) |> Repo.update() do
-          {:ok, updated} ->
-            TraitAudit.record_changes(trait, updated, attrs)
-            updated
-
+        with {:ok, updated} <- Repo.update(changeset),
+             :ok <- validate_targeting_change(changeset, updated) do
+          TraitAudit.record_changes(trait, updated, attrs)
+          updated
+        else
           {:error, changeset} ->
             Repo.rollback(changeset)
         end

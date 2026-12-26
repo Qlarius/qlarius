@@ -12,6 +12,7 @@ defmodule Qlarius.AdminApi.TraitGroups do
   alias Qlarius.AdminApi.Idempotent
   alias Qlarius.Repo
   alias Qlarius.Sponster.Campaigns.{AgeGate, AudienceBuilder, TargetBandTraitGroup, TraitGroup}
+  alias Qlarius.Sponster.Campaigns.TargetPrerequisites
   alias Qlarius.YouData.Traits
   alias Qlarius.YouData.Traits.Trait
 
@@ -36,6 +37,10 @@ defmodule Qlarius.AdminApi.TraitGroups do
   end
 
   def create(params, opts) do
+    TargetPrerequisites.transaction(fn -> create_locked(params, opts) end)
+  end
+
+  defp create_locked(params, opts) do
     with {:ok, owner} <- require_owner(params),
          {:ok, trait_ids} <-
            AudienceBuilder.validate_traits(params["parent_trait_id"], params["trait_ids"]) do
@@ -48,7 +53,7 @@ defmodule Qlarius.AdminApi.TraitGroups do
         extra_differences: &trait_difference(&1, trait_ids),
         preview: &preview(&1, owner, trait_ids),
         preview_update: fn group, _attrs, differences ->
-          with :ok <- AgeGate.check_campaigns_using_trait_group(group.id, trait_ids) do
+          with :ok <- validate_membership_change(group.id, trait_ids) do
             {:ok,
              %{
                result: "would_update",
@@ -92,6 +97,10 @@ defmodule Qlarius.AdminApi.TraitGroups do
   end
 
   def change_traits(group, params, opts) do
+    TargetPrerequisites.transaction(fn -> change_traits_locked(group, params, opts) end)
+  end
+
+  defp change_traits_locked(group, params, opts) do
     add = List.wrap(params["add"])
     remove = List.wrap(params["remove"])
 
@@ -105,11 +114,13 @@ defmodule Qlarius.AdminApi.TraitGroups do
         {:error, :trait_group_shared}
 
       true ->
-        current = group |> Repo.preload(:traits) |> Map.fetch!(:traits) |> Enum.map(& &1.id)
+        current =
+          group |> Repo.preload(:traits, force: true) |> Map.fetch!(:traits) |> Enum.map(& &1.id)
+
         trait_ids = (current ++ int_list(add)) -- int_list(remove)
 
         with {:ok, trait_ids} <- AudienceBuilder.validate_traits(nil, trait_ids),
-             :ok <- AgeGate.check_campaigns_using_trait_group(group.id, trait_ids) do
+             :ok <- validate_membership_change(group.id, trait_ids) do
           parent_id = AudienceBuilder.derived_parent_id(trait_ids)
 
           if opts[:dry_run] do
@@ -294,7 +305,7 @@ defmodule Qlarius.AdminApi.TraitGroups do
         {:error, :role_immutable}
 
       true ->
-        with :ok <- AgeGate.check_campaigns_using_trait_group(group.id, trait_ids) do
+        with :ok <- validate_membership_change(group.id, trait_ids) do
           if opts[:dry_run] do
             {:ok, group}
           else
@@ -304,6 +315,12 @@ defmodule Qlarius.AdminApi.TraitGroups do
             end
           end
         end
+    end
+  end
+
+  defp validate_membership_change(group_id, trait_ids) do
+    with :ok <- TargetPrerequisites.validate_group_change(group_id, trait_ids) do
+      AgeGate.check_campaigns_using_trait_group(group_id, trait_ids)
     end
   end
 

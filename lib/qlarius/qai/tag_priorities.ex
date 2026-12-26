@@ -19,6 +19,7 @@ defmodule Qlarius.Qai.TagPriorities do
   alias Qlarius.YouData.Surveys.Survey
   alias Qlarius.YouData.TagRecommendations
   alias Qlarius.YouData.TagRecommendations.Rollout
+  alias Qlarius.YouData.TraitApplicability
 
   @doc """
   Returns the configured onboarding essentials survey ID, or `nil` if unset.
@@ -80,8 +81,10 @@ defmodule Qlarius.Qai.TagPriorities do
     essentials_order = essentials_trait_order(survey_id)
 
     essentials_remaining_count =
-      essentials_order
-      |> Map.keys()
+      TraitApplicability.allowed_parent_ids(me_file_id, Map.keys(essentials_order),
+        protected_triggers: false,
+        scope: grant_scope(opts[:grant])
+      )
       |> Enum.count(fn id -> id not in answered_ids end)
 
     ranked =
@@ -129,6 +132,11 @@ defmodule Qlarius.Qai.TagPriorities do
       traits: traits
     }
   end
+
+  defp grant_scope(%{scope: scope}) when is_map(scope),
+    do: Qlarius.MeCP.Capsules.Scope.from_grant(scope)
+
+  defp grant_scope(_), do: nil
 
   @doc """
   Formats a compact prompt block for `Qai.system_prompt/2` and

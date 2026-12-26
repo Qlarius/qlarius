@@ -6,6 +6,7 @@ defmodule Qlarius.Sponster.Ads.CollectGuard do
   alias Qlarius.Repo
   alias Qlarius.Sponster.AdEvent
   alias Qlarius.Sponster.Offer
+  alias Qlarius.Sponster.Offers
 
   def owned_by_me_file?(%Offer{me_file_id: offer_me_file_id}, me_file_id)
       when is_integer(offer_me_file_id) and is_integer(me_file_id) do
@@ -19,6 +20,10 @@ defmodule Qlarius.Sponster.Ads.CollectGuard do
     |> where([o], o.id == ^offer_id)
     |> lock("FOR UPDATE")
     |> Repo.one!()
+  end
+
+  def check_live_eligibility!(offer) do
+    unless Offers.live_eligible?(offer), do: Repo.rollback(:offer_no_longer_eligible)
   end
 
   def existing_full_funnel_event(offer_id) when is_integer(offer_id) do

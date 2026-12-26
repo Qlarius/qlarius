@@ -28,7 +28,8 @@ defmodule QlariusWeb.Api.Admin.TargetController do
 
   def add_band(conn, %{"id" => id} = params) do
     with {:ok, target} <- load(id),
-         {:ok, band} <- Targets.add_band(target, params["exclude_trait_group_id"]) do
+         exclusions = params["exclude_trait_group_ids"] || params["exclude_trait_group_id"],
+         {:ok, band} <- Targets.add_band(target, exclusions) do
       json(conn, %{result: "created", band_id: band.id})
     else
       {:error, reason} -> Responder.error(conn, reason)

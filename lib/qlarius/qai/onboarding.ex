@@ -35,6 +35,7 @@ defmodule Qlarius.Qai.Onboarding do
   alias Qlarius.Sponster.{Offer, Offers}
   alias Qlarius.System, as: QSystem
   alias Qlarius.YouData.MeFiles.{MeFile, MeFileTag}
+  alias Qlarius.YouData.TraitApplicability
   alias Qlarius.YouData.Traits.Trait
 
   @ordered_steps ~w(initial_ads essentials post_essentials_ads tag_goal_25 notifications referrals install_app)
@@ -117,8 +118,7 @@ defmodule Qlarius.Qai.Onboarding do
     step_statuses = %{
       "initial_ads" => resolve_initial_ads_status(stored_steps, state, live_ads),
       "essentials" => resolve_essentials_status(stored_steps, essentials),
-      "post_essentials_ads" =>
-        resolve_post_essentials_ads_status(stored_steps, essentials),
+      "post_essentials_ads" => resolve_post_essentials_ads_status(stored_steps, essentials),
       "tag_goal_25" => resolve_tag_goal_status(stored_steps, tag_count, tag_goal),
       "notifications" => resolve_notifications_status(stored_steps, web_push_enabled?),
       "referrals" => resolve_referrals_status(stored_steps, referral_count),
@@ -593,7 +593,13 @@ defmodule Qlarius.Qai.Onboarding do
 
     case survey_id do
       id when is_integer(id) ->
-        parent_ids = id |> TagPriorities.essentials_trait_order() |> Map.keys()
+        parent_ids =
+          me_file_id
+          |> TraitApplicability.allowed_parent_ids(
+            Map.keys(TagPriorities.essentials_trait_order(id)),
+            protected_triggers: false
+          )
+          |> MapSet.to_list()
 
         total = length(parent_ids)
 

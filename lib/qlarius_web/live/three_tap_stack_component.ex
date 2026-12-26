@@ -10,6 +10,7 @@ defmodule QlariusWeb.ThreeTapStackComponent do
   import QlariusWeb.OfferHTML
 
   alias Qlarius.Sponster.Ads.{PublisherCredit, ThreeTap}
+  alias Qlarius.Sponster.Offers
   alias QlariusWeb.WalletBalanceSync
   # Commented out unused alias - Component not directly referenced
   # alias Phoenix.Component
@@ -93,8 +94,18 @@ defmodule QlariusWeb.ThreeTapStackComponent do
   def handle_event("click-offer", %{"offer-id" => offer_id} = _params, socket) do
     offer_id = String.to_integer(offer_id)
 
-    {offer, phase} = Enum.find(socket.assigns.active_offers, fn {o, _p} -> o.id == offer_id end)
+    with {offer, phase} <-
+           Enum.find(socket.assigns.active_offers, fn {o, _p} -> o.id == offer_id end),
+         true <- Offers.still_available?(offer) do
+      advance_offer(socket, offer, phase)
+    else
+      _ ->
+        {:noreply,
+         update(socket, :active_offers, &Enum.reject(&1, fn {o, _} -> o.id == offer_id end))}
+    end
+  end
 
+  defp advance_offer(socket, offer, phase) do
     # Native tip-only pages keep the creator for InstaTip but pass no host
     # into the ad event, so Sponster's fixed credit is not paid.
     tip_only? = Map.get(socket.assigns, :tip_only, false)

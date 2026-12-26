@@ -12,7 +12,18 @@ defmodule Qlarius.AdminApi.Campaigns do
   alias Qlarius.Sponster.{AdEvent, Offer}
   alias Qlarius.Sponster.Ads.MediaPiece
   alias Qlarius.Sponster.Campaigns
-  alias Qlarius.Sponster.Campaigns.{AgeGate, Bid, Campaign, MediaRun, MediaSequence, Target, Targets}
+
+  alias Qlarius.Sponster.Campaigns.{
+    AgeGate,
+    Bid,
+    Campaign,
+    MediaRun,
+    MediaSequence,
+    Target,
+    Targets
+  }
+
+  alias Qlarius.Sponster.Campaigns.TargetPrerequisites
   alias Qlarius.Wallets.{LedgerEntry, LedgerHeader}
 
   def list(params) do
@@ -34,6 +45,7 @@ defmodule Qlarius.AdminApi.Campaigns do
 
   def create(params, opts) do
     with {:ok, target, sequence, piece} <- linked(params),
+         :ok <- TargetPrerequisites.validate_target(target.id),
          :ok <- AgeGate.check_target_and_sequence(target, sequence),
          bids <- bids_for(target, piece) do
       existing = if params["api_ref"], do: Repo.get_by(Campaign, api_ref: params["api_ref"])
@@ -93,7 +105,8 @@ defmodule Qlarius.AdminApi.Campaigns do
         {:error, :api_ref_immutable}
 
       true ->
-        with :ok <- AgeGate.check_target_and_sequence(proposed_target_id, proposed_sequence_id) do
+        with :ok <- TargetPrerequisites.validate_target(proposed_target_id),
+             :ok <- AgeGate.check_target_and_sequence(proposed_target_id, proposed_sequence_id) do
           if opts[:dry_run] do
             changeset = Campaign.changeset(campaign, params)
 
@@ -291,12 +304,25 @@ defmodule Qlarius.AdminApi.Campaigns do
     bid_ids = Enum.map(campaign.bids, & &1.target_band_id)
 
     cond do
-      campaign.target.target_bands == [] -> {:error, :target_has_no_bands}
-      is_nil(run) -> {:error, :sequence_has_no_run}
-      piece && piece.active != true -> {:error, :media_piece_inactive}
-      piece && piece.ad_category && piece.ad_category.active != true -> {:error, :row_inactive}
-      Enum.any?(band_ids, &(&1 not in bid_ids)) -> {:error, :missing_bids}
-      true -> AgeGate.check_campaign(campaign)
+      campaign.target.target_bands == [] ->
+        {:error, :target_has_no_bands}
+
+      is_nil(run) ->
+        {:error, :sequence_has_no_run}
+
+      piece && piece.active != true ->
+        {:error, :media_piece_inactive}
+
+      piece && piece.ad_category && piece.ad_category.active != true ->
+        {:error, :row_inactive}
+
+      Enum.any?(band_ids, &(&1 not in bid_ids)) ->
+        {:error, :missing_bids}
+
+      true ->
+        with :ok <- TargetPrerequisites.validate_target(campaign.target_id) do
+          AgeGate.check_campaign(campaign)
+        end
     end
   end
 

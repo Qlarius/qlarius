@@ -20,6 +20,8 @@ defmodule Qlarius.Sponster.Ads.Video do
                {:reuse, existing}
 
              nil ->
+               CollectGuard.check_live_eligibility!(locked_offer)
+
                case insert_and_bill_video(locked_offer, recipient, split_amount, ip) do
                  {:ok, ad_event} -> {:created, ad_event}
                  {:error, reason} -> Repo.rollback(reason)

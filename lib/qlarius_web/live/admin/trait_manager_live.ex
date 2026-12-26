@@ -204,18 +204,24 @@ defmodule QlariusWeb.Admin.TraitManagerLive do
     end
   end
 
-  def handle_event("remove_trait_relationship", %{"id" => id}, socket) do
+  def handle_event("remove_trait_relationship", %{"id" => id} = params, socket) do
     case TraitRelationships.get(id) do
       nil ->
         {:noreply, socket}
 
       relationship ->
-        {:ok, _} = TraitRelationships.delete(relationship)
+        case TraitRelationships.delete(relationship,
+               make_unconditional: params["unconditional"] == "true"
+             ) do
+          {:ok, _} ->
+            {:noreply,
+             socket
+             |> put_flash(:info, "Relationship removed.")
+             |> assign_relationships(socket.assigns.selected_parent_trait.id)}
 
-        {:noreply,
-         socket
-         |> put_flash(:info, "Relationship removed.")
-         |> assign_relationships(socket.assigns.selected_parent_trait.id)}
+          {:error, changeset} ->
+            {:noreply, put_flash(socket, :error, relationship_error(changeset))}
+        end
     end
   end
 
@@ -848,12 +854,20 @@ defmodule QlariusWeb.Admin.TraitManagerLive do
   defp relationship_label(%{kind: "conflicts"}), do: "conflicts · hard"
   defp relationship_label(%{kind: "excludes", severity: "soft"}), do: "excludes · may not want"
   defp relationship_label(%{kind: "excludes"}), do: "excludes · will not want"
+  defp relationship_label(%{kind: "prerequisite"}), do: "Prerequisite"
   defp relationship_label(%{kind: kind}), do: kind
 
   # Directed kinds read left to right; conflicts is the same either way.
   defp relationship_joiner(%{kind: "conflicts"}), do: "and"
   defp relationship_joiner(%{kind: "requires"}), do: "→ usually has"
   defp relationship_joiner(%{kind: "excludes"}), do: "→ keep out"
+  defp relationship_joiner(%{kind: "prerequisite"}), do: "→ applies when saved:"
+
+  defp last_prerequisite?(%{kind: "prerequisite", trait_id: id}, relationships) do
+    Enum.count(relationships, &(&1.kind == "prerequisite" and &1.trait_id == id)) == 1
+  end
+
+  defp last_prerequisite?(_, _), do: false
 
   defp relationship_error(changeset) do
     changeset.errors
@@ -872,6 +886,7 @@ defmodule QlariusWeb.Admin.TraitManagerLive do
       <p class="mt-1 text-xs text-base-content/60">
         Hard conflicts light both tags red. Soft conflicts light them yellow. Requires lights only the first trait, when the second is missing.
         Excludes is marketer advice, read left to right: a target that includes the first trait will (hard) or may (soft) want to keep out people with the second. It never flags a person's data.
+        A question with prerequisites applies when any of its linked answers is saved.
       </p>
       <ul :if={@trait_relationships != []} class="mt-3 space-y-2">
         <li
@@ -886,9 +901,17 @@ defmodule QlariusWeb.Admin.TraitManagerLive do
             </span>
           </span>
           <button
+            :if={relationship.kind != "prerequisite" or relationship.trait_id == @parent_trait.id}
             type="button"
             phx-click="remove_trait_relationship"
             phx-value-id={relationship.id}
+            phx-value-unconditional={
+              to_string(last_prerequisite?(relationship, @trait_relationships))
+            }
+            data-confirm={
+              if last_prerequisite?(relationship, @trait_relationships),
+                do: "Remove the last prerequisite and make this question apply to everyone?"
+            }
             class="btn btn-ghost btn-xs shrink-0"
           >
             Remove
@@ -905,6 +928,7 @@ defmodule QlariusWeb.Admin.TraitManagerLive do
             <option value="conflicts">Conflicts (both ways)</option>
             <option value="requires">Requires (first → second)</option>
             <option value="excludes">Excludes (targeting first keeps out second)</option>
+            <option value="prerequisite">Prerequisite (question → answer)</option>
           </select>
           <select name="severity" class="select select-sm w-full">
             <option value="hard">Hard (will not want)</option>
@@ -1096,6 +1120,14 @@ defmodule QlariusWeb.Admin.TraitManagerLive do
           type="checkbox"
           label="Suggest in Builder"
         />
+        <.input
+          field={@form[:prerequisite_for_targeting]}
+          type="checkbox"
+          label="Also require for targeting"
+        />
+        <p class="text-xs text-base-content/60">
+          Campaigns using this trait must include a qualifying answer in a separate Include group.
+        </p>
 
         <div class="mt-4 grid grid-cols-2 gap-x-3">
           <p class="col-span-2 mb-1 text-xs font-medium text-base-content/70">

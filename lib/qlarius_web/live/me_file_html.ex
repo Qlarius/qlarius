@@ -170,7 +170,8 @@ defmodule QlariusWeb.MeFileHTML do
           tone: quality_reason_tone(reason),
           label: quality_reason_label(reason),
           chip: nil,
-          text: reason.text
+          text: reason.text,
+          prerequisite_editor: Map.get(reason, :prerequisite_editor)
         }
       end
 
@@ -228,9 +229,24 @@ defmodule QlariusWeb.MeFileHTML do
   defp quality_reason_label(%{check: :expired}), do: "Out of date"
   defp quality_reason_label(%{check: :stale}), do: "Needs refresh"
   defp quality_reason_label(%{check: :requires}), do: "Related tag"
+  defp quality_reason_label(%{check: :prerequisite}), do: "Missing prerequisite"
   defp quality_reason_label(%{check: check}) when check in [:unripe, :ripen], do: "Ripening"
   defp quality_reason_label(%{check: :confirmed}), do: "Confirmed"
   defp quality_reason_label(_), do: "Note"
+
+  attr :editor, :map, required: true
+
+  defp prerequisite_link(assigns) do
+    ~H"""
+    <.link
+      :if={@editor}
+      navigate={~p"/me_file_builder?view=index&trait_id=#{@editor.id}"}
+      class="link link-hover text-sm"
+    >
+      Review {@editor.name}
+    </.link>
+    """
+  end
 
   defp quality_reason_tone(%{check: :confirmed}), do: "green"
   defp quality_reason_tone(%{status: :red}), do: "red"
@@ -394,12 +410,12 @@ defmodule QlariusWeb.MeFileHTML do
           <span
             class={"trait-signal trait-signal--inline trait-signal--#{row.tone}"}
             aria-hidden="true"
-          >
-          </span>
+          ></span>
           <div class="tag-issues__content">
             <span class="tag-issues__label">{row.label}</span>
             <span :if={row.chip} class="tag-notice__chip">{row.chip}</span>
             <span class="tag-issues__text">{row.text}</span>
+            <.prerequisite_link editor={Map.get(row, :prerequisite_editor)} />
           </div>
         </li>
       </ul>
@@ -505,8 +521,7 @@ defmodule QlariusWeb.MeFileHTML do
             <span
               class={"trait-signal trait-signal--inline trait-signal--#{conflict_tone(@quality)}"}
               aria-hidden="true"
-            >
-            </span>
+            ></span>
             <span class="font-medium">Conflicting tags detected</span>
             <.popover
               id={"tag-conflicts-#{@trait_in_edit.id}"}
@@ -553,8 +568,7 @@ defmodule QlariusWeb.MeFileHTML do
                   :if={confirmed_warning_tone(reason)}
                   class={"trait-signal trait-signal--inline trait-signal--#{confirmed_warning_tone(reason)}"}
                   aria-hidden="true"
-                >
-                </span>
+                ></span>
                 <.icon
                   :if={!confirmed_warning_tone(reason)}
                   name={notice_icon_name(reason)}
@@ -563,6 +577,7 @@ defmodule QlariusWeb.MeFileHTML do
                 <span class="tag-notice__label">{quality_reason_label(reason)}</span>
               </div>
               <span class="tag-quality__text tag-notice__body">{reason.text}</span>
+              <.prerequisite_link editor={Map.get(reason, :prerequisite_editor)} />
               <div :if={reason.check == :confirmed} class="tag-notice__actions">
                 <span class="tag-quality__confirmed">
                   Confirmed as accurate {confirmed_on(Map.get(reason, :confirmed_at), @timezone)}.
@@ -583,8 +598,7 @@ defmodule QlariusWeb.MeFileHTML do
               <span
                 class={"trait-signal trait-signal--inline trait-signal--#{confirmed_conflict_tone(@quality)}"}
                 aria-hidden="true"
-              >
-              </span>
+              ></span>
               <span class="tag-quality__concern">{confirmed_conflict_advice(@quality)}</span>
             </li>
           </ul>
@@ -1086,8 +1100,7 @@ defmodule QlariusWeb.MeFileHTML do
               :if={@show_search && @show_view_modes}
               class="mefile-toolbar__sep"
               aria-hidden="true"
-            >
-            </span>
+            ></span>
             <button
               :for={mode <- ~w(list tag)}
               :if={@show_view_modes}

@@ -12,6 +12,7 @@ defmodule Qlarius.Sponster.Offers do
   alias Qlarius.Sponster.Ads.MediaPiecePhase
   alias Qlarius.Sponster.Offer
   alias Qlarius.Sponster.OfferCompletion
+  alias Qlarius.Sponster.Campaigns.{BandMatch, TargetPrerequisites}
   alias Qlarius.Sponster.Campaigns.Campaign
   alias Qlarius.Sponster.Campaigns.CampaignFilters
   alias Qlarius.Sponster.Campaigns.CampaignPubSub
@@ -55,26 +56,74 @@ defmodule Qlarius.Sponster.Offers do
   def total_active_offer_amount(nil), do: Decimal.new("0.00")
 
   def total_active_offer_amount(me_file) do
+    me_file.id
+    |> list_current_offer_amounts()
+    |> Enum.reject(&is_nil/1)
+    |> case do
+      [] -> nil
+      amounts -> Enum.reduce(amounts, Decimal.new(0), &Decimal.add/2)
+    end
+  end
+
+  def list_current_offer_amounts(me_file_id) do
     now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
 
     from(o in Offer,
       join: c in assoc(o, :campaign),
       as: :campaign,
-      where: o.me_file_id == ^me_file.id and o.is_current == true
+      where: o.me_file_id == ^me_file_id and o.is_current == true,
+      select: struct(o, [:target_band_id, :offer_amt])
     )
     |> CampaignFilters.live_now(now)
-    |> Repo.aggregate(:sum, :offer_amt)
+    |> Repo.all()
+    |> live_eligible_offers(me_file_id)
+    |> Enum.map(& &1.offer_amt)
   end
 
   def get_offer_with_media_piece!(id) do
-    Repo.get!(Offer, id) |> Repo.preload(:media_piece)
+    get_offer_with_media_piece(id) || raise Ecto.NoResultsError, queryable: Offer
   end
 
   def get_offer_with_media_piece(id) do
     case Repo.get(Offer, id) do
       nil -> nil
-      offer -> Repo.preload(offer, :media_piece)
+      offer -> if live_eligible?(offer), do: Repo.preload(offer, :media_piece)
     end
+  end
+
+  def live_eligible?(%Offer{} = offer) do
+    live_eligible_offers([offer], offer.me_file_id) != []
+  end
+
+  def still_available?(%Offer{id: id, me_file_id: me_file_id}) do
+    case Repo.get_by(Offer, id: id, me_file_id: me_file_id, is_current: true) do
+      nil -> false
+      offer -> live_eligible?(offer)
+    end
+  end
+
+  def live_eligible_offers([], _me_file_id), do: []
+
+  def live_eligible_offers(offers, me_file_id) do
+    bands =
+      offers
+      |> Enum.map(& &1.target_band_id)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+      |> TargetPrerequisites.affected_bands_for_ids()
+
+    rules = TargetPrerequisites.rules_for_bands(bands)
+
+    {eligible, _cache} =
+      Enum.map_reduce(bands, %{}, fn band, cache ->
+        {matches?, cache} =
+          BandMatch.matches_with_rules?(me_file_id, band.trait_groups, rules, cache)
+
+        {{band.id, matches?}, cache}
+      end)
+
+    by_band = Map.new(eligible)
+    Enum.filter(offers, &Map.get(by_band, &1.target_band_id, true))
   end
 
   @doc """
@@ -185,6 +234,7 @@ defmodule Qlarius.Sponster.Offers do
     )
     |> CampaignFilters.live_now(now)
     |> Repo.all()
+    |> live_eligible_offers(me_file_id)
     |> Enum.map(fn offer -> {offer, 0} end)
   end
 
@@ -200,6 +250,7 @@ defmodule Qlarius.Sponster.Offers do
     )
     |> CampaignFilters.live_now(now)
     |> Repo.all()
+    |> live_eligible_offers(me_file_id)
   end
 
   def completion_kind_full_funnel, do: @completion_kind_full_funnel

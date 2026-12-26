@@ -15,7 +15,7 @@ defmodule Qlarius.Sponster.Campaigns.BandMatch do
   import Ecto.Query
 
   alias Qlarius.Repo
-  alias Qlarius.Sponster.Campaigns.{TraitGroup, TraitGroupTrait}
+  alias Qlarius.Sponster.Campaigns.{TargetPrerequisites, TraitGroup, TraitGroupTrait}
   alias Qlarius.YouData.MeFiles.MeFileTag
 
   def include_groups(groups), do: Enum.reject(groups, &TraitGroup.anti?/1)
@@ -34,6 +34,12 @@ defmodule Qlarius.Sponster.Campaigns.BandMatch do
 
   defp trait_ids(%{traits: traits}) when is_list(traits),
     do: traits |> Enum.map(& &1.id) |> Enum.sort()
+
+  def matching_sets(groups, rules) do
+    if TargetPrerequisites.valid_groups?(groups, rules),
+      do: trait_id_sets(groups),
+      else: {[[]], []}
+  end
 
   @doc """
   Whether a band can match anyone at all.
@@ -93,7 +99,7 @@ defmodule Qlarius.Sponster.Campaigns.BandMatch do
     if Enum.any?(group_ids, &(not Map.has_key?(roles, &1))) do
       {[[]], []}
     else
-      trait_id_sets(groups)
+      matching_sets(groups, TargetPrerequisites.rules_for_groups(groups))
     end
   end
 
@@ -137,7 +143,11 @@ defmodule Qlarius.Sponster.Campaigns.BandMatch do
   Returns `{boolean, cache}`.
   """
   def matches?(me_file_id, groups, cache \\ %{}) do
-    {include_sets, anti_sets} = sets = trait_id_sets(groups)
+    matches_with_rules?(me_file_id, groups, TargetPrerequisites.rules_for_groups(groups), cache)
+  end
+
+  def matches_with_rules?(me_file_id, groups, rules, cache) do
+    {include_sets, anti_sets} = sets = matching_sets(groups, rules)
 
     if matchable?(sets) do
       with {true, cache} <- all?(include_sets, me_file_id, cache, true),

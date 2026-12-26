@@ -4,6 +4,7 @@ defmodule Qlarius.Sponster.Campaigns do
   alias Qlarius.Jobs.RefreshTargetingSnapshotWorker
   alias Qlarius.Repo
   alias Qlarius.Sponster.Campaigns.{AgeGate, Campaign, Bid, Target, MediaSequence, Targets}
+  alias Qlarius.Sponster.Campaigns.TargetPrerequisites
   alias Qlarius.Sponster.{Offer, Offers}
   alias Qlarius.Wallets
 
@@ -157,7 +158,7 @@ defmodule Qlarius.Sponster.Campaigns do
         Repo.rollback("Media piece has no media_piece_type")
       end
 
-      case AgeGate.check_target_and_sequence(target, media_sequence) do
+      case check_campaign_target(target, media_sequence) do
         :ok -> :ok
         {:error, reason} -> Repo.rollback(reason)
       end
@@ -191,6 +192,18 @@ defmodule Qlarius.Sponster.Campaigns do
 
       campaign
     end)
+  end
+
+  defp check_campaign_target(target, sequence) do
+    with :ok <- TargetPrerequisites.validate_target(target.id) do
+      AgeGate.check_target_and_sequence(target, sequence)
+    end
+  end
+
+  defp check_campaign_target(campaign) do
+    with :ok <- TargetPrerequisites.validate_target(campaign.target_id) do
+      AgeGate.check_campaign(campaign)
+    end
   end
 
   @doc """
@@ -287,7 +300,7 @@ defmodule Qlarius.Sponster.Campaigns do
   Reactivates a campaign by setting deactivated_at to nil.
   """
   def reactivate_campaign(campaign) do
-    with :ok <- AgeGate.check_campaign(campaign) do
+    with :ok <- check_campaign_target(campaign) do
       case campaign
            |> Ecto.Changeset.change(%{deactivated_at: nil})
            |> Repo.update() do
@@ -312,7 +325,7 @@ defmodule Qlarius.Sponster.Campaigns do
   def launch_campaign(campaign) do
     alias Qlarius.Sponster.Offer
 
-    with :ok <- AgeGate.check_campaign(campaign) do
+    with :ok <- check_campaign_target(campaign) do
       campaign = Repo.preload(campaign, :target)
 
       if campaign.target.population_status == "not_populated" do
@@ -354,7 +367,7 @@ defmodule Qlarius.Sponster.Campaigns do
   def refresh_campaign_offers(campaign) do
     alias Qlarius.Sponster.Offer
 
-    with :ok <- AgeGate.check_campaign(campaign) do
+    with :ok <- check_campaign_target(campaign) do
       campaign = Repo.preload(campaign, :target)
 
       if campaign.target.population_status == "not_populated" do

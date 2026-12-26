@@ -13,6 +13,7 @@ defmodule Qlarius.Jobs.SyncMeFileToTargetPopulationsWorker do
     Target,
     TargetPopulation,
     TargetBand,
+    TargetPrerequisites,
     Targets
   }
 
@@ -79,13 +80,15 @@ defmodule Qlarius.Jobs.SyncMeFileToTargetPopulationsWorker do
   end
 
   defp sync_populations_for_me_file(me_file_id, targets) do
+    rules = targets |> Enum.flat_map(& &1.target_bands) |> TargetPrerequisites.rules_for_bands()
+
     # Trait-group membership checks dominate this worker, and the same group
     # recurs across bands, across targets and across every copy of an audience.
     # Memoize on the trait id set so identical groups cost one query, not one
     # per occurrence.
     {optimal_bands_by_target, _cache} =
       Enum.reduce(targets, {%{}, %{}}, fn target, {acc, cache} ->
-        {optimal_band, cache} = find_optimal_band_for_me_file(target, me_file_id, cache)
+        {optimal_band, cache} = find_optimal_band_for_me_file(target, me_file_id, rules, cache)
 
         if optimal_band do
           {Map.put(acc, target.id, optimal_band.id), cache}
@@ -124,11 +127,11 @@ defmodule Qlarius.Jobs.SyncMeFileToTargetPopulationsWorker do
   # Bands are checked most-restrictive first and the first match wins, so the
   # me_file lands in its innermost qualifying band — the same rule
   # PopulateTargetWorker applies in batch. Match semantics live in `BandMatch`.
-  defp find_optimal_band_for_me_file(target, me_file_id, cache) do
+  defp find_optimal_band_for_me_file(target, me_file_id, rules, cache) do
     target.target_bands
     |> Enum.sort_by(&Targets.restrictiveness/1, :desc)
     |> Enum.reduce_while({nil, cache}, fn band, {_none, cache} ->
-      case BandMatch.matches?(me_file_id, band.trait_groups, cache) do
+      case BandMatch.matches_with_rules?(me_file_id, band.trait_groups, rules, cache) do
         {true, cache} -> {:halt, {band, cache}}
         {false, cache} -> {:cont, {nil, cache}}
       end

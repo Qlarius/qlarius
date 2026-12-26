@@ -47,7 +47,8 @@ defmodule QlariusWeb.Api.Admin.TraitController do
             question_text: TagRecommendations.plain_text(questions[trait.id]),
             builder_headline: trait.builder_headline,
             builder_description: trait.builder_description,
-            builder_enabled: trait.builder_enabled
+            builder_enabled: trait.builder_enabled,
+            prerequisite_for_targeting: trait.prerequisite_for_targeting
           }
         end)
     })
@@ -359,7 +360,14 @@ defmodule QlariusWeb.Api.Admin.TraitController do
 
   defp parent_attrs(params) do
     params
-    |> Map.take(["trait_name", "input_type", "trait_category_id", "display_order", "is_active"])
+    |> Map.take([
+      "trait_name",
+      "input_type",
+      "trait_category_id",
+      "display_order",
+      "is_active",
+      "prerequisite_for_targeting"
+    ])
     |> Enum.reject(fn {_k, v} -> v == nil end)
     |> Map.new()
     |> TraitDesign.put_metadata(params)

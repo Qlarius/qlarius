@@ -11,6 +11,7 @@ defmodule Qlarius.Sponster.Campaigns.Targets do
     Target,
     TargetBand,
     TargetBandTraitGroup,
+    TargetPrerequisites,
     TraitGroup,
     TraitGroupTrait
   }
@@ -156,35 +157,84 @@ defmodule Qlarius.Sponster.Campaigns.Targets do
   people.
   """
   def add_trait_group_to_band(band_id, trait_group_id, opts \\ []) do
-    band = get_target_band!(band_id)
-    group = Repo.get!(TraitGroup, trait_group_id) |> Repo.preload(:traits)
-
-    cond do
-      Keyword.get(opts, :scope, :target) == :target and
-          group_on_target?(band.target_id, group.id) ->
-        {:error, :trait_group_already_in_target}
-
-      Enum.any?(band.trait_groups, &(&1.id == group.id)) ->
-        {:error, :trait_group_already_in_target}
-
-      TraitGroup.anti?(group) and include_groups(band.trait_groups) == [] ->
-        {:error, :include_group_required}
-
-      (overlap = opposite_role_overlap(band.trait_groups, group)) != [] ->
-        {:error, {:trait_in_both_roles, overlap}}
-
-      true ->
-        now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
-
-        %TargetBandTraitGroup{}
-        |> TargetBandTraitGroup.changeset(%{
-          target_band_id: band_id,
-          trait_group_id: trait_group_id
-        })
-        |> Ecto.Changeset.put_change(:created_at, now)
-        |> Ecto.Changeset.put_change(:updated_at, now)
-        |> Repo.insert()
+    with {:ok, [link]} <- change_trait_groups_on_band(band_id, [trait_group_id], [], opts) do
+      {:ok, link}
     end
+  end
+
+  def change_trait_groups_on_band(band_id, add_ids, remove_ids, opts \\ []) do
+    TargetPrerequisites.transaction(fn ->
+      band = get_target_band!(band_id) |> Repo.preload(trait_groups: :traits)
+      kept = Enum.reject(band.trait_groups, &(&1.id in remove_ids))
+
+      additions =
+        Enum.map(Enum.uniq(add_ids), &Repo.get!(TraitGroup, &1)) |> Repo.preload(:traits)
+
+      groups = kept ++ additions
+
+      with :ok <- check_group_additions(band, kept, additions, opts),
+           :ok <- check_include_exists(groups),
+           :ok <- TargetPrerequisites.validate_bands([%{band | trait_groups: groups}]),
+           :ok <- check_updated_band_age_gate(band, groups, remove_ids) do
+        from(link in TargetBandTraitGroup,
+          where: link.target_band_id == ^band_id and link.trait_group_id in ^remove_ids
+        )
+        |> Repo.delete_all()
+
+        links = Enum.map(additions, &insert_band_group!(band_id, &1.id))
+        {:ok, links}
+      end
+    end)
+  end
+
+  defp check_group_additions(band, kept, additions, opts) do
+    Enum.reduce_while(additions, {:ok, kept}, fn group, {:ok, groups} ->
+      cond do
+        (Keyword.get(opts, :scope, :target) == :target and
+           group_on_target?(band.target_id, group.id)) or Enum.any?(groups, &(&1.id == group.id)) ->
+          {:halt, {:error, :trait_group_already_in_target}}
+
+        (overlap = opposite_role_overlap(groups, group)) != [] ->
+          {:halt, {:error, {:trait_in_both_roles, overlap}}}
+
+        true ->
+          {:cont, {:ok, [group | groups]}}
+      end
+    end)
+    |> case do
+      {:ok, _} -> :ok
+      error -> error
+    end
+  end
+
+  defp check_include_exists(groups) do
+    if include_groups(groups) == [] and anti_groups(groups) != [],
+      do: {:error, :include_group_required},
+      else: :ok
+  end
+
+  defp check_updated_band_age_gate(band, groups, remove_ids) do
+    if remove_ids == [] do
+      :ok
+    else
+      proposed_bands =
+        band.target_id
+        |> get_bands_for_target()
+        |> Enum.map(fn b -> if b.id == band.id, do: %{b | trait_groups: groups}, else: b end)
+
+      AgeGate.check_campaigns_using_target(band.target_id, proposed_bands)
+    end
+  end
+
+  defp insert_band_group!(band_id, trait_group_id) do
+    now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+
+    insert!(%TargetBandTraitGroup{}, %{
+      target_band_id: band_id,
+      trait_group_id: trait_group_id,
+      created_at: now,
+      updated_at: now
+    })
   end
 
   defp group_on_target?(target_id, trait_group_id) do
@@ -220,45 +270,31 @@ defmodule Qlarius.Sponster.Campaigns.Targets do
   Anti-Trait Groups remain, since a band of only anti-groups matches nobody.
   """
   def remove_trait_group_from_band(band_id, trait_group_id) do
-    band = get_target_band!(band_id)
-    remaining = Enum.reject(band.trait_groups, &(&1.id == trait_group_id))
-
-    if include_groups(remaining) == [] and anti_groups(remaining) != [] do
-      {:error, :include_group_required}
-    else
-      proposed_bands =
-        band.target_id
-        |> get_bands_for_target()
-        |> Enum.map(fn b ->
-          if b.id == band.id do
-            %{b | trait_groups: Enum.reject(b.trait_groups, &(&1.id == trait_group_id))}
-          else
-            b
-          end
-        end)
-
-      with :ok <- AgeGate.check_campaigns_using_target(band.target_id, proposed_bands) do
-        from(tbtg in TargetBandTraitGroup,
-          where: tbtg.target_band_id == ^band_id and tbtg.trait_group_id == ^trait_group_id
-        )
-        |> Repo.delete_all()
-
-        {:ok, :removed}
-      end
-    end
+    with {:ok, _} <- change_trait_groups_on_band(band_id, [], [trait_group_id]),
+         do: {:ok, :removed}
   end
 
-  def create_outer_band(target_id, excluded_trait_group_id) do
+  def create_outer_band(target_id, excluded_trait_group_ids) do
+    TargetPrerequisites.transaction(fn ->
+      create_outer_band_locked(target_id, List.wrap(excluded_trait_group_ids))
+    end)
+  end
+
+  defp create_outer_band_locked(target_id, excluded_trait_group_ids) do
     existing_bands = get_bands_for_target(target_id)
     outermost_band = outermost_band(existing_bands)
 
     if !outermost_band do
       {:error, :no_bands_exist}
     else
-      kept_groups = Enum.reject(outermost_band.trait_groups, &(&1.id == excluded_trait_group_id))
+      kept_groups = Enum.reject(outermost_band.trait_groups, &(&1.id in excluded_trait_group_ids))
       trait_group_ids = Enum.map(kept_groups, & &1.id)
+      current_ids = Enum.map(outermost_band.trait_groups, & &1.id)
 
       cond do
+        Enum.any?(excluded_trait_group_ids, &(&1 not in current_ids)) ->
+          {:error, :band_drop_mismatch}
+
         trait_group_ids == [] ->
           {:error, :cannot_create_empty_band}
 
@@ -266,10 +302,15 @@ defmodule Qlarius.Sponster.Campaigns.Targets do
           {:error, :include_group_required}
 
         true ->
-          proposed_bands =
-            existing_bands ++ [%{id: nil, is_bullseye: "0", trait_groups: kept_groups}]
+          proposed_band =
+            %{id: nil, target_id: target_id, is_bullseye: "0", trait_groups: kept_groups}
 
-          with :ok <- AgeGate.check_campaigns_using_target(target_id, proposed_bands) do
+          with :ok <- TargetPrerequisites.validate_bands([proposed_band]),
+               :ok <-
+                 AgeGate.check_campaigns_using_target(
+                   target_id,
+                   existing_bands ++ [proposed_band]
+                 ) do
             {:ok, new_band} =
               %TargetBand{}
               |> TargetBand.changeset(%{
@@ -313,10 +354,12 @@ defmodule Qlarius.Sponster.Campaigns.Targets do
     end
   end
 
-  def get_bands_for_target(target_id) do
+  def get_bands_for_target(target_id, opts \\ []) do
+    associations = if opts[:groups_only], do: [:trait_groups], else: [trait_groups: [:traits]]
+
     from(tb in TargetBand,
       where: tb.target_id == ^target_id,
-      preload: [trait_groups: [:traits]]
+      preload: ^associations
     )
     |> Repo.all()
     |> sort_bands_by_trait_count()
@@ -415,9 +458,10 @@ defmodule Qlarius.Sponster.Campaigns.Targets do
          :ok <- reject_same_org(source_owner, dest_owner) do
       created_by = Authz.acting_user_id(scope)
       title = Keyword.get(opts, :title, source.title)
+      api_ref = Keyword.get(opts, :api_ref)
 
       case Repo.transaction(fn ->
-             do_clone_across_orgs(source, dest_owner, title, created_by)
+             do_clone_across_orgs(source, dest_owner, title, api_ref, created_by)
            end) do
         {:ok, clone} ->
           if Keyword.get(opts, :populate, false), do: trigger_population(clone)
@@ -429,8 +473,15 @@ defmodule Qlarius.Sponster.Campaigns.Targets do
     end
   end
 
-  defp do_clone_across_orgs(source, dest_owner, title, created_by) do
+  defp do_clone_across_orgs(source, dest_owner, title, api_ref, created_by) do
+    TargetPrerequisites.lock_catalog!()
     source = Repo.preload(source, [target_bands: [trait_groups: :traits]], force: true)
+
+    case TargetPrerequisites.validate_bands(source.target_bands) do
+      :ok -> :ok
+      {:error, reason} -> Repo.rollback(reason)
+    end
+
     owner_attrs = owner_attrs(dest_owner)
 
     clone =
@@ -438,6 +489,7 @@ defmodule Qlarius.Sponster.Campaigns.Targets do
         %Target{},
         %{
           title: title,
+          api_ref: api_ref,
           description: source.description,
           user_created_by: created_by,
           population_status: "not_populated"

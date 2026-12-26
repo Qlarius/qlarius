@@ -26,7 +26,7 @@ defmodule QlariusWeb.Live.TargetEditorComponent do
 
   use QlariusWeb, :live_component
 
-  alias Qlarius.Sponster.Campaigns.{AntiGroupSuggestions, Targets}
+  alias Qlarius.Sponster.Campaigns.{AntiGroupSuggestions, TargetPrerequisites, Targets}
   alias Qlarius.YouData.Traits
   alias QlariusWeb.Components.Targeting
 
@@ -125,67 +125,76 @@ defmodule QlariusWeb.Live.TargetEditorComponent do
     |> Traits.me_file_counts_for_trait_groups()
   end
 
-  @impl true
-  def handle_event("add_trait_group", %{"trait_group_id" => trait_group_id}, socket) do
+  defp change_bullseye(socket, add, remove) do
     target_id = socket.assigns.target.id
+    owner = socket.assigns.owner
 
-    with {:ok, bullseye} <- bullseye_or_create(target_id),
-         {:ok, _} <-
-           Targets.add_trait_group_to_band(bullseye.id, String.to_integer(trait_group_id)) do
-      {:noreply, changed(socket, "Trait group added to bullseye")}
-    else
-      {:error, :trait_group_already_in_target} ->
-        {:noreply,
-         flash(socket, :error, "Trait group already in #{socket.assigns.copy.noun_lower}")}
+    result =
+      TargetPrerequisites.transaction(fn ->
+        bands = Targets.get_bands_for_target(target_id)
+        available = Targets.get_available_trait_groups_for_target(target_id, owner)
 
-      {:error, :no_bullseye} ->
-        {:noreply, flash(socket, :error, "Failed to create bullseye")}
+        removable =
+          case bands do
+            [band] -> band.trait_groups
+            _ -> []
+          end
+
+        with true <- length(bands) <= 1,
+             {:ok, add_ids} <- selected_group_ids(add, available),
+             {:ok, remove_ids} <- selected_group_ids(remove, removable),
+             true <- add_ids != [] or remove_ids != [],
+             {:ok, bullseye} <- bullseye_or_create(target_id) do
+          Targets.change_trait_groups_on_band(bullseye.id, add_ids, remove_ids)
+        else
+          false -> {:error, :invalid_group_selection}
+          error -> error
+        end
+      end)
+
+    case result do
+      {:ok, _} ->
+        {:noreply, changed(socket, "Bullseye trait groups updated")}
 
       {:error, :include_group_required} ->
-        {:noreply,
-         flash(
-           socket,
-           :error,
-           "Add a trait group that includes people first. An Anti-Trait Group only removes people from that."
-         )}
+        message =
+          if remove == [] do
+            "Add a trait group that includes people first. An Anti-Trait Group only removes people from that."
+          else
+            "A bullseye with Anti-Trait Groups needs an Include group."
+          end
+
+        {:noreply, flash(socket, :error, message)}
 
       {:error, {:trait_in_both_roles, _}} ->
-        {:noreply,
-         flash(
-           socket,
-           :error,
-           "That group shares an answer with a group of the opposite role on the bullseye."
-         )}
+        {:noreply, flash(socket, :error, "Include and Anti-Trait Groups cannot share an answer.")}
 
-      {:error, _} ->
-        {:noreply, flash(socket, :error, "Failed to add trait group")}
+      {:error, reason} ->
+        {:noreply, flash(socket, :error, error_text(reason))}
     end
   end
 
-  def handle_event(
-        "remove_trait_group_from_bullseye",
-        %{"band_id" => band_id, "trait_group_id" => trait_group_id},
-        socket
-      ) do
-    case Targets.remove_trait_group_from_band(
-           String.to_integer(band_id),
-           String.to_integer(trait_group_id)
-         ) do
-      {:ok, _} ->
-        {:noreply, changed(socket, "Trait group removed from bullseye")}
+  defp selected_group_ids(values, groups) when is_list(values) do
+    by_id = Map.new(groups, &{to_string(&1.id), &1.id})
 
-      {:error, :include_group_required} ->
-        {:noreply,
-         flash(
-           socket,
-           :error,
-           "Remove the Anti-Trait Groups first. A bullseye needs a group that includes people."
-         )}
+    if Enum.all?(values, &Map.has_key?(by_id, &1)),
+      do: {:ok, Enum.map(values, &Map.fetch!(by_id, &1))},
+      else: {:error, :invalid_group_selection}
+  end
 
-      {:error, {:age_gate_violation, details}} ->
-        {:noreply,
-         flash(socket, :error, Qlarius.Sponster.Campaigns.AgeGate.format_error(details))}
-    end
+  defp selected_group_ids(_, _), do: {:error, :invalid_group_selection}
+
+  @impl true
+  def handle_event("add_trait_group", %{"trait_group_id" => trait_group_id}, socket) do
+    change_bullseye(socket, [trait_group_id], [])
+  end
+
+  def handle_event("change_bullseye_groups", params, socket) do
+    change_bullseye(socket, params["add_group_ids"] || [], params["remove_group_ids"] || [])
+  end
+
+  def handle_event("remove_trait_group_from_bullseye", %{"trait_group_id" => id}, socket) do
+    change_bullseye(socket, [], [id])
   end
 
   def handle_event("start_expanding_target", _params, socket) do
@@ -196,8 +205,20 @@ defmodule QlariusWeb.Live.TargetEditorComponent do
     {:noreply, assign(socket, :expanding_target, false)}
   end
 
-  def handle_event("create_outer_band", %{"excluded_trait_group_id" => tg_id}, socket) do
-    case Targets.create_outer_band(socket.assigns.target.id, String.to_integer(tg_id)) do
+  def handle_event("create_outer_band", params, socket) do
+    ids = params["excluded_trait_group_ids"] || List.wrap(params["excluded_trait_group_id"])
+
+    groups =
+      if socket.assigns.outermost_band, do: socket.assigns.outermost_band.trait_groups, else: []
+
+    result =
+      with {:ok, [_ | _] = ids} <- selected_group_ids(ids, groups) do
+        Targets.create_outer_band(socket.assigns.target.id, ids)
+      else
+        _ -> {:error, :invalid_group_selection}
+      end
+
+    case result do
       {:ok, _band} ->
         {:noreply, changed(socket, "Ring created")}
 
@@ -212,12 +233,8 @@ defmodule QlariusWeb.Live.TargetEditorComponent do
            "A ring needs a group that includes people. Drop an Anti-Trait Group instead."
          )}
 
-      {:error, {:age_gate_violation, details}} ->
-        {:noreply,
-         flash(socket, :error, Qlarius.Sponster.Campaigns.AgeGate.format_error(details))}
-
-      {:error, _} ->
-        {:noreply, flash(socket, :error, "Failed to create ring")}
+      {:error, reason} ->
+        {:noreply, flash(socket, :error, error_text(reason))}
     end
   end
 
@@ -369,6 +386,14 @@ defmodule QlariusWeb.Live.TargetEditorComponent do
     |> Ecto.Changeset.traverse_errors(fn {msg, _} -> msg end)
     |> Enum.map_join(", ", fn {field, msgs} -> "#{field} #{Enum.join(msgs, ", ")}" end)
   end
+
+  defp error_text({:target_prerequisite_violation, details}),
+    do: TargetPrerequisites.format_error(details)
+
+  defp error_text({:age_gate_violation, details}),
+    do: Qlarius.Sponster.Campaigns.AgeGate.format_error(details)
+
+  defp error_text(:invalid_group_selection), do: "Select one or more available trait groups."
 
   defp error_text(text) when is_binary(text), do: text
 

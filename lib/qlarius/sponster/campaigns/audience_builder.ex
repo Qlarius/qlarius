@@ -17,6 +17,7 @@ defmodule Qlarius.Sponster.Campaigns.AudienceBuilder do
     AgeGate,
     TargetBand,
     TargetBandTraitGroup,
+    TargetPrerequisites,
     Targets,
     TraitGroup,
     TraitGroupTrait
@@ -71,6 +72,12 @@ defmodule Qlarius.Sponster.Campaigns.AudienceBuilder do
   Options: `:title` and `:description` update the group's own fields.
   """
   def set_topic(%TraitGroup{} = group, parent_trait_id, trait_ids, opts \\ []) do
+    TargetPrerequisites.transaction(fn ->
+      set_topic_locked(group, parent_trait_id, trait_ids, opts)
+    end)
+  end
+
+  defp set_topic_locked(group, parent_trait_id, trait_ids, opts) do
     parent_id = id(parent_trait_id)
     group = Repo.preload(group, :traits, force: true)
 
@@ -79,6 +86,7 @@ defmodule Qlarius.Sponster.Campaigns.AudienceBuilder do
     with :ok <- editable(group),
          {:ok, new_ids} <- validate_traits(parent_id, trait_ids),
          proposed_ids = kept ++ new_ids,
+         :ok <- TargetPrerequisites.validate_group_change(group.id, proposed_ids),
          :ok <- AgeGate.check_campaigns_using_trait_group(group.id, proposed_ids) do
       write_traits(group, proposed_ids, opts)
     end
@@ -89,6 +97,10 @@ defmodule Qlarius.Sponster.Campaigns.AudienceBuilder do
   the group instead of emptying it.
   """
   def remove_topic(%TraitGroup{} = group, parent_trait_id) do
+    TargetPrerequisites.transaction(fn -> remove_topic_locked(group, parent_trait_id) end)
+  end
+
+  defp remove_topic_locked(group, parent_trait_id) do
     parent_id = id(parent_trait_id)
     group = Repo.preload(group, :traits, force: true)
 
@@ -103,6 +115,7 @@ defmodule Qlarius.Sponster.Campaigns.AudienceBuilder do
 
       true ->
         with :ok <- editable(group),
+             :ok <- TargetPrerequisites.validate_group_change(group.id, kept),
              :ok <- AgeGate.check_campaigns_using_trait_group(group.id, kept) do
           write_traits(group, kept, [])
         end

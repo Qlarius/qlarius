@@ -11,6 +11,7 @@ defmodule Qlarius.Jobs.PopulateTargetWorker do
     Target,
     TargetBand,
     TargetPopulation,
+    TargetPrerequisites,
     Targets
   }
 
@@ -43,9 +44,13 @@ defmodule Qlarius.Jobs.PopulateTargetWorker do
 
       # Recomputed fresh every run, so a hash that drifted since the last
       # populate costs a missed optimization rather than producing wrong rows.
+      rules = TargetPrerequisites.rules_for_bands(sorted_bands)
       hashes_by_band = refresh_band_metadata(sorted_bands)
 
-      case populate_by_copy(target_id, sorted_bands, hashes_by_band) do
+      # Content hashes don't encode the catalog or verify cached recipients' tags.
+      reuse = if rules == %{}, do: populate_by_copy(target_id, sorted_bands, hashes_by_band)
+
+      case reuse do
         {:ok, copied} ->
           Logger.info(
             "PopulateTargetWorker: Reused an existing population, copied #{copied} rows"
@@ -54,13 +59,13 @@ defmodule Qlarius.Jobs.PopulateTargetWorker do
           finish_populating(target, sorted_bands)
           {:ok, :copied}
 
-        :no_twin ->
-          populate_by_scan(target, target_id, bands, sorted_bands)
+        _ ->
+          populate_by_scan(target, target_id, bands, sorted_bands, rules)
       end
     end
   end
 
-  defp populate_by_scan(target, target_id, bands, sorted_bands) do
+  defp populate_by_scan(target, target_id, bands, sorted_bands, rules) do
     require Logger
 
     existing_populations =
@@ -77,7 +82,7 @@ defmodule Qlarius.Jobs.PopulateTargetWorker do
       "PopulateTargetWorker: Found #{MapSet.size(existing_populations)} existing populations"
     )
 
-    new_populations = populate_bands_bottom_up(sorted_bands)
+    new_populations = populate_bands_bottom_up(sorted_bands, rules)
 
     Logger.info("PopulateTargetWorker: Calculated #{map_size(new_populations)} new populations")
 
@@ -460,7 +465,7 @@ defmodule Qlarius.Jobs.PopulateTargetWorker do
     end)
   end
 
-  defp populate_bands_bottom_up(sorted_bands) do
+  defp populate_bands_bottom_up(sorted_bands, rules) do
     require Logger
 
     # Rings are walked outermost first, each narrower band filtering the
@@ -471,7 +476,7 @@ defmodule Qlarius.Jobs.PopulateTargetWorker do
     # in a hand-built target), the scan restarts from everyone.
     {_final_candidates, _prev_band, populations} =
       Enum.reduce(sorted_bands, {nil, nil, %{}}, fn band, {prev_candidates, prev_band, acc} ->
-        sets = BandMatch.trait_id_sets(band.trait_groups)
+        sets = BandMatch.matching_sets(band.trait_groups, rules)
 
         candidates =
           cond do
@@ -500,7 +505,9 @@ defmodule Qlarius.Jobs.PopulateTargetWorker do
             Map.put(acc, me_file_id, band.id)
           end)
 
-        {candidates, band, new_populations}
+        # An invalid outer ring is not a superset of an otherwise valid inner ring.
+        next_candidates = if BandMatch.matchable?(sets), do: candidates, else: nil
+        {next_candidates, band, new_populations}
       end)
 
     populations

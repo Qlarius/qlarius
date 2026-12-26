@@ -131,6 +131,9 @@ defmodule QlariusWeb.Components.Targeting do
       {:age_gate_violation, details} ->
         Qlarius.Sponster.Campaigns.AgeGate.format_error(details)
 
+      {:target_prerequisite_violation, details} ->
+        Qlarius.Sponster.Campaigns.TargetPrerequisites.format_error(details)
+
       {:traits_not_children, _} ->
         "Those answers belong to a different topic."
 
@@ -146,6 +149,10 @@ defmodule QlariusWeb.Components.Targeting do
   end
 
   def excluded_trait_group_id(band, bands) do
+    band |> excluded_trait_group_ids(bands) |> Enum.at(0)
+  end
+
+  defp excluded_trait_group_ids(band, bands) do
     sorted_bands = Enum.sort_by(bands, &Targets.restrictiveness/1, :desc)
     current_index = Enum.find_index(sorted_bands, &(&1.id == band.id))
 
@@ -155,14 +162,14 @@ defmodule QlariusWeb.Components.Targeting do
       next_tg_ids = Enum.map(next_band.trait_groups, & &1.id) |> MapSet.new()
 
       MapSet.difference(current_tg_ids, next_tg_ids)
-      |> MapSet.to_list()
-      |> List.first()
+    else
+      MapSet.new()
     end
   end
 
   defp band_chips(band, bands) do
-    dropped_id = excluded_trait_group_id(band, bands)
-    {kept, dropped} = Enum.split_with(band.trait_groups, &(&1.id != dropped_id))
+    dropped_ids = excluded_trait_group_ids(band, bands)
+    {kept, dropped} = Enum.split_with(band.trait_groups, &(&1.id not in dropped_ids))
 
     Enum.map(kept, &{&1, false}) ++ Enum.map(dropped, &{&1, true})
   end
@@ -187,7 +194,7 @@ defmodule QlariusWeb.Components.Targeting do
       <.panel
         flush
         title="Rings"
-        description="The bullseye is your most precise audience. Each outer ring drops one trait group to reach more people."
+        description="The bullseye is your most precise audience. Each outer ring drops one or more trait groups to reach more people."
       >
         <:actions>
           <button type="button" phx-click="done" phx-target={@phx_target} class="btn btn-sm btn-ghost">
@@ -243,10 +250,7 @@ defmodule QlariusWeb.Components.Targeting do
                     phx-click="create_outer_band"
                     phx-target={@phx_target}
                     phx-value-excluded_trait_group_id={tg.id}
-                    class={[
-                      "inline-flex items-center gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1 text-sm transition-colors hover:border-warning hover:bg-warning/20",
-                      tg.id == excluded_trait_group_id(band, @bands) && "opacity-60"
-                    ]}
+                    class="inline-flex items-center gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1 text-sm hover:border-warning"
                     title={"Exclude #{tg.title} from the new ring"}
                   >
                     <.role_badge group={tg} /> {tg.title}
@@ -313,9 +317,29 @@ defmodule QlariusWeb.Components.Targeting do
                 <.icon name="hero-x-mark" class="size-4" />
               </button>
             </div>
-            <p class="pt-1 text-sm text-base-content/60">
-              Pick a trait group in the ring above to leave out of this new ring.
-            </p>
+            <div class="space-y-2 pt-1">
+              <p class="text-sm text-base-content/60">
+                Pick a group above to leave out, or drop multiple groups together.
+              </p>
+              <details>
+                <summary class="cursor-pointer text-sm font-medium">Drop multiple groups</summary>
+                <form phx-submit="create_outer_band" phx-target={@phx_target} class="mt-2 space-y-2">
+                  <label
+                    :for={tg <- @outermost_band.trait_groups}
+                    class="flex items-center gap-2 text-sm"
+                  >
+                    <input
+                      type="checkbox"
+                      name="excluded_trait_group_ids[]"
+                      value={tg.id}
+                      class="checkbox checkbox-xs"
+                    />
+                    <.role_badge group={tg} /> {tg.title}
+                  </label>
+                  <button class="btn btn-sm btn-outline">Create ring</button>
+                </form>
+              </details>
+            </div>
           </li>
         </ul>
 
@@ -379,6 +403,39 @@ defmodule QlariusWeb.Components.Targeting do
             </span>
           </button>
         </div>
+        <details
+          :if={length(@bands) <= 1 and (@available_trait_groups != [] or @bands != [])}
+          class="mt-4 border-t border-base-300 pt-3"
+        >
+          <summary class="cursor-pointer text-sm font-medium">Edit multiple bullseye groups</summary>
+          <form phx-submit="change_bullseye_groups" phx-target={@phx_target} class="mt-3 space-y-3">
+            <fieldset :if={@available_trait_groups != []} class="space-y-1">
+              <legend class="text-sm font-medium">Add groups</legend>
+              <label :for={group <- @available_trait_groups} class="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  class="checkbox checkbox-xs"
+                  name="add_group_ids[]"
+                  value={group.id}
+                />
+                <.role_badge group={group} /> {group.title}
+              </label>
+            </fieldset>
+            <fieldset :for={band <- @bands} :if={band.trait_groups != []} class="space-y-1">
+              <legend class="text-sm font-medium">Remove groups</legend>
+              <label :for={group <- band.trait_groups} class="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  class="checkbox checkbox-xs"
+                  name="remove_group_ids[]"
+                  value={group.id}
+                />
+                <.role_badge group={group} /> {group.title}
+              </label>
+            </fieldset>
+            <button class="btn btn-sm btn-outline">Save group changes</button>
+          </form>
+        </details>
       </.panel>
     </div>
     """

@@ -104,8 +104,12 @@ defmodule QlariusWeb.Api.Admin.TraitRelationshipController do
         Responder.error(conn, :not_found)
 
       relationship ->
-        {:ok, _} = TraitRelationships.delete(relationship)
-        json(conn, %{deleted: true})
+        case TraitRelationships.delete(relationship,
+               make_unconditional: conn.params["make_unconditional"] in [true, "true"]
+             ) do
+          {:ok, _} -> json(conn, %{deleted: true})
+          {:error, reason} -> Responder.error(conn, reason)
+        end
     end
   end
 

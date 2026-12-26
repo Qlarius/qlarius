@@ -8,6 +8,7 @@ defmodule Qlarius.YouData.TraitRelationships do
   import Ecto.Query
 
   alias Qlarius.Repo
+  alias Qlarius.Sponster.Campaigns.TargetPrerequisites
   alias Qlarius.YouData.TraitAudit
   alias Qlarius.YouData.Traits.Trait
   alias Qlarius.YouData.Traits.TraitRelationship
@@ -20,6 +21,21 @@ defmodule Qlarius.YouData.TraitRelationships do
 
   def create(attrs) do
     changeset = TraitRelationship.changeset(%TraitRelationship{}, attrs)
+
+    if Ecto.Changeset.get_field(changeset, :kind) == "prerequisite" do
+      Repo.transact(fn ->
+        with {:ok, relationship} <- insert(changeset),
+             :ok <- validate_final(relationship.trait_id, false) do
+          {:ok, relationship}
+        end
+      end)
+    else
+      insert(changeset)
+    end
+  end
+
+  defp insert(changeset) do
+    changeset = validate_prerequisite(changeset)
 
     # :nothing keeps a duplicate from aborting the surrounding transaction,
     # so a bulk call can report "exists" and continue.
@@ -43,11 +59,27 @@ defmodule Qlarius.YouData.TraitRelationships do
   end
 
   def update(%TraitRelationship{} = relationship, attrs) do
+    changeset = TraitRelationship.changeset(relationship, attrs)
+
+    if relationship.kind == "prerequisite" or
+         Ecto.Changeset.get_field(changeset, :kind) == "prerequisite" do
+      Repo.transact(fn ->
+        lock_catalog()
+
+        with {:ok, updated} <- update_link(relationship, changeset),
+             :ok <- validate_final(updated.trait_id, false) do
+          {:ok, updated}
+        end
+      end)
+    else
+      update_link(relationship, changeset)
+    end
+  end
+
+  defp update_link(relationship, changeset) do
     before = TraitAudit.snapshot(relationship)
 
-    case relationship
-         |> TraitRelationship.changeset(attrs)
-         |> Repo.update() do
+    case changeset |> validate_prerequisite() |> Repo.update() do
       {:ok, relationship} = ok ->
         TraitAudit.record_relationship("relationship_updated", before, relationship)
         ok
@@ -57,10 +89,102 @@ defmodule Qlarius.YouData.TraitRelationships do
     end
   end
 
-  def delete(%TraitRelationship{} = relationship) do
+  def delete(relationship, opts \\ [])
+
+  def delete(%TraitRelationship{kind: "prerequisite"} = relationship, opts) do
+    Repo.transact(fn ->
+      lock_catalog()
+
+      with {:ok, deleted} <- delete_link(relationship),
+           :ok <- validate_final(deleted.trait_id, opts[:make_unconditional] == true) do
+        {:ok, deleted}
+      end
+    end)
+  end
+
+  def delete(%TraitRelationship{} = relationship, _opts), do: delete_link(relationship)
+
+  defp delete_link(relationship) do
     TraitAudit.record_relationship_deleted(relationship)
     Repo.delete(relationship)
   end
+
+  @doc "Serializes changes to prerequisite rules and their trigger taxonomy."
+  def lock_catalog, do: TargetPrerequisites.lock_catalog!()
+
+  def prerequisite_trigger?(trait_ids) do
+    Repo.exists?(
+      from r in TraitRelationship,
+        where: r.kind == "prerequisite" and r.related_trait_id in ^trait_ids
+    )
+  end
+
+  defp validate_prerequisite(%Ecto.Changeset{valid?: true} = changeset) do
+    import Ecto.Changeset
+
+    if get_field(changeset, :kind) == "prerequisite" and
+         (is_nil(changeset.data.id) or changed?(changeset, :kind)) do
+      lock_catalog()
+      parent = Repo.get(Trait, get_field(changeset, :trait_id))
+      trigger = Repo.get(Trait, get_field(changeset, :related_trait_id))
+
+      case {parent, trigger} do
+        {%Trait{parent_trait_id: nil, is_active: true},
+         %Trait{parent_trait_id: trigger_parent, is_active: true, is_skipped_tag: false}}
+        when not is_nil(trigger_parent) and trigger_parent != parent.id ->
+          if Repo.exists?(
+               from t in Trait,
+                 where: t.id == ^trigger_parent and t.is_active and is_nil(t.parent_trait_id)
+             ) do
+            changeset
+          else
+            add_error(changeset, :related_trait_id, "must have an active parent trait")
+          end
+
+        {%Trait{parent_trait_id: nil, is_active: true}, _} ->
+          add_error(
+            changeset,
+            :related_trait_id,
+            "must be an active, non-Skip answer on another trait"
+          )
+
+        _ ->
+          add_error(changeset, :trait_id, "must be an active parent trait")
+      end
+    else
+      changeset
+    end
+  end
+
+  defp validate_prerequisite(changeset), do: changeset
+
+  defp validate_final(parent_id, make_unconditional?) do
+    still_conditional? =
+      Repo.exists?(
+        from r in TraitRelationship, where: r.trait_id == ^parent_id and r.kind == "prerequisite"
+      )
+
+    cond do
+      not still_conditional? and not make_unconditional? ->
+        {:error, relationship_error("Removing the last prerequisite requires make_unconditional")}
+
+      true ->
+        case TargetPrerequisites.validate_catalog_change(parent_id) do
+          :ok -> :ok
+          {:error, reason} -> {:error, relationship_error(reason)}
+        end
+    end
+  end
+
+  defp relationship_error(reason) do
+    Ecto.Changeset.change(%TraitRelationship{})
+    |> Ecto.Changeset.add_error(:prerequisite, prerequisite_error_message(reason))
+  end
+
+  def prerequisite_error_message({:target_prerequisite_violation, details}),
+    do: TargetPrerequisites.format_error(details)
+
+  def prerequisite_error_message(reason) when is_binary(reason), do: reason
 
   def list_for_parent(parent_id, kind \\ nil, direction \\ nil) do
     ids = family_ids(parent_id)
@@ -212,7 +336,9 @@ defmodule Qlarius.YouData.TraitRelationships do
       end
   end
 
-  defp both_kinds(warnings, %{kind: "excludes"}, _left, _right), do: warnings
+  defp both_kinds(warnings, %{kind: kind}, _left, _right)
+       when kind not in ["conflicts", "requires"],
+       do: warnings
 
   defp both_kinds(warnings, relationship, left, right) do
     other = if relationship.kind == "conflicts", do: "requires", else: "conflicts"
@@ -375,10 +501,32 @@ defmodule Qlarius.YouData.TraitRelationships do
 
       true ->
         transact(params, fn ->
-          Enum.map(deletes, &delete_item/1) ++ Enum.map(creates, &create_item/1)
+          if deletes != [] or Enum.any?(creates, &prerequisite_item?/1), do: lock_catalog()
+
+          results = Enum.map(deletes, &delete_item/1) ++ Enum.map(creates, &create_item/1)
+
+          changed_parents =
+            Enum.flat_map(results, fn
+              %{prerequisite_parent_id: id} -> [id]
+              %{status: "created", relationship: %{kind: "prerequisite", trait_id: id}} -> [id]
+              _ -> []
+            end)
+
+          make_unconditional? = params["make_unconditional"] == true
+
+          errors =
+            for id <- Enum.uniq(changed_parents),
+                {:error, changeset} <- [validate_final(id, make_unconditional?)] do
+              Map.put(error_row(changeset), :trait_id, id)
+            end
+
+          Enum.map(results, &Map.delete(&1, :prerequisite_parent_id)) ++ errors
         end)
     end
   end
+
+  defp prerequisite_item?(%{} = item), do: (item["type"] || item["kind"]) == "prerequisite"
+  defp prerequisite_item?(_), do: false
 
   def to_json(%TraitRelationship{} = relationship) do
     relationship = Repo.preload(relationship, [:trait, :related_trait])
@@ -426,7 +574,7 @@ defmodule Qlarius.YouData.TraitRelationships do
       }
       |> put_severity(item)
 
-    case create(attrs) do
+    case %TraitRelationship{} |> TraitRelationship.changeset(attrs) |> insert() do
       {:ok, relationship} ->
         result_row("created", relationship)
 
@@ -470,8 +618,7 @@ defmodule Qlarius.YouData.TraitRelationships do
 
         case find_pair(int(item["trait_id"]), int(item["related_trait_id"]), kind) do
           %TraitRelationship{} = relationship ->
-            {:ok, _} = delete(relationship)
-            %{status: "deleted", relationship_id: relationship.id}
+            delete_result(relationship)
 
           _ ->
             %{status: "not_found"}
@@ -490,8 +637,21 @@ defmodule Qlarius.YouData.TraitRelationships do
         %{status: "not_found", relationship_id: id}
 
       relationship ->
-        {:ok, _} = delete(relationship)
-        %{status: "deleted", relationship_id: id}
+        delete_result(relationship)
+    end
+  end
+
+  defp delete_result(relationship) do
+    case delete_link(relationship) do
+      {:ok, _} ->
+        row = %{status: "deleted", relationship_id: relationship.id}
+
+        if relationship.kind == "prerequisite",
+          do: Map.put(row, :prerequisite_parent_id, relationship.trait_id),
+          else: row
+
+      {:error, changeset} ->
+        error_row(changeset)
     end
   end
 

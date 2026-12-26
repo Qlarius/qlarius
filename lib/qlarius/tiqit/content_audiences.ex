@@ -24,6 +24,7 @@ defmodule Qlarius.Tiqit.ContentAudiences do
     Target,
     TargetBand,
     TargetBandTraitGroup,
+    TargetPrerequisites,
     TargetPopulation,
     Targets,
     TraitGroup
@@ -516,17 +517,20 @@ defmodule Qlarius.Tiqit.ContentAudiences do
   def set_question_answers(%Scope{} = scope, %Target{} = target, parent_trait_id, child_trait_ids)
       when is_integer(parent_trait_id) and is_list(child_trait_ids) do
     with :ok <- authorize_target(scope, target) do
-      target = Repo.preload(target, target_bands: [trait_groups: :traits])
       child_trait_ids = Enum.uniq(child_trait_ids)
 
       Repo.transaction(fn ->
+        TargetPrerequisites.lock_catalog!()
+        target = Repo.preload(target, [target_bands: [trait_groups: :traits]], force: true)
         bullseye = bullseye_or_create!(target, Authz.acting_user_id(scope))
         existing = Enum.find(groups_on(target), &(&1.parent_trait_id == parent_trait_id))
 
         cond do
           child_trait_ids == [] and existing ->
-            Targets.remove_trait_group_from_band(bullseye.id, existing.id)
-            existing
+            case Targets.remove_trait_group_from_band(bullseye.id, existing.id) do
+              {:ok, _} -> existing
+              {:error, reason} -> Repo.rollback(reason)
+            end
 
           child_trait_ids == [] ->
             nil
@@ -534,9 +538,15 @@ defmodule Qlarius.Tiqit.ContentAudiences do
           existing && shared_group?(existing.id) ->
             forked = fork_group!(existing, target, child_trait_ids, Authz.acting_user_id(scope))
             replace_group_on_target!(target, existing.id, forked.id)
+            validate_target_prerequisites!(target.id)
             forked
 
           existing ->
+            case TargetPrerequisites.validate_group_change(existing.id, child_trait_ids) do
+              :ok -> :ok
+              {:error, reason} -> Repo.rollback(reason)
+            end
+
             replace_group_traits!(existing, child_trait_ids)
             existing
 
@@ -558,11 +568,14 @@ defmodule Qlarius.Tiqit.ContentAudiences do
   """
   def copy_within_org(%Scope{} = scope, %Target{} = source, opts \\ []) do
     with :ok <- authorize_target(scope, source) do
-      source = Repo.preload(source, [target_bands: [trait_groups: :traits]], force: true)
       created_by = Authz.acting_user_id(scope)
       title = Keyword.get(opts, :title, "#{source.title} (refined)")
 
       Repo.transaction(fn ->
+        TargetPrerequisites.lock_catalog!()
+        source = Repo.preload(source, [target_bands: [trait_groups: :traits]], force: true)
+        validate_target_prerequisites!(source.id)
+
         clone =
           case Targets.create_target(%{
                  title: title,
@@ -603,6 +616,13 @@ defmodule Qlarius.Tiqit.ContentAudiences do
 
         Repo.preload(clone, [target_bands: [trait_groups: :traits]], force: true)
       end)
+    end
+  end
+
+  defp validate_target_prerequisites!(target_id) do
+    case TargetPrerequisites.validate_bands(Targets.get_bands_for_target(target_id)) do
+      :ok -> :ok
+      {:error, reason} -> Repo.rollback(reason)
     end
   end
 

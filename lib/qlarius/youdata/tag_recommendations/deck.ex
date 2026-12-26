@@ -48,6 +48,23 @@ defmodule Qlarius.YouData.TagRecommendations.Deck do
     replace(deck, &(&1.id == id), waiting(deck))
   end
 
+  @doc "Update the pool and replace inapplicable open cards without closing them for good."
+  def requalify(%__MODULE__{} = deck, suggestions, allowed_ids) do
+    deck = %{deck | pool: suggestions}
+
+    case deck.cards do
+      [] ->
+        if suggestions == [], do: deck, else: deal(deck, available(deck))
+
+      cards ->
+        replace? = &(&1.tags == [] and &1.id not in allowed_ids)
+
+        if Enum.any?(cards, replace?),
+          do: replace(deck, replace?, waiting(deck)),
+          else: deck
+    end
+  end
+
   @doc "Takes Very personal cards out for good. One that was just tagged stays."
   def leave_out_very_personal(%__MODULE__{} = deck) do
     ids = for %{sensitivity: 2, id: id} <- deck.pool, into: deck.closed, do: id

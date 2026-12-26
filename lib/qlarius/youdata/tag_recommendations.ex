@@ -36,6 +36,7 @@ defmodule Qlarius.YouData.TagRecommendations do
   }
 
   alias Qlarius.YouData.Traits
+  alias Qlarius.YouData.TraitApplicability
   alias Qlarius.YouData.Traits.{Trait, TraitCategory, TraitRelationship}
 
   @weights %{
@@ -152,6 +153,12 @@ defmodule Qlarius.YouData.TagRecommendations do
     rows =
       max_score
       |> eligible_query(excluded_ids)
+      |> where(
+        ^TraitApplicability.predicate(me_file_id,
+          protected_triggers: opts[:private_builder] == true and is_nil(opts[:grant]),
+          scope: if(opts[:grant], do: scope)
+        )
+      )
       |> within_category(opts[:category_id])
       |> without_names(Keyword.get(opts, :exclude_trait_names, []))
       |> Repo.all()
@@ -400,6 +407,7 @@ defmodule Qlarius.YouData.TagRecommendations do
       )
 
     from(t in Trait,
+      as: :applicable_parent,
       left_join: c in TraitCategory,
       on: c.id == t.trait_category_id,
       where:

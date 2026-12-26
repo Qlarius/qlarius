@@ -16,6 +16,7 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
   alias Qlarius.YouData.MeFiles.{MeFileTagSuggestion, MeFileTraitNudge}
   alias Qlarius.YouData.TagRecommendations
   alias Qlarius.YouData.TagRecommendations.{History, Pause, Trust}
+  alias Qlarius.YouData.TraitRelationships
   alias Qlarius.YouData.Traits.Trait
   alias Qlarius.Wallets.MeFileStatsBroadcaster
 
@@ -81,7 +82,7 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
 
   defp open!(conn, path \\ "/me_file_builder") do
     {:ok, view, _html} = live(conn, path)
-    render_async(view)
+    render_async(view, 1000)
     view
   end
 
@@ -117,6 +118,62 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
       nil -> 0
       row -> row.shown_count
     end
+  end
+
+  test "a saved follow-on stays visible and red in MeFile when its trigger is removed", ctx do
+    [trigger, follow_on | _] = ctx.topics
+    prerequisite!(follow_on.topic, trigger.yes)
+    held_trigger = insert_tag!(ctx.me_file, trigger.yes, trigger.yes.trait_name)
+    insert_tag!(ctx.me_file, follow_on.yes, follow_on.yes.trait_name)
+
+    Repo.delete!(held_trigger)
+    view = open!(ctx.conn, "/me_file")
+    assert has_element?(view, "#trait-card-#{follow_on.topic.id}")
+
+    view
+    |> element("button[phx-click='set_tag_status'][phx-value-status='red']")
+    |> render_click()
+
+    assert has_element?(view, "#trait-card-#{follow_on.topic.id}")
+    assert has_element?(view, ".trait-signal--red + #trait-card-#{follow_on.topic.id}")
+
+    view
+    |> element("#trait-card-#{follow_on.topic.id}")
+    |> render_click()
+
+    assert render(view) =~ "Missing prerequisite"
+    assert has_element?(view, "a[href*='trait_id=#{trigger.topic.id}']")
+  end
+
+  test "Guided cannot save an open follow-on after its trigger is removed elsewhere", ctx do
+    view = open!(ctx.conn)
+    [first, follow_id | _] = card_ids(view)
+    follow_on = entry(ctx, follow_id)
+    following = entry(ctx, first)
+    trigger = Enum.find(ctx.topics, &(&1.topic.id not in card_ids(view)))
+    prerequisite!(follow_on.topic, trigger.yes)
+    held_trigger = insert_tag!(ctx.me_file, trigger.yes, trigger.yes.trait_name)
+    view |> element("#guided-open-#{follow_id}") |> render_click()
+
+    Repo.delete!(held_trigger)
+
+    render_submit(view, "save_tags", %{
+      "trait_id" => to_string(follow_id),
+      "child_trait_ids" => [to_string(follow_on.yes.id)]
+    })
+
+    assert MeFiles.real_tags(ctx.me_file.id, follow_id) == []
+    refute follow_id in card_ids(view)
+    assert following.topic.id in card_ids(view)
+  end
+
+  defp prerequisite!(follow_on, trigger) do
+    {:ok, _} =
+      TraitRelationships.create(%{
+        trait_id: follow_on.id,
+        related_trait_id: trigger.id,
+        kind: "prerequisite"
+      })
   end
 
   test "Builder is the default: three tags in a row, and nothing about demand", ctx do

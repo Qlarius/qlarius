@@ -18,6 +18,43 @@ defmodule Qlarius.YouData.TagQualityTest do
     %{category: insert_category!("Quality")}
   end
 
+  test "a saved follow-on is red until any prerequisite is restored", %{category: category} do
+    activities = parent!(category, "Activities", %{})
+    golf = child!(activities, "Golf")
+    tennis = child!(activities, "Tennis")
+    follow_on = parent!(category, "Practice frequency", %{})
+    weekly = child!(follow_on, "Weekly")
+    skip = child!(follow_on, "Prefer not to say", %{is_skipped_tag: true})
+
+    for trigger <- [golf, tennis] do
+      assert {:ok, _} =
+               TraitRelationships.create(%{
+                 trait_id: follow_on.id,
+                 related_trait_id: trigger.id,
+                 kind: "prerequisite"
+               })
+    end
+
+    me_file = me_file!([weekly])
+    quality = fn -> TagQuality.for_me_file(me_file.id, @now)[follow_on.id] end
+    assert %{status: :red, reasons: [%{check: :prerequisite}]} = quality.()
+
+    held = insert_tag!(me_file, tennis, tennis.trait_name)
+    assert %{status: :green, reasons: []} = quality.()
+
+    Repo.delete!(held)
+    assert %{status: :red} = quality.()
+
+    from(tag in Qlarius.YouData.MeFiles.MeFileTag,
+      where: tag.me_file_id == ^me_file.id and tag.trait_id == ^weekly.id
+    )
+    |> Repo.delete_all()
+
+    refute quality.()
+    insert_tag!(me_file, skip, skip.trait_name)
+    assert %{status: :skipped, reasons: []} = quality.()
+  end
+
   test "count bands, including the hard maximum and a skip", %{category: category} do
     parent =
       parent!(category, "Hobbies", %{

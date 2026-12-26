@@ -8,6 +8,7 @@ defmodule QlariusWeb.Live.Marketers.TargetsManagerLiveTest do
   alias Qlarius.Repo
   alias Qlarius.Sponster.Campaigns.Targets
   alias Qlarius.YouData.TraitRelationships
+  alias Qlarius.YouData.Traits.TraitRelationship
 
   setup %{conn: conn} do
     {:ok, %{user: user}} =
@@ -57,6 +58,52 @@ defmodule QlariusWeb.Live.Marketers.TargetsManagerLiveTest do
     ring = Targets.outermost_band(bands)
     assert Enum.map(ring.trait_groups, & &1.id) == [group_a.id]
     assert render(view) =~ "Ring created"
+  end
+
+  test "saves paired targeting groups and drops them together in a ring", %{
+    conn: conn,
+    marketer: marketer
+  } do
+    owner = %{marketer_id: marketer.id}
+    activities = parent_trait_fixture("Activities")
+    golf = trait_fixture(activities, "Golf")
+    handicap = parent_trait_fixture("Golf handicap")
+    handicap |> Ecto.Changeset.change(prerequisite_for_targeting: true) |> Repo.update!()
+
+    Repo.insert!(%TraitRelationship{
+      kind: "prerequisite",
+      trait_id: handicap.id,
+      related_trait_id: golf.id
+    })
+
+    trigger = trait_group_fixture(owner, [golf])
+    follow_on = trait_group_fixture(owner, [trait_fixture(handicap)])
+    unrelated = trait_group_fixture(owner, [trait_fixture(activities, "Tennis")])
+    target = target_fixture(owner, [[unrelated]])
+    {:ok, view, _html} = live(conn, ~p"/marketer/targets/#{target.id}/edit")
+
+    view |> element("button[phx-value-trait_group_id='#{follow_on.id}']") |> render_click()
+    assert render(view) =~ "add a separate Include group"
+
+    view
+    |> element("form[phx-submit='change_bullseye_groups']")
+    |> render_submit(%{"add_group_ids" => Enum.map([follow_on.id, trigger.id], &to_string/1)})
+
+    [bullseye] = Targets.get_bands_for_target(target.id)
+
+    assert MapSet.new(bullseye.trait_groups, & &1.id) ==
+             MapSet.new([unrelated.id, trigger.id, follow_on.id])
+
+    view |> element("button", "Expand Target") |> render_click()
+
+    view
+    |> element("form[phx-submit='create_outer_band']")
+    |> render_submit(%{
+      "excluded_trait_group_ids" => Enum.map([follow_on.id, trigger.id], &to_string/1)
+    })
+
+    ring = Targets.get_outermost_band(target.id)
+    assert Enum.map(ring.trait_groups, & &1.id) == [unrelated.id]
   end
 
   test "anti-groups are marked on the picker and on band chips", %{conn: conn, marketer: marketer} do

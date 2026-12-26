@@ -3383,7 +3383,7 @@
   }
 
   .guided-card__actions {
-    @apply mt-auto flex flex-wrap items-center justify-center gap-x-2 gap-y-1 pt-5;
+    @apply mt-auto flex flex-wrap items-center justify-center gap-x-2 gap-y-4 pt-5;
   }
 
   .guided-quiet {

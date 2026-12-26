@@ -7,6 +7,7 @@ defmodule QlariusWeb.TagQualityLiveTest do
 
   alias Qlarius.Accounts
   alias Qlarius.Repo
+  alias Qlarius.YouData.MeFiles
   alias Qlarius.YouData.MeFiles.MeFileTag
   alias Qlarius.YouData.TraitRelationships
   alias Qlarius.YouData.Traits.Trait
@@ -161,6 +162,74 @@ defmodule QlariusWeb.TagQualityLiveTest do
 
     assert html =~ "trait-signal--red"
     assert html =~ "Needs attention: Out of date. Saving confirms these values."
+  end
+
+  test "an orphaned follow-up stays in MeFile until its saved answer is cleared", ctx do
+    me_file = Repo.preload(ctx.user, :me_file).me_file
+    category = insert_category!("Golf")
+    activities = insert_trait!(category, "Activities") |> survey_trait!("What do you play?")
+    golf = insert_trait!(category, "Golf", parent_trait_id: activities.id)
+
+    handicap =
+      category
+      |> insert_trait!("Golf handicap")
+      |> Ecto.Changeset.change(input_type: "single_select")
+      |> Repo.update!()
+      |> survey_trait!("What is your handicap?")
+
+    answer = insert_trait!(category, "Under 20", parent_trait_id: handicap.id)
+
+    skip =
+      insert_trait!(category, "Prefer not to say", parent_trait_id: handicap.id)
+      |> Ecto.Changeset.change(is_skipped_tag: true, is_exclusive: true)
+      |> Repo.update!()
+
+    assert {:ok, _} =
+             TraitRelationships.create(%{
+               trait_id: handicap.id,
+               related_trait_id: golf.id,
+               kind: "prerequisite"
+             })
+
+    insert_tag!(me_file, golf, "Golf")
+    insert_tag!(me_file, answer, "Under 20")
+    MeFiles.delete_mefile_tags(me_file.id, activities.id, [golf.id])
+
+    card = "#trait-card-#{handicap.id}"
+    {:ok, view, _} = live(ctx.conn, ~p"/me_file")
+    render_async(view)
+    assert has_element?(view, card, "Under 20")
+    assert has_element?(view, ".trait-signal--red + #{card}")
+
+    {:ok, review, _} = live(ctx.conn, ~p"/me_file?status=red")
+    render_async(review)
+    assert has_element?(review, card, "Under 20")
+    review |> element(card) |> render_click()
+    assert has_element?(review, ".tag-issues__item--red", "Missing prerequisite")
+
+    assert has_element?(
+             review,
+             ".tag-issues a[href='/me_file_builder?view=index&trait_id=#{activities.id}']",
+             "Review Activities"
+           )
+
+    review |> element("button", "Edit tag") |> render_click()
+    assert has_element?(review, "#trait-#{answer.id}[checked]")
+
+    review
+    |> form("form[phx-submit='save_tags']", %{
+      "me_file_id" => me_file.id,
+      "trait_id" => handicap.id,
+      "child_trait_ids" => [skip.id]
+    })
+    |> render_submit()
+
+    refute has_element?(review, card)
+
+    refute Repo.exists?(
+             from tag in MeFileTag,
+               where: tag.me_file_id == ^me_file.id and tag.trait_id == ^answer.id
+           )
   end
 
   test "a skip fills the hole with the tag border, and the builder shows its nudge once it has ripened",

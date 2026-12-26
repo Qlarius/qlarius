@@ -173,16 +173,21 @@ defmodule QlariusWeb.AdsLive do
   def handle_event("open_video_ad", %{"offer_id" => offer_id}, socket) do
     offer_id = String.to_integer(offer_id)
 
-    {offer, _rate} =
-      Enum.find(socket.assigns.video_offers, fn {o, _r} -> o.id == offer_id end)
-
-    {:noreply,
-     socket
-     |> assign(:current_video_offer, offer)
-     |> assign(:show_video_player, true)
-     |> assign(:video_watched_complete, false)
-     |> assign(:show_replay_button, false)
-     |> assign(:show_collection_drawer, false)}
+    with {offer, _rate} <-
+           Enum.find(socket.assigns.video_offers, fn {o, _r} -> o.id == offer_id end),
+         true <- Offers.still_available?(offer) do
+      {:noreply,
+       socket
+       |> assign(:current_video_offer, offer)
+       |> assign(:show_video_player, true)
+       |> assign(:video_watched_complete, false)
+       |> assign(:show_replay_button, false)
+       |> assign(:show_collection_drawer, false)}
+    else
+      _ ->
+        {:noreply,
+         update(socket, :video_offers, &Enum.reject(&1, fn {o, _} -> o.id == offer_id end))}
+    end
   end
 
   def handle_event("close_video_player", _params, socket) do

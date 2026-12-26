@@ -32,6 +32,7 @@ defmodule Qlarius.YouData.Traits.Trait do
     field :builder_headline, :string
     field :builder_description, :string
     field :builder_enabled, :boolean, default: true
+    field :prerequisite_for_targeting, :boolean, default: false
     field :sensitivity_score, :integer, default: 0
     field :search_terms, {:array, :string}, default: []
     field :inserted_children, {:array, :map}, virtual: true, default: []
@@ -101,6 +102,7 @@ defmodule Qlarius.YouData.Traits.Trait do
       :builder_headline,
       :builder_description,
       :builder_enabled,
+      :prerequisite_for_targeting,
       :search_terms
       | @quality_fields
     ])
@@ -124,6 +126,7 @@ defmodule Qlarius.YouData.Traits.Trait do
     ])
     |> validate_number(:sensitivity_score, greater_than_or_equal_to: 0, less_than_or_equal_to: 2)
     |> validate_parent_sensitivity()
+    |> validate_prerequisite_scope()
     |> validate_quality_bounds()
     |> validate_count_rules_scope()
     |> normalize_search_terms()
@@ -151,6 +154,18 @@ defmodule Qlarius.YouData.Traits.Trait do
       add_error(changeset, :sensitivity_score, "only parent traits can have a nonzero score")
     else
       changeset
+    end
+  end
+
+  defp validate_prerequisite_scope(changeset) do
+    if get_field(changeset, :parent_trait_id) && get_field(changeset, :prerequisite_for_targeting) do
+      add_error(
+        changeset,
+        :prerequisite_for_targeting,
+        "only parent traits can require a prerequisite"
+      )
+    else
+      validate_required(changeset, [:prerequisite_for_targeting])
     end
   end
 

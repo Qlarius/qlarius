@@ -7,11 +7,15 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
 
   import Phoenix.Component, only: [assign: 3, update: 3]
   import Phoenix.LiveView, only: [connected?: 1, push_event: 3, start_async: 3]
+  import Ecto.Query, only: [from: 2]
 
+  alias Qlarius.Repo
   alias Qlarius.YouData.CategoryArtwork
   alias Qlarius.YouData.MeFiles
   alias Qlarius.YouData.TagRecommendations
   alias Qlarius.YouData.TagRecommendations.{Deck, History, Pause, Trust}
+  alias Qlarius.YouData.TraitApplicability
+  alias Qlarius.YouData.Traits.{Trait, TraitRelationship}
 
   @channel "builder"
 
@@ -49,7 +53,7 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
     recorded = socket.assigns.guided_recorded
     card = Deck.card(socket.assigns.guided.deck, id)
 
-    if match?(%{tags: []}, card) and id not in recorded do
+    if match?(%{tags: []}, card) and id not in recorded and allowed?(socket, id) do
       History.record_shown(me_file_id(socket), [id], @channel)
       if card.returning?, do: History.record_return(me_file_id(socket), id)
       assign(socket, :guided_recorded, MapSet.put(recorded, id))
@@ -59,24 +63,39 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
   end
 
   def loaded(socket, {:ok, loaded}) do
-    put(socket,
+    socket
+    |> put(
       status: :ready,
       deck: Deck.new(loaded.suggestions),
       art: loaded.art,
       very_personal: if(loaded.very_personal?, do: :included, else: :ask)
     )
+    |> prune()
   end
 
   def loaded(socket, {:exit, _reason}), do: put(socket, status: :failed)
 
   def card?(socket, id), do: Deck.card(socket.assigns.guided.deck, id) != nil
 
+  def open_card?(socket, id) do
+    case Deck.card(socket.assigns.guided.deck, id) do
+      nil -> false
+      %{tags: []} -> allowed?(socket, id)
+      _completed -> true
+    end
+  end
+
+  defp allowed?(socket, id) do
+    id in TraitApplicability.allowed_parent_ids(me_file_id(socket), [id])
+  end
+
   @doc """
   The card a Skip was tapped on, or nil when it can't be skipped. Skipping one
   that came back uses up its second chance.
   """
   def skip_card(socket, id) do
-    with %{tags: [], skippable?: true} = card <- Deck.card(socket.assigns.guided.deck, id) do
+    with %{tags: [], skippable?: true} = card <- Deck.card(socket.assigns.guided.deck, id),
+         true <- allowed?(socket, id) do
       if card.returning?, do: History.record_return(me_file_id(socket), id)
       card
     else
@@ -91,7 +110,7 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
   def saved(socket, trait_id, before) do
     tags = MeFiles.real_tags(me_file_id(socket), trait_id)
     open? = match?(%{tags: []}, Deck.card(socket.assigns.guided.deck, trait_id))
-    socket = show_tags(socket, trait_id, tags)
+    socket = socket |> show_tags(trait_id, tags) |> refresh_after_change(trait_id)
     socket = if open?, do: advance_from(socket, trait_id), else: socket
 
     cond do
@@ -102,8 +121,22 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
   end
 
   @doc "After tags were removed: a card with none left asks its question again."
-  def tags_changed(socket, trait_id),
-    do: show_tags(socket, trait_id, MeFiles.real_tags(me_file_id(socket), trait_id))
+  def tags_changed(socket, trait_id) do
+    socket
+    |> show_tags(trait_id, MeFiles.real_tags(me_file_id(socket), trait_id))
+    |> refresh_after_change(trait_id)
+  end
+
+  def tags_changed_elsewhere(socket, trait_id) do
+    socket =
+      if card?(socket, trait_id) do
+        refresh_card_values(socket, trait_id, MeFiles.real_tags(me_file_id(socket), trait_id))
+      else
+        socket
+      end
+
+    refresh_after_change(socket, trait_id)
+  end
 
   @doc "The first Very personal card opened here asks for a yes before its editor."
   def ask_very_personal(socket, id) do
@@ -123,11 +156,11 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
   def focus_card(socket, _trait), do: socket
 
   def handle_event("guided_later", id, socket) do
-    if card?(socket, id) do
+    if match?(%{tags: []}, Deck.card(socket.assigns.guided.deck, id)) and allowed?(socket, id) do
       History.snooze(me_file_id(socket), id, @channel)
-      replace_card(socket, id)
+      socket |> replace_card(id) |> prune()
     else
-      socket
+      prune(socket)
     end
   end
 
@@ -160,7 +193,7 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
     socket |> put(very_personal: :left_out) |> deal(&Deck.leave_out_very_personal/1)
   end
 
-  def handle_event("guided_shuffle", _id, socket), do: deal(socket, &Deck.shuffle/1)
+  def handle_event("guided_shuffle", _id, socket), do: socket |> prune() |> deal(&Deck.shuffle/1)
 
   def handle_event("guided_next", _id, socket) do
     if Deck.complete?(socket.assigns.guided.deck), do: next_set(socket), else: socket
@@ -192,24 +225,68 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
     socket
     |> assign(:guided_started?, true)
     |> put(status: :loading)
-    |> start_async(:guided, fn ->
-      suggestions =
-        TagRecommendations.suggestions(me_file_id,
-          sensitivity: Trust.builder_level(me_file_id),
-          second_chances: true
-        )
+    |> start_async(:guided, fn -> suggestions(me_file_id) end)
+  end
 
-      %{
-        suggestions: suggestions,
-        art: suggestions |> Enum.map(& &1.category_id) |> Enum.uniq() |> CategoryArtwork.urls(),
-        very_personal?: Trust.very_personal_included?(me_file_id)
-      }
-    end)
+  defp suggestions(me_file_id) do
+    suggestions =
+      TagRecommendations.suggestions(me_file_id,
+        sensitivity: Trust.builder_level(me_file_id),
+        private_builder: true,
+        second_chances: true
+      )
+
+    %{
+      suggestions: suggestions,
+      art: suggestions |> Enum.map(& &1.category_id) |> Enum.uniq() |> CategoryArtwork.urls(),
+      very_personal?: Trust.very_personal_included?(me_file_id)
+    }
+  end
+
+  defp refresh_after_change(%{assigns: %{guided: %{status: :ready}}} = socket, trait_id) do
+    trigger? =
+      Repo.exists?(
+        from r in TraitRelationship,
+          join: t in Trait,
+          on: t.id == r.related_trait_id,
+          where: r.kind == "prerequisite" and t.parent_trait_id == ^trait_id
+      )
+
+    if trigger? do
+      loaded = suggestions(me_file_id(socket))
+      requalify(socket, loaded.suggestions, loaded.art)
+    else
+      prune(socket)
+    end
+  end
+
+  defp refresh_after_change(
+         %{assigns: %{guided: %{status: :loading}, guided_started?: true}} = socket,
+         _id
+       ),
+       do: load(socket)
+
+  defp refresh_after_change(socket, _id), do: socket
+
+  def prune(socket) do
+    deck = socket.assigns.guided.deck
+    requalify(socket, deck.pool, %{})
+  end
+
+  defp requalify(socket, pool, art) do
+    deck = socket.assigns.guided.deck
+    ids = Enum.map(pool ++ Enum.filter(deck.cards, &(&1.tags == [])), & &1.id)
+    allowed = TraitApplicability.allowed_parent_ids(me_file_id(socket), ids)
+    deck = Deck.requalify(deck, Enum.filter(pool, &(&1.id in allowed)), allowed)
+
+    put(socket, deck: deck, art: Map.merge(socket.assigns.guided.art, art))
   end
 
   # The pool is loaded in one go, so a long session can run it down. Asking again
   # finds what has not been offered yet.
   defp next_set(socket) do
+    socket = prune(socket)
+
     case Deck.next_set(socket.assigns.guided.deck) do
       {:ok, deck} -> socket |> put(deck: deck) |> go_to_open(0)
       :short -> load(socket)
@@ -225,12 +302,14 @@ defmodule QlariusWeb.Live.Helpers.GuidedTagging do
   end
 
   defp show_tags(socket, trait_id, tags) do
+    socket |> refresh_card_values(trait_id, tags) |> focus_card(%{id: trait_id})
+  end
+
+  defp refresh_card_values(socket, trait_id, tags) do
     names = Enum.map(tags, fn {_id, name} -> name end)
     skip = if names == [], do: MeFiles.skipped_tag(me_file_id(socket), trait_id)
 
-    socket
-    |> deal(&Deck.put_tags(&1, trait_id, names ++ List.wrap(skip), skip != nil))
-    |> focus_card(%{id: trait_id})
+    deal(socket, &Deck.put_tags(&1, trait_id, names ++ List.wrap(skip), skip != nil))
   end
 
   # Called only for a card that was open. Changing an answer that was already

@@ -30,6 +30,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
   alias Qlarius.YouData.QualityConfirmations
   alias Qlarius.YouData.TagRecommendations.{History, Pause, Rollout}
   alias Qlarius.YouData.Surveys.{SurveyAnswer, SurveyQuestion}
+  alias Qlarius.YouData.TraitApplicability
   alias Qlarius.YouData.Traits.Trait
   alias Qlarius.YouData.TraitSearch
 
@@ -153,8 +154,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
             properties: %{
               category: %{
                 type: "string",
-                description:
-                  "Optional trait category name to stay within one part of the MeFile."
+                description: "Optional trait category name to stay within one part of the MeFile."
               }
             }
           }
@@ -589,6 +589,7 @@ defmodule Qlarius.Qai.Messaging.Tools do
     case TagPriorities.format_prompt_section(data) do
       nil ->
         survey_name = data.essentials_survey_name || "ESSENTIALS"
+
         {"Nothing to suggest right now: the #{survey_name} tags and current picks are filled in.",
          false}
 
@@ -1702,12 +1703,14 @@ defmodule Qlarius.Qai.Messaging.Tools do
     base =
       from(s in Qlarius.MeCP.Suggestions.TagSuggestion,
         join: t in Trait,
+        as: :applicable_parent,
         on: t.id == s.trait_id,
         where:
           s.me_file_id == ^me_file_id and
             s.status == "pending" and
             is_nil(t.parent_trait_id) and t.sensitivity_score <= ^max_score and
             t.input_type != "single_select_zip",
+        where: ^TraitApplicability.predicate(me_file_id, protected_triggers: false),
         order_by: [desc: s.inserted_at, desc: s.id],
         select: {t.id, t.trait_name}
       )

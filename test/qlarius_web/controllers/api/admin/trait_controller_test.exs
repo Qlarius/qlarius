@@ -33,6 +33,82 @@ defmodule QlariusWeb.Api.Admin.TraitControllerTest do
 
   defp authed(token), do: build_conn() |> put_req_header("authorization", "Bearer #{token}")
 
+  test "an agent can build a follow-on and preview, apply and replace its prerequisite", ctx do
+    bulk = ~p"/api/admin/trait_relationships/bulk"
+
+    parent =
+      ctx.token
+      |> authed()
+      |> post(~p"/api/admin/traits/design_packs", %{
+        "mode" => "create",
+        "parent" => %{
+          "trait_name" => "Pottery wheel experience",
+          "input_type" => "single_select",
+          "builder_headline" => "How often do you use a pottery wheel?"
+        },
+        "survey_question" => %{"text" => "Pottery wheel frequency"},
+        "children" => [%{"trait_name" => "Weekly"}]
+      })
+      |> json_response(200)
+
+    id = parent["id"]
+    path = ~p"/api/admin/traits/#{id}"
+    links = ~p"/api/admin/trait_relationships?trait_id=#{id}&kind=prerequisite&direction=from"
+    link = %{"trait_id" => id, "related_trait_id" => ctx.pottery.id, "kind" => "prerequisite"}
+
+    assert %{"rolled_back" => true, "results" => [%{"status" => "created"}]} =
+             ctx.token
+             |> authed()
+             |> post(bulk, %{create: [link], dry_run: true})
+             |> json_response(200)
+
+    assert %{"relationships" => []} =
+             ctx.token |> authed() |> get(links) |> json_response(200)
+
+    assert %{"results" => [%{"relationship" => %{"id" => old_id}, "status" => "created"}]} =
+             ctx.token |> authed() |> post(bulk, %{create: [link]}) |> json_response(200)
+
+    assert %{
+             "prerequisite_for_targeting" => true,
+             "builder_headline" => "How often do you use a pottery wheel?"
+           } =
+             ctx.token
+             |> authed()
+             |> patch(path, %{prerequisite_for_targeting: true})
+             |> json_response(200)
+
+    other = insert_trait!(nil, "Ceramics", parent_trait_id: ctx.crafts.id)
+    replacement = %{link | "related_trait_id" => other.id}
+
+    assert %{"rolled_back" => false} =
+             ctx.token
+             |> authed()
+             |> post(bulk, %{delete: [old_id], create: [replacement]})
+             |> json_response(200)
+
+    assert %{"relationships" => [%{"id" => new_id, "related_trait_id" => trigger_id}]} =
+             ctx.token |> authed() |> get(links) |> json_response(200)
+
+    assert trigger_id == other.id
+
+    assert %{"errors" => %{"prerequisite" => [_]}} =
+             ctx.token
+             |> authed()
+             |> delete(~p"/api/admin/trait_relationships/#{new_id}")
+             |> json_response(422)
+
+    ctx.token
+    |> authed()
+    |> patch(path, %{prerequisite_for_targeting: false})
+    |> json_response(200)
+
+    assert %{"deleted" => true} =
+             ctx.token
+             |> authed()
+             |> delete(~p"/api/admin/trait_relationships/#{new_id}?make_unconditional=true")
+             |> json_response(200)
+  end
+
   test "parent sensitivity is returned by list, detail, search, and both catalogs", ctx do
     path = ~p"/api/admin/traits/#{ctx.crafts.id}"
 

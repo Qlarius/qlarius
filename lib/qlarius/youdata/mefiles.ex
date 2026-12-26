@@ -453,6 +453,7 @@ defmodule Qlarius.YouData.MeFiles do
     # regardless of which surface the user answered through.
     Qlarius.MeCP.Suggestions.accept_pending_for_trait(me_file_id, parent_trait_id)
     broadcast_tag_stats(me_file_id)
+    broadcast_tag_change(me_file_id, parent_trait_id)
     Qlarius.Qai.Onboarding.maybe_schedule_essentials_check(me_file_id)
 
     :ok
@@ -517,6 +518,7 @@ defmodule Qlarius.YouData.MeFiles do
         |> Oban.insert()
 
         broadcast_tag_stats(me_file_id)
+        broadcast_tag_change(me_file_id, hd(deleted_trait_ids))
 
         :ok
 
@@ -527,6 +529,19 @@ defmodule Qlarius.YouData.MeFiles do
 
   defp broadcast_tag_stats(me_file_id) do
     Qlarius.Wallets.MeFileStatsBroadcaster.broadcast_stats_updated(me_file_id)
+  end
+
+  def subscribe_to_tags(me_file_id) do
+    Phoenix.PubSub.subscribe(Qlarius.PubSub, "me_file_tags:#{me_file_id}")
+  end
+
+  defp broadcast_tag_change(me_file_id, parent_id) do
+    Phoenix.PubSub.broadcast_from(
+      Qlarius.PubSub,
+      self(),
+      "me_file_tags:#{me_file_id}",
+      {:me_file_tags_changed, parent_id}
+    )
   end
 
   # The MeFile editor passes labels for children it has loaded. Zip parents do

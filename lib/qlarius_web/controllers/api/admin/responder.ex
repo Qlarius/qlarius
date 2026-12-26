@@ -171,6 +171,17 @@ defmodule QlariusWeb.Api.Admin.Responder do
     })
   end
 
+  def error(conn, {:target_prerequisite_violation, details}) do
+    conn
+    |> put_status(422)
+    |> json(%{
+      error: "target_prerequisite_violation",
+      message: Qlarius.Sponster.Campaigns.TargetPrerequisites.format_error(details),
+      offending_bands: details.offending_bands,
+      guide: @guide <> "?topic=campaigns"
+    })
+  end
+
   def error(conn, {:not_found, row_id}) do
     conn
     |> put_status(404)
@@ -489,7 +500,7 @@ defmodule QlariusWeb.Api.Admin.Responder do
   defp message(:band_drop_mismatch),
     do:
       {422, "band_drop_mismatch",
-       "Each outer band must drop exactly one group from the band inside it"}
+       "Each outer band must drop one or more distinct groups from the band inside it"}
 
   defp message(:frozen_target), do: {409, "frozen_target", "A launched campaign uses this target"}
 

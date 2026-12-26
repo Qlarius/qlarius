@@ -13,7 +13,7 @@ defmodule Qlarius.Sponster.NewSponsorships do
   alias Qlarius.Nudges.MeFileNudge
   alias Qlarius.Repo
   alias Qlarius.Sponster.Campaigns.CampaignFilters
-  alias Qlarius.Sponster.Offer
+  alias Qlarius.Sponster.{Offer, Offers}
   alias Qlarius.YouData.MeFiles.MeFileTag
 
   @key "new_sponsorships"
@@ -56,10 +56,13 @@ defmodule Qlarius.Sponster.NewSponsorships do
       join: c in assoc(o, :campaign),
       as: :campaign,
       where: o.me_file_id == ^me_file_id and o.is_current == true,
-      where: o.created_at > ^DateTime.to_naive(since)
+      where: o.created_at > ^DateTime.to_naive(since),
+      select: struct(o, [:target_band_id])
     )
     |> CampaignFilters.live_now(DateTime.to_naive(now))
-    |> Repo.exists?()
+    |> Repo.all()
+    |> Offers.live_eligible_offers(me_file_id)
+    |> Enum.any?()
   end
 
   defp tagged_recently?(me_file_id, now) do

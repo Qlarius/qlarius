@@ -236,16 +236,16 @@ The same PATCH, with `unripe_days`, `ripen_days`, `stale_days`, and
 ### Relationships
 
 `POST /api/admin/trait_relationships` with `trait_id`, `related_trait_id`,
-`kind` (`conflicts`, `requires`, or `excludes`), an optional `severity`
+`kind` (`conflicts`, `requires`, `excludes`, or `prerequisite`), an optional `severity`
 (`hard` or `soft`; conflicts and excludes), and an optional `note`.
 `DELETE /api/admin/trait_relationships/:id` removes one.
 `GET /api/admin/trait_relationships?trait_id=` lists the ones touching a
 trait; add `direction=from` or `direction=to` to see only the rows where
 that trait (or its children) is the subject or the object.
 
-Two of the kinds are about the person's own answers and color their tag
-(`conflicts`, `requires`). The third, `excludes`, is about who an advertiser
-wants to reach, and never colors a tag. Keep them apart.
+`conflicts` and `requires` are integrity checks on saved answers. `excludes`
+is advice for marketers, never an integrity check. `prerequisite` controls
+whether a follow-on question applies and flags saved answers that no longer apply.
 
 - `conflicts` points both ways. Store it once; the API keeps the two ids in
   a fixed order. Use it for values that cannot both be true, including
@@ -277,6 +277,49 @@ wants to reach, and never colors a tag. Keep them apart.
   when a child conflicts with its own parent, when two children of a
   single-select parent conflict, when either side is inactive or is a skip,
   or when the same pair already has the other kind of link.
+
+### Prerequisites: build a Golf follow-on
+
+1. Use `GET /api/admin/trait_search?q=golf` and the matching
+   `GET /api/admin/traits/:id` records to identify the active **Golf** answer
+   under **Activities** and the **Golf handicap** parent, if it exists. Confirm
+   the names and parentage; don't match by a name fragment alone.
+2. Use `POST /api/admin/traits/design_packs` to create or reform the follow-on,
+   its survey question and answer choices. Set `parent.builder_headline` to
+   a short question such as “What's your golf handicap?” Preview with
+   `dry_run: true` before applying the pack, then read the saved parent ID.
+3. Use `POST /api/admin/trait_relationships/bulk` with a `create` item containing
+   `trait_id` (Golf handicap **parent** ID), `related_trait_id` (Golf **answer**
+   ID), and `kind: "prerequisite"`. Preview with `dry_run: true`; inspect the
+   returned rows and warnings, then submit without dry run.
+4. Verify with `GET /api/admin/trait_relationships?trait_id=<follow_on_id>&kind=prerequisite&direction=from`.
+   The relationship catalog also lists `prerequisite_answer_ids` for each parent.
+
+Use one link per alternative answer: **any** active qualifying answer is
+enough. Only link to a specific active, non-Skip answer under another parent.
+Don't use `requires` for this: it flags missing companion tags but doesn't
+control what questions appear or count. A saved follow-on with no current
+prerequisite stays editable and shows red under **Needs attention**.
+
+To replace a prerequisite, put the old link ID in `delete` and the new link in
+`create` in one bulk request. Removing the last link makes the question apply
+to everyone; only do that intentionally with `make_unconditional: true` on
+the bulk request (or on the single DELETE). Retiring an answer does not remove
+its link. If the follow-on also requires the prerequisite in targeting, turn
+off that setting before removing the final link. Keep sensitive triggers such
+as Gender Identity out of campaign targeting.
+
+For a first rollout, verify the Golf example in Guided and Index on two test
+MeFiles, one with the exact Golf answer and one without it. For clothing sizes,
+confirm each active size parent and its intended trigger answer IDs in Trait
+Manager or the API before linking. Don't infer mappings from names or use IDs
+from another environment. Keep the targeting opt-in off for these sizing rules.
+
+Set `prerequisite_for_targeting: true` on the follow-on with a parent PATCH
+or a bulk-rules update only if campaign matching must also enforce the rule.
+Every band using the follow-on then needs a separate Include group that
+guarantees a qualifying trigger. If the API reports incompatible bands, leave
+the audience unchanged and surface the affected bands for correction.
 
 ### Excludes: who a marketer will not want
 

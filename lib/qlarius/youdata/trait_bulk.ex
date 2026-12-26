@@ -8,7 +8,7 @@ defmodule Qlarius.YouData.TraitBulk do
   alias Qlarius.YouData.Traits.Trait
 
   @max_items 1000
-  @rule_keys ~w(ideal_min_tags ideal_max_tags hard_max_tags unripe_days ripen_days stale_days expired_days skip_exempt nudge_text builder_headline builder_description builder_enabled sensitivity_score)
+  @rule_keys ~w(ideal_min_tags ideal_max_tags hard_max_tags unripe_days ripen_days stale_days expired_days skip_exempt nudge_text builder_headline builder_description builder_enabled sensitivity_score prerequisite_for_targeting)
 
   def apply_rules(scope, params) when is_map(params) do
     items = params["items"] || []

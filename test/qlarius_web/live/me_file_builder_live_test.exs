@@ -16,6 +16,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
   alias Qlarius.YouData.Surveys.SurveyQuestion
   alias Qlarius.YouData.Surveys.SurveyQuestionSurvey
   alias Qlarius.YouData.Traits.Trait
+  alias Qlarius.YouData.Traits.TraitRelationship
 
   setup %{conn: conn} do
     trait = fn attrs ->
@@ -731,6 +732,95 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
     refute has_element?(view, ".survey-progress", "All answered")
   end
 
+  test "Index and open survey refresh on save, replacement, and removal without hiding a saved follow-up",
+       %{conn: conn, user: user} do
+    me_file = Repo.preload(user, :me_file).me_file
+    traits = insert_category!("Sports")
+
+    category =
+      Repo.insert!(%SurveyCategory{
+        survey_category_name: "Sports",
+        display_order: 1,
+        added_by: 0,
+        modified_by: 0
+      })
+
+    activities = question!(traits, "Activities", %{input_type: "single_select"})
+    cycling = insert_trait!(nil, "Cycling", parent_trait_id: activities.id)
+    golf = insert_trait!(nil, "Golf", parent_trait_id: activities.id)
+    skip = insert_skip(activities)
+    handicap = question!(traits, "Golf handicap", %{input_type: "single_select"})
+    value = insert_trait!(nil, "Single figures", parent_trait_id: handicap.id)
+    other_value = insert_trait!(nil, "Double digits", parent_trait_id: handicap.id)
+    insert_tag!(me_file, cycling, "Cycling")
+
+    Repo.insert!(%TraitRelationship{
+      kind: "prerequisite",
+      trait_id: handicap.id,
+      related_trait_id: golf.id
+    })
+
+    sports = survey!(category, "Sports interests", [activities, handicap])
+    golf_survey = survey!(category, "Golf only", [handicap])
+    sports_row = "button.builder-row[phx-value-id='#{sports.id}']"
+    golf_row = "button.builder-row[phx-value-id='#{golf_survey.id}']"
+    activities_card = "#trait-card-#{activities.id}"
+    handicap_card = "#trait-card-#{handicap.id}"
+
+    {:ok, view, _} = live(conn, ~p"/me_file_builder?view=index")
+    render_async(view)
+    assert has_element?(view, "#{sports_row} .builder-row__done")
+    refute has_element?(view, golf_row)
+
+    view |> element(sports_row) |> render_click()
+    assert has_element?(view, ".survey-progress", "All answered")
+    refute has_element?(view, handicap_card)
+
+    view |> element(activities_card) |> render_click()
+    submit_answer(view, activities, golf)
+    assert has_element?(view, ".survey-progress", "1 of 2 answered")
+    assert has_element?(view, "#{sports_row} .builder-row__count", "1/2")
+    assert has_element?(view, "#{golf_row} .builder-row__count", "0/1")
+    assert has_element?(view, ".mefile-category__head", "1/3")
+
+    view |> element(handicap_card) |> render_click()
+    submit_answer(view, handicap, value)
+    assert has_element?(view, ".survey-progress", "All answered")
+    assert has_element?(view, "#{sports_row} .builder-row__done")
+
+    view |> element(activities_card) |> render_click()
+    submit_answer(view, activities, skip)
+    assert has_element?(view, ".survey-progress", "All answered")
+    assert has_element?(view, "#{sports_row} .builder-row__done")
+    refute has_element?(view, golf_row)
+
+    view |> element(handicap_card) |> render_click()
+    view |> element("button[phx-click='begin_tag_edit']") |> render_click()
+    assert has_element?(view, "#trait-#{value.id}[checked]")
+    submit_answer(view, handicap, other_value)
+    refute has_element?(view, ".tag-edit-modal.modal-open")
+    assert has_element?(view, handicap_card, "Double digits")
+
+    view |> element(activities_card) |> render_click()
+    submit_answer(view, activities, golf)
+    assert has_element?(view, "#{golf_row} .builder-row__done")
+
+    view |> element(activities_card) |> render_click()
+    render_click(view, "request_delete_confirm")
+    render_click(view, "confirm_delete_tags")
+    assert has_element?(view, ".survey-progress", "0 of 1 answered")
+    assert has_element?(view, "#{sports_row} .builder-row__count", "0/1")
+    refute has_element?(view, golf_row)
+    assert has_element?(view, handicap_card, "Double digits")
+
+    {:ok, search, _} = live(conn, ~p"/me_file_builder?q=handicap")
+    render_async(search)
+    assert has_element?(search, handicap_card, "Double digits")
+    search |> element(handicap_card) |> render_click()
+    search |> element("button[phx-click='begin_tag_edit']") |> render_click()
+    assert has_element?(search, "#trait-#{other_value.id}[checked]")
+  end
+
   defp question!(category, name, attrs \\ %{}) do
     category
     |> insert_trait!(name)
@@ -766,6 +856,8 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
         display_order: 1
       })
     end)
+
+    survey
   end
 
   defp tag_child!(me_file, parent, name) do
