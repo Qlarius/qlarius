@@ -1191,7 +1191,21 @@ defmodule QlariusWeb.Components.Targeting do
       Map.get(trait, :input_type) != "single_select_zip"
   end
 
+  def tag_option_pinned?(trait) do
+    Map.get(trait, :is_exclusive) == true or Map.get(trait, :is_skipped_tag) == true
+  end
+
+  def tag_option_initially_hidden?(parent_trait, child_trait, selected_ids) do
+    tag_option_filter?(parent_trait) and
+      not tag_option_pinned?(child_trait) and
+      child_trait.id not in selected_ids
+  end
+
+  def tag_option_count(%{child_traits: children}) when is_list(children), do: length(children)
+  def tag_option_count(_), do: 0
+
   attr :id, :string, required: true
+  attr :option_count, :integer, default: nil
 
   def tag_option_search(assigns) do
     ~H"""
@@ -1201,14 +1215,36 @@ defmodule QlariusWeb.Components.Targeting do
         <input
           type="search"
           data-tag-option-search
-          placeholder="Search"
+          placeholder="Search (2+ characters)..."
           autocomplete="off"
-          aria-label="Search"
+          aria-label="Search options"
           class="grow bg-transparent outline-none"
         />
       </label>
+      <p data-tag-option-prompt class="mt-2 text-sm text-base-content/60">
+        <%= if is_integer(@option_count) and @option_count > 0 do %>
+          Type at least 2 characters to search {format_option_count(@option_count)} {if @option_count ==
+                                                                                          1,
+                                                                                        do: "option",
+                                                                                        else:
+                                                                                          "options"}.
+        <% else %>
+          Type at least 2 characters to search.
+        <% end %>
+      </p>
+      <p data-tag-option-empty class="mt-2 hidden text-sm text-base-content/60">
+        No matching options.
+      </p>
     </div>
     """
+  end
+
+  defp format_option_count(count) when is_integer(count) do
+    count
+    |> Integer.to_string()
+    |> String.reverse()
+    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
+    |> String.reverse()
   end
 
   attr :show_modal, :boolean, required: true
@@ -1278,6 +1314,7 @@ defmodule QlariusWeb.Components.Targeting do
           <.tag_option_search
             :if={tag_option_filter?(@parent_trait)}
             id={"tag-option-search-#{@parent_trait.id}"}
+            option_count={tag_option_count(@parent_trait)}
           />
           <.form
             for={@form}
@@ -1460,10 +1497,13 @@ defmodule QlariusWeb.Components.Targeting do
                     :for={child_trait <- Enum.sort_by(@parent_trait.child_traits, & &1.display_order)}
                     data-tag-option-row
                     data-tag-option-text={tag_option_search_text(child_trait)}
+                    data-tag-option-pinned={tag_option_pinned?(child_trait)}
                     class={[
                       "flex gap-3 [&:not(:last-child)]:border-b border-dashed border-base-content/10 dark:border-base-content/15 py-4 px-2 hover:bg-base-200/70 dark:hover:bg-base-300/35 cursor-pointer",
                       @show_expanded_tags && "items-start",
-                      !@show_expanded_tags && "items-center"
+                      !@show_expanded_tags && "items-center",
+                      tag_option_initially_hidden?(@parent_trait, child_trait, @selected_ids) &&
+                        "hidden"
                     ]}
                   >
                     <input

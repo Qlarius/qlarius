@@ -2383,6 +2383,8 @@ Hooks.TextFitCheck = {
   destroyed() { this.observer.disconnect() }
 }
 
+const MIN_TAG_OPTION_SEARCH_CHARS = 2
+
 Hooks.TagOptionFilter = {
   mounted() {
     this.query = this.input()?.value || ''
@@ -2411,14 +2413,28 @@ Hooks.TagOptionFilter = {
   },
   apply() {
     const query = (this.query || '').trim().toLowerCase()
+    const searching = query.length >= MIN_TAG_OPTION_SEARCH_CHARS
+    const tokens = searching ? query.split(/\s+/).filter(Boolean) : []
+    let matches = 0
+
     this.el.querySelectorAll('[data-tag-option-row]').forEach((row) => {
       const selected = !!row.querySelector(
         'input[type="checkbox"]:checked, input[type="radio"]:checked'
       )
+      const pinned = row.hasAttribute('data-tag-option-pinned')
       const text = (row.dataset.tagOptionText || '').toLowerCase()
-      const show = query === '' || selected || text.includes(query)
+      const matched = searching && tokens.every((token) => text.includes(token))
+
+      if (matched) matches += 1
+
+      const show = searching ? selected || matched : selected || pinned
       row.classList.toggle('hidden', !show)
     })
+
+    const prompt = this.el.querySelector('[data-tag-option-prompt]')
+    const empty = this.el.querySelector('[data-tag-option-empty]')
+    if (prompt) prompt.classList.toggle('hidden', searching)
+    if (empty) empty.classList.toggle('hidden', !searching || matches > 0)
   }
 }
 

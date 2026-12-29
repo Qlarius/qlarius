@@ -685,6 +685,7 @@ defmodule QlariusWeb.MeFileHTML do
             <Targeting.tag_option_search
               :if={Targeting.tag_option_filter?(@trait_in_edit)}
               id={"tag-option-search-#{@trait_in_edit.id}"}
+              option_count={Targeting.tag_option_count(@trait_in_edit)}
             />
             <.form
               for={%{}}
@@ -756,11 +757,17 @@ defmodule QlariusWeb.MeFileHTML do
                     :for={child_trait <- tag_options_with_skip_last(@trait_in_edit.child_traits)}
                     data-tag-option-row
                     data-tag-option-text={Targeting.tag_option_search_text(child_trait)}
+                    data-tag-option-pinned={Targeting.tag_option_pinned?(child_trait)}
                     class={[
                       "flex gap-3 [&:not(:last-child)]:border-b border-base-content/10 py-3.5 px-1 hover:bg-base-200/60 cursor-pointer",
                       @show_expanded_tags && "items-start",
                       !@show_expanded_tags && "items-center",
-                      child_trait.id in @highlight_ids && "tag-option--from-chat"
+                      child_trait.id in @highlight_ids && "tag-option--from-chat",
+                      Targeting.tag_option_initially_hidden?(
+                        @trait_in_edit,
+                        child_trait,
+                        @selected_ids
+                      ) && "hidden"
                     ]}
                   >
                     <input
