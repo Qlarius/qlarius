@@ -92,7 +92,7 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
   describe "sensitivity across MeFile and Builder" do
     setup :seed_suggestion
 
-    test "only the open editor shows sensitivity and a read-only copy of the guide", ctx do
+    test "Everyday tags show no sensitivity in cards or the editor", ctx do
       {:ok, view, _} = live(ctx.conn, ~p"/me_file_builder?q=pottery")
       render_async(view)
 
@@ -104,25 +104,9 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
       assert has_element?(view, "#{card}.trait-tag")
       refute has_element?(view, "[data-sensitivity-score]")
       view |> element(card) |> render_click()
-      assert has_element?(view, ".tag-edit-modal [data-sensitivity-score='0']", "Everyday")
-      assert has_element?(view, "[data-sensitivity-score='0']", "Sensitivity:")
-      assert has_element?(view, "[data-sensitivity-score='0'] .bg-green-500")
-      guide = "#tag-sensitivity-guide-#{ctx.crafts.id}"
-      assert has_element?(view, "#{guide}[phx-hook=Popover][data-trigger=click]")
-      assert has_element?(view, "#{guide} button[aria-label='About tag sensitivity']", "?")
-      notice = Acknowledgements.notice()
-
-      for text <- [notice.title, notice.footer | notice.body] do
-        assert has_element?(view, "#{guide}-content", text)
-      end
-
-      assert has_element?(
-               view,
-               "#{guide}-content img[alt='YouData'][src='/images/YouData_logo_color_horiz.svg']"
-             )
-
-      assert has_element?(view, "#{guide}-content", "#meismine")
-      refute has_element?(view, "#{guide} [phx-click=start_tagging]")
+      assert has_element?(view, ".tag-edit-modal.modal-open")
+      refute has_element?(view, "[data-sensitivity-score]")
+      refute has_element?(view, "#tag-sensitivity-guide-#{ctx.crafts.id}")
       refute has_element?(view, "#sensitivity-notice")
       render_click(view, "start_tagging")
       refute Acknowledgements.notice_seen?(ctx.me_file.id)
@@ -150,8 +134,33 @@ defmodule QlariusWeb.MeFileBuilderLiveTest do
       view |> element("#sensitivity-notice-start", "I understand") |> render_click()
       assert Acknowledgements.accepted?(ctx.me_file.id)
       refute has_element?(view, "#sensitivity-notice")
-      assert has_element?(view, ".tag-edit-modal.modal-open [data-sensitivity-score='1']")
+
+      assert has_element?(
+               view,
+               ".tag-edit-modal.modal-open [data-sensitivity-score='1']",
+               "Personal"
+             )
+
+      refute has_element?(view, "[data-sensitivity-score='1']", "Sensitivity:")
       assert has_element?(view, "[data-sensitivity-score='1'] .bg-yellow-400")
+      guide = "#tag-sensitivity-guide-#{ctx.crafts.id}"
+      assert has_element?(view, "#{guide}[phx-hook=Popover][data-trigger=click]")
+      assert has_element?(view, "#{guide} button[aria-label='About tag sensitivity']", "?")
+      notice = Acknowledgements.notice()
+
+      for text <- [notice.title, notice.footer | notice.body] do
+        assert has_element?(view, "#{guide}-content", text)
+      end
+
+      assert has_element?(
+               view,
+               "#{guide}-content img[alt='YouData'][src='/images/YouData_logo_color_horiz.svg']"
+             )
+
+      assert has_element?(view, "#{guide}-content", "Dots show how personal a tag may feel.")
+      assert has_element?(view, "#{guide}-content", "#meismine")
+      refute has_element?(view, "#{guide} [phx-click=start_tagging]")
+
       assert has_element?(view, "#trait-#{ctx.pottery.id}[checked]")
       assert has_element?(view, "#trait-#{ctx.painting.id}[checked]")
       assert has_element?(view, ".tag-edit-chat-note", "Pottery")

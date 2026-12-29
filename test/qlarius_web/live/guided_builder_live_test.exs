@@ -184,7 +184,7 @@ defmodule QlariusWeb.GuidedBuilderLiveTest do
     html = render(view)
     [first | _] = ids = card_ids(view)
 
-    assert html =~ "Build your MeFile, one tag at a time."
+    assert html =~ "Build your MeFile, three tags at a time."
     assert length(ids) == 3
     assert has_element?(view, "#guided-deck-1[data-start='guided-card-#{first}']")
     assert has_element?(view, "#guided-card-#{first} .guided-card__title", "How about")

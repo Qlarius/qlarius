@@ -26,46 +26,51 @@ defmodule QlariusWeb.SensitivityComponents do
   attr :id, :string, required: true
   attr :very_personal, :atom, default: nil
 
+  @doc "The level and its guide in the tag editor. Everyday tags show nothing."
   def sensitivity_editor(assigns) do
     assigns = assign(assigns, :notice, Acknowledgements.notice())
 
     ~H"""
-    <div data-sensitivity-score={@score} class="text-left text-sm text-base-content">
-      <div class="flex flex-wrap items-center gap-x-2">
-        <span class="text-base-content/70">Sensitivity:</span>
-        <div class="inline-flex items-center">
-          <.sensitivity_level score={@score} />
-          <.popover
-            id={@id}
-            placement="bottom"
-            position_strategy="fixed"
-            trigger_type="click"
-            shift_padding={12}
-            class="z-[10000]! w-[min(22rem,calc(100vw-1.5rem))] text-left text-base-content shadow-xl"
-          >
-            <:trigger>
-              <button
-                type="button"
-                aria-label="About tag sensitivity"
-                aria-controls={"#{@id}-content"}
-                aria-haspopup="dialog"
-                class="-my-1 flex size-10 cursor-pointer items-center justify-center rounded-full text-base-content/70 hover:text-base-content focus-visible:outline-2 focus-visible:outline-primary"
+    <div
+      :if={@score > 0}
+      data-sensitivity-score={@score}
+      class="text-left text-sm text-base-content"
+    >
+      <div class="flex items-center">
+        <.sensitivity_level score={@score} />
+        <.popover
+          id={@id}
+          placement="bottom"
+          position_strategy="fixed"
+          trigger_type="click"
+          shift_padding={12}
+          class="z-[10000]! w-[min(22rem,calc(100vw-1.5rem))] text-left text-base-content shadow-xl"
+        >
+          <:trigger>
+            <button
+              type="button"
+              aria-label="About tag sensitivity"
+              aria-controls={"#{@id}-content"}
+              aria-haspopup="dialog"
+              class="-my-1 flex size-10 cursor-pointer items-center justify-center rounded-full text-base-content/70 hover:text-base-content focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <span
+                aria-hidden="true"
+                class="grid size-5 place-items-center rounded-full border border-current text-xs font-semibold"
               >
-                <span
-                  aria-hidden="true"
-                  class="grid size-5 place-items-center rounded-full border border-current text-xs font-semibold"
-                >
-                  ?
-                </span>
-              </button>
-            </:trigger>
-            <:content>
-              <div class="max-h-[inherit] overflow-y-auto overscroll-contain p-4">
-                <.sensitivity_guide id={@id} notice={@notice} />
-              </div>
-            </:content>
-          </.popover>
-        </div>
+                ?
+              </span>
+            </button>
+          </:trigger>
+          <:content>
+            <div class="max-h-[inherit] space-y-2 overflow-y-auto overscroll-contain p-4">
+              <p class="text-sm font-medium leading-snug">
+                Dots show how personal a tag may feel.
+              </p>
+              <.sensitivity_guide id={@id} notice={@notice} />
+            </div>
+          </:content>
+        </.popover>
       </div>
       <p :if={@score == 2} class="text-sm leading-snug text-base-content/80">
         Add it only if it's worth it to you. You can remove it anytime.

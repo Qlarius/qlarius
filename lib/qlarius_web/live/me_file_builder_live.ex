@@ -138,7 +138,7 @@ defmodule QlariusWeb.MeFileBuilderLive do
 
         <Layouts.mobile_page_intro class=" text-xl !mb-6 min-w-0">
           {if @builder_view == :builder,
-            do: "Build your MeFile, one tag at a time.",
+            do: "Build your MeFile, three tags at a time.",
             else: "Tap any row to add or edit tags."}
         </Layouts.mobile_page_intro>
 
