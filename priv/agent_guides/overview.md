@@ -53,6 +53,7 @@ Every error body has `error` (a code), `message`, and `guide` (this page).
 | GET | /api/admin/agent_guide | This guide |
 | GET | /api/admin/creators | Creators and their catalogs |
 | GET | /api/admin/content_groups?catalog_id= | Groups in a catalog, including display toggles and absolute `image_url` |
+| POST | /api/admin/tiqit_classes/bulk | Set or remove tiqit prices in one transaction (see `?topic=content_groups`) |
 | PATCH | /api/admin/content_groups/:id | Update a group. `image_url` sets the image; `show_piece_thumbnails` turns episode images on (see `?topic=content_groups`) |
 | GET | /api/admin/rss/preview?feed_url= | Read a podcast feed |
 | POST | /api/admin/content_groups/rss_imports | Import a feed as a group |
@@ -77,6 +78,7 @@ Every error body has `error` (a code), `message`, and `guide` (this page).
 | GET | /api/admin/qai_guides | Qai coaching playbook & reference guides (`GET/POST/PATCH/DELETE`, `prompt_preview`, and `sync` from `QAI_PUBLIC_GUIDES_URL`; see `?topic=qai_guides`) |
 
 Full schemas: `docs/admin_content_group_api.openapi.yaml`,
+`docs/admin_tiqit_class_api.openapi.yaml`,
 `docs/admin_trait_survey_api.openapi.yaml`,
 `docs/admin_ad_category_api.openapi.yaml`, and
 `docs/admin_campaign_api.openapi.yaml` in the Qadabra repository.

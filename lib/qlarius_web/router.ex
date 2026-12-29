@@ -537,6 +537,10 @@ defmodule QlariusWeb.Router do
     delete "/content_pieces/:id", ContentPieceController, :delete
 
     get "/tiqit_classes", TiqitClassController, :index
+    post "/tiqit_classes/bulk", TiqitClassController, :bulk
+    post "/tiqit_classes", TiqitClassController, :create
+    patch "/tiqit_classes/:id", TiqitClassController, :update
+    delete "/tiqit_classes/:id", TiqitClassController, :delete
     get "/youtube/preview", YoutubeImportController, :preview
     get "/rss/preview", ContentGroupController, :rss_preview
 
@@ -544,7 +548,10 @@ defmodule QlariusWeb.Router do
     post "/trait_categories", TraitCategoryController, :create
     patch "/trait_categories/:id", TraitCategoryController, :update
     get "/trait_categories/:trait_category_id/artwork", TraitCategoryArtworkController, :index
-    put "/trait_categories/:trait_category_id/artwork/:theme", TraitCategoryArtworkController, :put
+
+    put "/trait_categories/:trait_category_id/artwork/:theme",
+        TraitCategoryArtworkController,
+        :put
 
     delete "/trait_categories/:trait_category_id/artwork/:theme",
            TraitCategoryArtworkController,

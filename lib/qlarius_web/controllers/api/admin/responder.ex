@@ -365,7 +365,7 @@ defmodule QlariusWeb.Api.Admin.Responder do
   defp message(:price_not_writable),
     do:
       {422, "price_not_writable",
-       "Tiqit prices are set in the admin UI. Remove price, price_default, and tiqit_classes from the request."}
+       "Tiqit prices are not set on content writes. Remove price, price_default, and tiqit_classes, then use /api/admin/tiqit_classes."}
 
   defp message({:field_not_writable, field}),
     do: {422, "field_not_writable", "#{field} is set by the API and can't be sent"}
@@ -380,6 +380,58 @@ defmodule QlariusWeb.Api.Admin.Responder do
     do:
       {422, "tiqit_class_scope_required",
        "Send catalog_id, content_group_id, or content_piece_id"}
+
+  defp message(:invalid_tiqit_scope),
+    do:
+      {422, "invalid_tiqit_scope",
+       "Send exactly one of catalog_id, content_group_id, or content_piece_id. A bulk grid uses scope catalog, content_group, content_piece, or content_group_pieces."}
+
+  defp message(:invalid_duration),
+    do:
+      {422, "invalid_duration",
+       "duration_hours must be a positive integer, or null for lifetime access"}
+
+  defp message(:invalid_price),
+    do:
+      {422, "invalid_price",
+       "price must be zero or greater, with at most 2 decimal places, and at most 99999999.99"}
+
+  defp message(:duplicate_duration),
+    do:
+      {422, "duplicate_duration", "That duration already exists on this catalog, group, or piece"}
+
+  defp message({:duplicate_operation, index}),
+    do:
+      {422, "duplicate_operation",
+       "Operation #{index} repeats a duration or class already named in this batch"}
+
+  defp message(:invalid_operation),
+    do: {422, "invalid_operation", "Each op must be upsert or delete"}
+
+  defp message(:invalid_bulk),
+    do:
+      {422, "invalid_bulk",
+       "Send ops, or scope, object_id, mode, and grid. Do not send both forms together."}
+
+  defp message(:invalid_price_mode),
+    do: {422, "invalid_price_mode", "mode must be overwrite or fill_missing"}
+
+  defp message(:tiqit_class_immutable),
+    do:
+      {422, "tiqit_class_immutable",
+       "Only price can change. Create a new class to use a different duration or scope."}
+
+  defp message(:content_group_not_found),
+    do: {422, "content_group_not_found", "content_group_id does not match a content group"}
+
+  defp message(:content_piece_not_found),
+    do: {422, "content_piece_not_found", "content_piece_id does not match a content piece"}
+
+  defp message(:piece_archived),
+    do: {422, "piece_archived", "Archived pieces keep their prices unchanged"}
+
+  defp message(:too_many_tiqit_writes),
+    do: {422, "too_many_tiqit_writes", "At most 5000 price records per call"}
 
   defp message(:invalid_piece_set),
     do:

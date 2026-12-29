@@ -1,0 +1,250 @@
+openapi: 3.0.3
+info:
+  title: Qadabra admin tiqit class API
+  version: "2026-12-29.1"
+  description: |
+    Admin-only JSON API for reading and writing tiqit prices. Bearer token
+    for an admin user.
+
+    A tiqit class belongs to exactly one catalog, content group, or content
+    piece. Prices are not inherited between those levels. A purchase copies
+    price, duration, and scope onto the tiqit, so a later write does not
+    change a completed purchase.
+
+    Content writes that include price, price_default, tiqit_classes, or
+    tiqit_class still return 422 price_not_writable. Use these endpoints
+    instead.
+
+    dry_run may be a query parameter or a body field. A dry run writes
+    nothing. The dry run and the real run return the same records and totals.
+servers:
+  - url: /
+security:
+  - bearerAuth: []
+paths:
+  /api/admin/tiqit_classes:
+    get:
+      summary: Read tiqit classes for one catalog, group, or piece
+      parameters:
+        - in: query
+          name: catalog_id
+          schema: {type: integer}
+        - in: query
+          name: content_group_id
+          schema: {type: integer}
+        - in: query
+          name: content_piece_id
+          schema: {type: integer}
+      responses:
+        "200":
+          description: Classes attached directly to that object
+          content:
+            application/json:
+              example:
+                count: 1
+                tiqit_classes:
+                  - id: 12
+                    catalog_id: null
+                    content_group_id: null
+                    content_piece_id: 900
+                    duration_hours: 3
+                    price: "0.10"
+                    active: true
+        "422":
+          description: No scope id was sent
+    post:
+      summary: Create one tiqit price
+      parameters:
+        - $ref: "#/components/parameters/dryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              content_piece_id: 900
+              duration_hours: 3
+              price: "0.20"
+              dry_run: true
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              example:
+                dry_run: false
+                result: applied
+                records:
+                  - action: create
+                    reason: null
+                    scope: content_piece
+                    object_id: 900
+                    object_name: Pilot
+                    tiqit_class_id: 44
+                    duration_hours: 3
+                    before_price: null
+                    after_price: "0.20"
+                totals:
+                  by_action: {create: 1, update: 0, delete: 0, skip: 0}
+                  by_scope: {catalog: 0, content_group: 0, content_piece: 1}
+        "200":
+          description: Dry run of the same create
+        "422":
+          description: Invalid scope, duration, price, or a duplicate duration
+  /api/admin/tiqit_classes/{id}:
+    patch:
+      summary: Change one tiqit price
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - $ref: "#/components/parameters/dryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              price: "0.35"
+      responses:
+        "200":
+          description: Updated, or a dry run of the update
+          content:
+            application/json:
+              example:
+                dry_run: false
+                result: applied
+                records:
+                  - action: update
+                    reason: null
+                    scope: content_piece
+                    object_id: 900
+                    object_name: Pilot
+                    tiqit_class_id: 44
+                    duration_hours: 3
+                    before_price: "0.20"
+                    after_price: "0.35"
+                totals:
+                  by_action: {create: 0, update: 1, delete: 0, skip: 0}
+                  by_scope: {catalog: 0, content_group: 0, content_piece: 1}
+        "404":
+          description: Class not found
+        "422":
+          description: Invalid price, or duration or scope was sent
+    delete:
+      summary: Delete one tiqit price
+      description: |
+        A completed purchase keeps its own snapshot, so deleting the class
+        does not remove access. The delete is skipped when a gift row still
+        points at the class. reason is unclaimed_gift while the gift can
+        still be claimed, and gift_reference after that.
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - $ref: "#/components/parameters/dryRun"
+      responses:
+        "200":
+          description: Deleted, skipped, or a dry run of either
+          content:
+            application/json:
+              example:
+                dry_run: false
+                result: applied
+                records:
+                  - action: skip
+                    reason: unclaimed_gift
+                    scope: content_piece
+                    object_id: 900
+                    object_name: Pilot
+                    tiqit_class_id: 44
+                    duration_hours: 24
+                    before_price: "0.25"
+                    after_price: "0.25"
+                totals:
+                  by_action: {create: 0, update: 0, delete: 0, skip: 1}
+                  by_scope: {catalog: 0, content_group: 0, content_piece: 1}
+        "404":
+          description: Class not found
+  /api/admin/tiqit_classes/bulk:
+    post:
+      summary: Apply price operations or a price grid in one transaction
+      description: |
+        Send ops, or scope plus grid, not both. Any invalid operation rolls
+        the whole call back. mode overwrite sets each grid duration.
+        remove_missing true also deletes durations left out of the grid,
+        unless a gift row blocks that delete. mode fill_missing only creates
+        durations that are absent. scope content_group_pieces applies the
+        grid to every active piece in object_id.
+      parameters:
+        - $ref: "#/components/parameters/dryRun"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            examples:
+              ops:
+                value:
+                  dry_run: true
+                  ops:
+                    - op: upsert
+                      content_piece_id: 900
+                      duration_hours: 3
+                      price: "0.20"
+                    - op: delete
+                      content_piece_id: 900
+                      duration_hours: 720
+              grid:
+                value:
+                  dry_run: true
+                  scope: content_group_pieces
+                  object_id: 345
+                  mode: overwrite
+                  remove_missing: true
+                  grid:
+                    - duration_hours: 3
+                      price: "0.20"
+                    - duration_hours: 24
+                      price: "0.40"
+      responses:
+        "200":
+          description: Applied, or a dry run with the same records and totals
+          content:
+            application/json:
+              example:
+                dry_run: true
+                result: would_apply
+                records:
+                  - action: update
+                    reason: null
+                    scope: content_piece
+                    object_id: 900
+                    object_name: Pilot
+                    tiqit_class_id: 44
+                    duration_hours: 3
+                    before_price: "0.10"
+                    after_price: "0.20"
+                  - action: skip
+                    reason: unclaimed_gift
+                    scope: content_piece
+                    object_id: 900
+                    object_name: Pilot
+                    tiqit_class_id: 45
+                    duration_hours: 720
+                    before_price: "0.75"
+                    after_price: "0.75"
+                totals:
+                  by_action: {create: 0, update: 1, delete: 0, skip: 1}
+                  by_scope: {catalog: 0, content_group: 0, content_piece: 2}
+        "422":
+          description: The batch was rejected and nothing was written
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    id:
+      in: path
+      name: id
+      required: true
+      schema: {type: integer}
+    dryRun:
+      in: query
+      name: dry_run
+      schema: {type: boolean}
+      description: true writes nothing and returns the same records as a real run

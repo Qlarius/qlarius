@@ -19,11 +19,14 @@ Suggested shape: `pub-2610-north_shore.creator`,
 `pub-2610-north_shore.ep1`.
 
 `api_ref` cannot be changed later. `split_code` is generated. Do not send
-`user_id`, `split_code`, or `price` / `price_default` / `tiqit_classes`. A
-price field is `422 price_not_writable`. New catalogs, groups, and pieces
-still receive the app's default tiqit classes. Read them with
+`user_id`, `split_code`, or `price` / `price_default` / `tiqit_classes` on a
+creator, catalog, group, or piece write. A price field there is
+`422 price_not_writable`. New catalogs, groups, and pieces still receive the
+app's default tiqit classes. Read them with
 `GET /api/admin/tiqit_classes?catalog_id=`, `content_group_id`, or
-`content_piece_id`.
+`content_piece_id`. Change prices with `POST`, `PATCH`, and `DELETE` on
+`/api/admin/tiqit_classes`, or `POST /api/admin/tiqit_classes/bulk`. See
+`?topic=content_groups`, section "Tiqit prices".
 
 ## Create a creator and its recipient
 

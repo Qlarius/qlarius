@@ -277,6 +277,8 @@ paths:
         These display booleans exist only on the content group. dry_run returns
         would_update and differences without saving; content_group in that body
         is the stored row. Price keys return 422 price_not_writable.
+        Change prices with the tiqit class endpoints in
+        docs/admin_tiqit_class_api.openapi.yaml.
       responses:
         "200": {description: Updated, including the three display booleans}
         "422": {description: Invalid, or a price field was sent}

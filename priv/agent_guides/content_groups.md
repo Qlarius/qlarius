@@ -212,6 +212,7 @@ without saving. `content_group` in that response is the row as stored;
 `differences.show_piece_thumbnails` shows `current` and `requested`. Send the
 same body without `dry_run` to save. Do not send `price`, `price_default`,
 `tiqit_classes`, or `tiqit_class`; those return `422 price_not_writable`.
+Change prices on `/api/admin/tiqit_classes` instead. See "Tiqit prices".
 Piece order stays on `POST /api/admin/content_groups/:id/pieces/reorder`.
 
 ## Images
@@ -250,3 +251,67 @@ Every write returns:
 - `warnings`: problems that did not stop the import, such as an image that
   could not be downloaded or a feed item with no https audio.
 - `dry_run`: whether anything was saved.
+
+## Tiqit prices
+
+A tiqit class is the price for one duration on one catalog, one content
+group, or one piece. Nothing is inherited between those levels. A purchase
+copies the price, duration, and scope onto the tiqit, so a later price
+change or delete does not change a completed purchase. Tiqit Up credit uses
+that copied price.
+
+`duration_hours` is a positive integer, or `null` for lifetime access. The
+usual grid is 3, 24, 168, and 720. `price` is zero or greater, with at most
+2 decimal places. One catalog, group, or piece can have only one class per
+duration, including one lifetime class.
+
+Send `dry_run: true` first. The dry run and the real run return the same
+`records` and `totals`. Each record has `action` (`create`, `update`,
+`delete`, or `skip`), `reason` when skipped, `scope`, `object_id`,
+`object_name`, `duration_hours`, `before_price`, and `after_price`.
+
+```json
+POST /api/admin/tiqit_classes
+{"content_piece_id": 900, "duration_hours": 3, "price": "0.20", "dry_run": true}
+```
+
+`PATCH /api/admin/tiqit_classes/:id` changes `price` only. `DELETE` removes
+the class. A delete is `skip` with reason `unclaimed_gift` when a gift still
+waiting to be claimed points at the class, because claiming reloads that
+class. A delete is `skip` with reason `gift_reference` when an older gift
+row still points at the class.
+
+Bulk accepts either `ops` or a grid, not both. The whole call is one
+transaction. A bad price, duration, or duplicate rolls the call back.
+
+```json
+POST /api/admin/tiqit_classes/bulk
+{
+  "dry_run": true,
+  "ops": [
+    {"op": "upsert", "content_piece_id": 900, "duration_hours": 3, "price": "0.20"},
+    {"op": "delete", "content_piece_id": 900, "duration_hours": 720}
+  ]
+}
+```
+
+```json
+POST /api/admin/tiqit_classes/bulk
+{
+  "dry_run": true,
+  "scope": "content_group_pieces",
+  "object_id": 345,
+  "mode": "overwrite",
+  "remove_missing": true,
+  "grid": [
+    {"duration_hours": 3, "price": "0.20"},
+    {"duration_hours": 24, "price": "0.40"}
+  ]
+}
+```
+
+`scope` is `catalog`, `content_group`, `content_piece`, or `content_group_pieces`.
+`content_group_pieces` applies the grid to every active piece in that group.
+`mode: overwrite` sets each grid duration. `remove_missing: true` also
+deletes durations left out of the grid, unless a gift row blocks the delete.
+`mode: fill_missing` only creates durations that are not there yet.

@@ -7,7 +7,7 @@ defmodule QlariusWeb.Api.Admin.AgentGuideController do
 
   alias QlariusWeb.Api.Admin.Responder
 
-  @version "2026-12-21.1"
+  @version "2026-12-29.1"
   @guides_dir Path.expand("../../../../../priv/agent_guides", __DIR__)
   @topics ~w(overview creators content_groups traits ad_categories campaigns promo_sequences qai_guides)
 
@@ -152,6 +152,26 @@ defmodule QlariusWeb.Api.Admin.AgentGuideController do
       method: "GET",
       path: "/api/admin/tiqit_classes",
       purpose: "Read tiqit classes for one catalog, group, or piece"
+    },
+    %{
+      method: "POST",
+      path: "/api/admin/tiqit_classes",
+      purpose: "Create one tiqit price (dry_run supported)"
+    },
+    %{
+      method: "PATCH",
+      path: "/api/admin/tiqit_classes/:id",
+      purpose: "Change one tiqit price (dry_run supported)"
+    },
+    %{
+      method: "DELETE",
+      path: "/api/admin/tiqit_classes/:id",
+      purpose: "Delete one tiqit price, or skip it when a gift still references it"
+    },
+    %{
+      method: "POST",
+      path: "/api/admin/tiqit_classes/bulk",
+      purpose: "Apply price ops or a price grid in one transaction. dry_run supported."
     },
     %{
       method: "GET",
