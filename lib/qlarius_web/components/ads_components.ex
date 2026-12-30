@@ -960,12 +960,7 @@ defmodule QlariusWeb.Components.AdsComponents do
       <% else %>
         <div class="w-full min-w-0 p-5 text-base-content">
           <div class="mb-2 flex items-center justify-between gap-3">
-            <div class={[
-              "text-2xl font-bold tabular-amount text-sponster-600",
-              if(!@force_light, do: "dark:text-sponster-400")
-            ]}>
-              +{format_usd(@offer.offer_amt)}
-            </div>
+            <span class="offer-amount-pill">+{format_usd(@offer.offer_amt)}</span>
             <div class="flex shrink-0 items-center gap-2 text-xs font-medium text-base-content/55">
               <span class="inline-flex items-center gap-1">
                 <.icon name="hero-film" class="size-3.5 text-base-content/45" />

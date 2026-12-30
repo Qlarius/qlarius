@@ -4,6 +4,7 @@ defmodule QlariusWeb.Widgets.WalletStripTest do
   import Phoenix.LiveViewTest
 
   alias Qlarius.Accounts.Scope
+  alias QlariusWeb.Components.CustomComponentsMobile
   alias QlariusWeb.Components.WalletBalance
   alias QlariusWeb.Widgets.Arcade.Components
   alias QlariusWeb.Widgets.UnauthCTA
@@ -43,12 +44,51 @@ defmodule QlariusWeb.Widgets.WalletStripTest do
       refute html =~ ~s(href="/wallet")
     end
 
-    test "the app header chip stays a plain amount" do
+    test "app header labelled pills keep the icon without nesting an inner anchor" do
+      html =
+        render_component(&WalletBalance.wallet_balance/1,
+          id: "w",
+          balance: Decimal.new("15.07"),
+          footer_label: "WALLET",
+          link?: false
+        )
+
+      assert html =~ "wallet-balance-pill--labelled"
+      assert html =~ "hero-wallet"
+      assert html =~ "$15.07"
+      refute html =~ "wallet-balance-pill--link"
+      refute html =~ ~s(href="/wallet")
+    end
+
+    test "unlabelled pills stay a plain amount" do
       html = render_component(&WalletBalance.wallet_balance/1, id: "w", balance: Decimal.new("5"))
 
       refute html =~ "wallet-balance-pill--labelled"
       refute html =~ "hero-wallet"
       refute html =~ ~s(href="/wallet")
+    end
+  end
+
+  describe "tag_count/1" do
+    test "renders a YouData pill with a tag icon and tabular count" do
+      html = render_component(&CustomComponentsMobile.tag_count/1, count: 42)
+
+      assert html =~ "tag-count-pill"
+      assert html =~ "hero-tag"
+      assert html =~ ">42<"
+      assert html =~ ~r/class="sr-only">\s*42 tags\s*</
+      refute html =~ "<a "
+    end
+
+    test "links when given a path" do
+      html =
+        render_component(&CustomComponentsMobile.tag_count/1,
+          count: 1,
+          navigate: "/me_file_builder"
+        )
+
+      assert html =~ ~s(href="/me_file_builder")
+      assert html =~ ~r/class="sr-only">\s*1 tag\s*</
     end
   end
 
@@ -71,10 +111,15 @@ defmodule QlariusWeb.Widgets.WalletStripTest do
       assert html =~ ~s(id="strip-sponster-open")
       assert html =~ "hero-eye"
       assert html =~ "Sponster"
-      assert html =~ "9 ads ready"
-      assert html =~ "$1.14"
+      assert html =~ "topup-row__badge"
+      assert html =~ ~r/<span[^>]*class="topup-row__badge"[^>]*>\s*9\s*<\/span>/
+      assert html =~ ~r/class="sr-only">\s*9 ads ready\s*</
+      assert html =~ "+$1.14"
       assert html =~ "Daily gift"
-      assert html =~ "Free once a day"
+      assert html =~ "+$0.50"
+      refute html =~ "topup-row__hint"
+      refute html =~ "Free once a day"
+      refute html =~ "Add funds with a card"
     end
 
     test "a used daily gift is a disabled row" do
@@ -88,9 +133,12 @@ defmodule QlariusWeb.Widgets.WalletStripTest do
         )
 
       assert html =~ ~s(id="strip-sponster-open-disabled")
-      assert html =~ "No ads right now"
+      refute html =~ "topup-row__badge"
+      refute html =~ "topup-row__amount"
+      assert html =~ ~r/class="topup-row__status">\s*No ads\s*</
+      assert html =~ ~r/class="topup-row__status">\s*Collected\s*</
       assert html =~ ~r/phx-click="daily-gift"[^>]*disabled|disabled[^>]*phx-click="daily-gift"/
-      assert html =~ "Collected. Back 24 hours after your claim."
+      assert html =~ ~s(title="Collected. Back 24 hours after your claim.")
     end
   end
 

@@ -98,11 +98,8 @@ defmodule QlariusWeb.OfferHTML do
             target={@target}
             recipient={@recipient}
           >
-            <div class={[
-              "text-2xl font-bold mb-2 tabular-amount text-sponster-600",
-              if(!@force_light, do: "dark:text-sponster-400")
-            ]}>
-              +{format_usd(@offer.offer_amt)}
+            <div class="mb-2 flex">
+              <span class="offer-amount-pill">+{format_usd(@offer.offer_amt)}</span>
             </div>
             <div
               class="mb-4 truncate text-base-content/50"
@@ -256,12 +253,7 @@ defmodule QlariusWeb.OfferHTML do
           <.icon name="hero-check" class="text-green-500 w-4 h-4" />
         <% else %>
           <span>TAP: </span>
-          <span class={[
-            "font-semibold ml-1 tabular-amount text-sponster-600",
-            if(!@force_light, do: "dark:text-sponster-400")
-          ]}>
-            +$0.05
-          </span>
+          <span class="offer-amount-pill offer-amount-pill--sm ml-1.5">+$0.05</span>
         <% end %>
       </div>
       <div
@@ -276,11 +268,12 @@ defmodule QlariusWeb.OfferHTML do
         style="height: 35px;"
       >
         <span>JUMP: </span>
-        <span class={[
-          "font-semibold ml-1 tabular-amount",
-          if(@phase_1_complete?, do: "text-sponster-600"),
-          if(@phase_1_complete? && !@force_light, do: "dark:text-sponster-400")
-        ]}>
+        <span class={
+          if(@phase_1_complete?,
+            do: "offer-amount-pill offer-amount-pill--sm ml-1.5",
+            else: "font-semibold ml-1 tabular-amount"
+          )
+        }>
           +{format_usd(@phase_2_amount)}
         </span>
       </div>

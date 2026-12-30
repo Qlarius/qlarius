@@ -28,20 +28,25 @@ defmodule QlariusWeb.Components.WalletBalance do
     default: true,
     doc: "Labelled pills show a wallet icon; false drops it (e.g. confirmation dialogs)."
 
+  attr :link?, :boolean,
+    default: true,
+    doc: "When false, renders a non-link pill (used inside app header `<.link>` wrappers)."
+
   # With `footer_label` (widgets, the Sponster bar and drawer) the pill is
   # labelled: a wallet icon beside the amount in tabular figures, and the label
-  # ("WALLET") becomes the accessible name. Without it (app headers) it is the
-  # plain amount chip. WalletPulse reads `innerText` for the amount, so the
+  # ("WALLET") becomes the accessible name. Without it, it is a plain amount
+  # chip. WalletPulse reads `innerText` for the amount, so the
   # label stays out of the text.
   #
-  # A labelled pill with a real balance opens /wallet in a new tab. The link is
+  # A labelled pill with a real balance opens /wallet in a new tab, unless
+  # `link?` is false (app headers wrap it in their own link). The link is
   # absolute on the public app host (qadabra.app) so it resolves when the pill
   # renders on qlinkin.bio or inside a publisher-embedded widget. The installed
   # app already has Wallet in the shell, so that link is inert there.
   def wallet_balance(assigns) do
     labelled? = assigns.footer_label not in [nil, ""]
-    # READY and confirmation dialogs stay put. Dialogs drop the icon.
-    open_wallet? = labelled? && assigns.icon? && assigns.value_text in [nil, ""]
+    # READY, confirmation dialogs, and app headers (linked from outside) stay put.
+    open_wallet? = labelled? && assigns.icon? && assigns.link? && assigns.value_text in [nil, ""]
 
     assigns =
       assigns

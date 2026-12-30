@@ -148,6 +148,10 @@ defmodule QlariusWeb.Layouts do
   def mobile_menu_active?(path, "/home"), do: path == "/home"
   def mobile_menu_active?(path, root), do: path == root or String.starts_with?(path, root <> "/")
 
+  # The Builder's own tag pill has nowhere to go.
+  defp tag_count_path("/me_file_builder" <> _), do: nil
+  defp tag_count_path(_path), do: ~p"/me_file_builder"
+
   def toggle_right_sidebar(:on), do: toggle_right_sidebar(%JS{}, :on)
   def toggle_right_sidebar(:off), do: toggle_right_sidebar(%JS{}, :off)
 
@@ -247,11 +251,16 @@ defmodule QlariusWeb.Layouts do
           <div class="w-8 flex justify-end overflow-x-visible">
             <%= if assigns[:current_scope] do %>
               <%= if assigns[:current_path] && String.starts_with?(assigns[:current_path], "/me_file") do %>
-                <.tag_count count={@current_scope.trait_count} />
+                <.tag_count
+                  count={@current_scope.trait_count}
+                  navigate={tag_count_path(@current_path)}
+                />
               <% else %>
                 <.wallet_balance
                   id="wallet-balance-mobile-header"
                   balance={@current_scope.wallet_balance}
+                  footer_label="WALLET"
+                  link?={false}
                 />
               <% end %>
             <% end %>
@@ -586,7 +595,10 @@ defmodule QlariusWeb.Layouts do
                       <%!-- Home and Wallet lead with the balance itself, so they skip the chip --%>
                       <%= if assigns[:current_scope] && assigns[:current_path] not in ["/home", "/wallet"] do %>
                         <%= if assigns[:current_path] && String.starts_with?(assigns[:current_path], "/me_file") do %>
-                          <.tag_count count={@current_scope.trait_count} />
+                          <.tag_count
+                            count={@current_scope.trait_count}
+                            navigate={tag_count_path(@current_path)}
+                          />
                         <% else %>
                           <.link
                             navigate={~p"/wallet"}
@@ -596,6 +608,8 @@ defmodule QlariusWeb.Layouts do
                             <.wallet_balance
                               id="wallet-balance-dual-panel"
                               balance={@current_scope.wallet_balance}
+                              footer_label="WALLET"
+                              link?={false}
                             />
                           </.link>
                         <% end %>
@@ -651,6 +665,8 @@ defmodule QlariusWeb.Layouts do
                         <.wallet_balance
                           id="wallet-balance-slide-over"
                           balance={@current_scope.wallet_balance}
+                          footer_label="WALLET"
+                          link?={false}
                         />
                       </.link>
                     </div>

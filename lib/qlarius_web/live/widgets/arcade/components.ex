@@ -502,6 +502,7 @@ defmodule QlariusWeb.Widgets.Arcade.Components do
 
     assigns =
       assigns
+      |> assign(:ads_count, ads_n)
       |> assign(:topup_total, topup_total)
       |> assign(:topup_funds_available?, Decimal.gt?(topup_total, 0))
       |> assign(:topup_button_label, topup_button_label(topup_total))
@@ -552,15 +553,17 @@ defmodule QlariusWeb.Widgets.Arcade.Components do
                 </span>
                 <span class="topup-row__body">
                   <span class="topup-row__label">Sponster</span>
-                  <span class="topup-row__hint">
-                    {if @sponster_ads_available?,
-                      do: "#{@ads_count} #{if @ads_count == 1, do: "ad", else: "ads"} ready",
-                      else: "No ads right now"}
-                  </span>
+                  <%= if @sponster_ads_available? do %>
+                    <span class="topup-row__badge" aria-hidden="true">{@ads_count}</span>
+                    <span class="sr-only">
+                      {@ads_count} {if @ads_count == 1, do: "ad", else: "ads"} ready
+                    </span>
+                  <% end %>
                 </span>
-                <span class="topup-row__amount">
-                  {if @offered_amount, do: format_usd(@offered_amount), else: "$0.00"}
+                <span :if={@sponster_ads_available?} class="topup-row__amount">
+                  +{format_usd(@offered_amount || Decimal.new(0))}
                 </span>
+                <span :if={!@sponster_ads_available?} class="topup-row__status">No ads</span>
               </button>
 
               <button
@@ -569,19 +572,21 @@ defmodule QlariusWeb.Widgets.Arcade.Components do
                 class="topup-row"
                 phx-click="daily-gift"
                 disabled={not @daily_gift_available?}
+                title={
+                  if not @daily_gift_available?,
+                    do: "Collected. Back 24 hours after your claim."
+                }
               >
                 <span class="topup-row__icon">
                   <.icon name="hero-gift" class="size-5" />
                 </span>
                 <span class="topup-row__body">
                   <span class="topup-row__label">Daily gift</span>
-                  <span class="topup-row__hint">
-                    {if @daily_gift_available?,
-                      do: "Free once a day",
-                      else: "Collected. Back 24 hours after your claim."}
-                  </span>
                 </span>
-                <span class="topup-row__amount">{format_usd(Wallets.daily_gift_amount())}</span>
+                <span :if={@daily_gift_available?} class="topup-row__amount">
+                  +{format_usd(Wallets.daily_gift_amount())}
+                </span>
+                <span :if={!@daily_gift_available?} class="topup-row__status">Collected</span>
               </button>
 
               <button type="button" class="topup-row" disabled>
@@ -590,9 +595,8 @@ defmodule QlariusWeb.Widgets.Arcade.Components do
                 </span>
                 <span class="topup-row__body">
                   <span class="topup-row__label">Credit / Debit</span>
-                  <span class="topup-row__hint">Add funds with a card</span>
                 </span>
-                <span class="topup-row__soon">Soon</span>
+                <span class="topup-row__status">Soon</span>
               </button>
             </div>
           </:content>

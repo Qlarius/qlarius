@@ -53,7 +53,8 @@ defmodule QlariusWeb.AdsLiveTest do
       assert html =~ "What the marks mean"
       assert html =~ "Zip-based"
       assert html =~ "Directory demo ad"
-      assert html =~ "Cashable (post-Beta)"
+      assert html =~ "Cashable"
+      assert html =~ "(post-Beta)"
       refute html =~ "ads-board__tabs"
     end
   end
@@ -110,8 +111,7 @@ defmodule QlariusWeb.AdsLiveTest do
       assert html =~ ~s(phx-value-offer_id="7")
       assert html =~ "Food/Restaurant"
       assert html =~ "+$0.30"
-      assert html =~ "text-sponster-600"
-      assert html =~ "dark:text-sponster-400"
+      assert html =~ "offer-amount-pill"
       assert html =~ "hero-film"
       assert html =~ ":30"
       assert html =~ "w-px bg-base-content/20"
@@ -123,7 +123,7 @@ defmodule QlariusWeb.AdsLiveTest do
       assert film_at < dur_at and dur_at < rate_at
     end
 
-    test "respects force_light by omitting dark offer color class" do
+    test "force_light keeps the card in a light theme island" do
       html =
         render_component(&AdsComponents.video_offer_list_item/1,
           offer: @offer,
@@ -134,8 +134,7 @@ defmodule QlariusWeb.AdsLiveTest do
 
       assert html =~ ~s(data-theme="light")
       assert html =~ "+$0.30"
-      assert html =~ "text-sponster-600"
-      refute html =~ "dark:text-sponster-400"
+      assert html =~ "offer-amount-pill"
       refute html =~ "dark:border-base-content/30"
     end
 
@@ -168,7 +167,7 @@ defmodule QlariusWeb.AdsLiveTest do
 
     @scope %{user: %{me_file: %{id: 0}}}
 
-    test "renders Sponster-green +$ amounts on cover and TAP/JUMP footer" do
+    test "renders wallet-styled Sponster +$ pills on cover and TAP/JUMP footer" do
       html =
         render_component(&OfferHTML.clickable_offer/1,
           offer: @three_tap_offer,
@@ -178,10 +177,11 @@ defmodule QlariusWeb.AdsLiveTest do
       assert html =~ "+$0.15"
       assert html =~ "+$0.05"
       assert html =~ "+$0.10"
-      assert html =~ "text-sponster-600 dark:text-sponster-400"
+      assert html =~ "offer-amount-pill"
+      assert html =~ "offer-amount-pill--sm"
     end
 
-    test "omits dark offer color classes when force_light is true" do
+    test "force_light keeps the card in a light theme island" do
       html =
         render_component(&OfferHTML.clickable_offer/1,
           offer: @three_tap_offer,
@@ -192,8 +192,10 @@ defmodule QlariusWeb.AdsLiveTest do
       assert html =~ "+$0.15"
       assert html =~ "+$0.05"
       assert html =~ "+$0.10"
-      assert html =~ "text-sponster-600"
-      refute html =~ "dark:text-sponster-400"
+      assert html =~ "offer-amount-pill"
+      assert html =~ "offer-amount-pill--sm"
+      assert html =~ ~s(data-theme="light")
+      refute html =~ "dark:border-gray-600"
     end
 
     test "keeps unreached phases hidden and gives the active TAP cell an opaque background" do

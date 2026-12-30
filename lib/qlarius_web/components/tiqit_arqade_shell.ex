@@ -167,9 +167,9 @@ defmodule QlariusWeb.Components.TiqitArqadeShell do
           >
             <div class="flex items-start justify-between gap-3 border-b border-base-300 px-6 pt-5 pb-4">
               <div class="min-w-0">
-                <div class="text-2xl font-bold leading-none text-sponster-600 dark:text-sponster-400">
+                <span class="offer-amount-pill">
                   +{QlariusWeb.Money.format_usd(@current_video_offer.offer_amt)}
-                </div>
+                </span>
                 <p
                   class="mt-1.5 truncate text-sm text-base-content/60"
                   title={@current_video_offer.media_run.media_piece.ad_category.ad_label}

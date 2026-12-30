@@ -554,6 +554,7 @@
   }
 
   .wallet-strip-anon-focus {
+    @apply border border-sponster-300 dark:border-sponster-500;
     --wallet-anon-border-cycle: 2.4s;
     animation: wallet-strip-anon-border-strobe-light var(--wallet-anon-border-cycle) ease-in-out
       infinite;
@@ -624,7 +625,7 @@
     }
   }
 
-  /* Wallet pill is sponster-200 (light) / sponster-800 (dark); peak is one step lighter. */
+  /* Peaks near the wallet pill's soft Sponster tint, so the action pulses toward the pill beside it. */
   @keyframes wallet-strip-action-bg-strobe-light {
     0%,
     100% {
@@ -1387,7 +1388,7 @@
   /* Strong border — pairs visually with selected arqade list row (`border-widget-700`).
      Use only on the primary Buy / Get Tiqit / Confirm purchase CTAs; keep default
      `.btn-widget` for wallet top-up, Connect, grid chips, etc. Owned playable
-     content uses `.btn-sponster-play` (matches `WalletBalance` sponster surfaces). */
+     content uses `.btn-sponster-play` (Sponster green, like the wallet pill). */
   .btn-widget.btn-widget-emphasis {
     @apply border-widget-700;
   }
@@ -1446,31 +1447,40 @@
     @apply flex w-full flex-col gap-0.5;
   }
   .topup-row {
-    @apply flex min-h-14 w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-widget-100 focus-visible:bg-widget-100 focus-visible:outline-none;
+    @apply flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-widget-100 focus-visible:bg-widget-100 focus-visible:outline-none;
   }
   .topup-row:disabled {
     @apply cursor-not-allowed hover:bg-transparent;
   }
-  .topup-row:disabled > * {
+  .topup-row:disabled > *:not(.topup-row__status) {
     @apply opacity-45;
   }
   .topup-row__icon {
     @apply flex size-9 shrink-0 items-center justify-center rounded-full bg-widget-100 text-widget-700;
   }
   .topup-row__body {
-    @apply flex min-w-0 flex-1 flex-col gap-1;
+    @apply flex min-w-0 flex-1 items-center gap-2;
   }
   .topup-row__label {
     @apply text-sm font-semibold leading-tight text-base-content;
   }
-  .topup-row__hint {
-    @apply text-xs leading-tight text-base-content/55;
+  .topup-row__badge {
+    @apply shrink-0 rounded-full bg-widget-100 px-2 py-0.5 text-xs font-semibold leading-none text-widget-700;
   }
   .topup-row__amount {
-    @apply shrink-0 text-sm font-semibold text-base-content;
+    @apply inline-flex shrink-0 items-center rounded-lg px-2.5 py-1 text-sm font-semibold tabular-amount;
   }
-  .topup-row__soon {
+  .topup-row__status {
     @apply shrink-0 rounded-full bg-base-200 px-2 py-0.5 text-[11px] font-semibold text-base-content/60;
+  }
+
+  /* +$ offer amounts on ad units and video modals; shorter than the wallet pill
+     so they don't read as a button inside a tappable card. */
+  .offer-amount-pill {
+    @apply inline-flex h-8 shrink-0 items-center justify-center rounded-lg px-2.5 text-lg font-bold leading-none tabular-amount;
+  }
+  .offer-amount-pill--sm {
+    @apply h-auto rounded-md px-1.5 py-0.5 text-xs font-semibold leading-none;
   }
 
   /*
@@ -1893,10 +1903,22 @@
     @apply opacity-60 cursor-not-allowed;
   }
 
+  /* One surface for the wallet balance and every "+$" that can be added to it. */
+  .wallet-balance-pill,
+  .topup-row__amount,
+  .offer-amount-pill {
+    @apply bg-sponster-200/70 text-sponster-900;
+    @apply dark:bg-sponster-800/80 dark:text-sponster-100;
+  }
+
+  /* `dark:` still matches inside a light card on a dark page (`force_light`). */
+  html[data-theme="dark"] [data-theme="light"] .offer-amount-pill {
+    @apply bg-sponster-200/70 text-sponster-900;
+  }
+
   /* Wallet balance pill — shared across announcer bar, arqade strip, headers. */
   .wallet-balance-pill {
-    @apply inline-flex w-auto bg-sponster-200 text-base-content rounded-md border border-sponster-300;
-    @apply dark:bg-sponster-800 dark:text-sponster-100 dark:border-sponster-500;
+    @apply inline-flex w-auto rounded-lg transition-colors duration-150;
   }
 
   .wallet-balance-pill--default {
@@ -1910,7 +1932,7 @@
   /* Labelled pill (widgets, Sponster bar and drawer): wallet icon + amount in
      tabular figures, the same height as the strip's buttons (40px; 32px compact). */
   .wallet-balance-pill--labelled {
-    @apply h-10 flex-row items-center justify-center gap-1.5 py-0 text-base tabular-amount;
+    @apply h-10 shrink-0 flex-row items-center justify-center gap-1.5 whitespace-nowrap py-0 text-base tabular-amount;
   }
   .wallet-balance-pill--labelled.wallet-balance-pill--compact {
     @apply h-8 gap-1 text-sm;
@@ -1924,9 +1946,10 @@
     @apply cursor-pointer no-underline transition-colors duration-150;
   }
 
-  a.wallet-balance-pill--link:hover {
-    @apply bg-sponster-300 border-sponster-400;
-    @apply dark:bg-sponster-700 dark:border-sponster-400;
+  a.wallet-balance-pill--link:hover,
+  a:hover > .wallet-balance-pill {
+    @apply bg-sponster-200;
+    @apply dark:bg-sponster-700;
   }
 
   @media (display-mode: standalone) {
@@ -2631,16 +2654,23 @@
     border-color: color-mix(in oklab, var(--color-base-content) 7%, transparent);
   }
 
-  /* Header chips (wallet balance, MeFile tag count): neutral, fixed-width digits. */
-  .mobile-shell .wallet-balance-pill,
-  .header-count-chip {
-    @apply rounded-full border text-base-content tabular-amount;
-    background-color: var(--color-base-100);
-    border-color: color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  /* MeFile header tag count pill — mirrors `.wallet-balance-pill` in YouData palette. */
+  .tag-count-pill {
+    @apply inline-flex h-10 w-auto shrink-0 flex-row items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-youdata-200/70 px-3 text-base tabular-amount text-youdata-900;
+    @apply dark:bg-youdata-800/80 dark:text-youdata-100;
   }
 
-  .mobile-shell .wallet-balance-pill--default {
-    @apply px-3.5 py-1.5 text-base;
+  a.tag-count-pill {
+    @apply cursor-pointer no-underline transition-colors duration-150;
+  }
+
+  a.tag-count-pill:hover {
+    @apply bg-youdata-200;
+    @apply dark:bg-youdata-700;
+  }
+
+  .tag-count-pill__icon {
+    @apply h-[1.1em] w-[1.1em] shrink-0 text-youdata-700 dark:text-youdata-300;
   }
 
   /*

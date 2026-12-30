@@ -103,16 +103,32 @@ defmodule QlariusWeb.Components.CustomComponentsMobile do
   attr :value_text, :string, default: nil
   attr :anon_strobe?, :boolean, default: false
   attr :compact?, :boolean, default: false
+  attr :icon?, :boolean, default: true
+  attr :link?, :boolean, default: true
 
   def wallet_balance(assigns), do: QlariusWeb.Components.WalletBalance.wallet_balance(assigns)
 
   attr :count, :integer, required: true
+  attr :navigate, :string, default: nil, doc: "Makes the pill a link, e.g. to the Builder."
 
   def tag_count(assigns) do
     ~H"""
-    <span class="header-count-chip inline-flex items-center w-auto text-base px-3.5 py-1.5">
-      <span class="font-bold">{@count}&nbsp;tags</span>
+    <.link :if={@navigate} navigate={@navigate} class="tag-count-pill" title="Add tags">
+      <.tag_count_face count={@count} />
+    </.link>
+    <span :if={!@navigate} class="tag-count-pill">
+      <.tag_count_face count={@count} />
     </span>
+    """
+  end
+
+  attr :count, :integer, required: true
+
+  defp tag_count_face(assigns) do
+    ~H"""
+    <span class="hero-tag tag-count-pill__icon" aria-hidden="true" />
+    <span class="font-bold leading-tight" aria-hidden="true">{@count}</span>
+    <span class="sr-only">{@count} {if @count == 1, do: "tag", else: "tags"}</span>
     """
   end
 
