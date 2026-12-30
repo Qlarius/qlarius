@@ -997,11 +997,20 @@ defmodule QlariusWeb.QlinkPage.Show do
         )
       )
 
+    widget_iframe? = widget_iframe_url?(iframe_url)
+    force_theme = extract_query_params(iframe_url)["force_theme"]
+
     assigns =
       assigns
       |> assign(:iframe_url, iframe_url)
       |> assign(:iframe_height, height)
-      |> assign(:widget_iframe?, widget_iframe_url?(iframe_url))
+      |> assign(:widget_iframe?, widget_iframe?)
+      |> assign(
+        :widget_color_scheme,
+        if(widget_iframe?,
+          do: " color-scheme: #{Qlarius.Widgets.Theme.color_scheme(force_theme)};"
+        )
+      )
 
     ~H"""
     <div
@@ -1017,7 +1026,7 @@ defmodule QlariusWeb.QlinkPage.Show do
         src={@iframe_url}
         class="w-full max-h-full border-none block"
         height={@iframe_height}
-        style={"height: #{@iframe_height}px; max-height: #{@iframe_height}px;"}
+        style={"height: #{@iframe_height}px; max-height: #{@iframe_height}px;#{@widget_color_scheme}"}
         title={@link.title || "Embedded content"}
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
         allowfullscreen

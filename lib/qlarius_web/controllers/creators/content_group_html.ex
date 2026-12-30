@@ -2,6 +2,7 @@ defmodule QlariusWeb.Creators.ContentGroupHTML do
   use QlariusWeb, :html
 
   alias Qlarius.Tiqit.Arcade.ContentGroup
+  alias Qlarius.Widgets.Theme
   alias QlariusWeb.TiqitClassHTML
 
   embed_templates "content_group_html/*"

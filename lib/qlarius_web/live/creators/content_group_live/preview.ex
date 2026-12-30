@@ -5,6 +5,7 @@ defmodule QlariusWeb.Creators.ContentGroupLive.Preview do
 
   alias Qlarius.Tiqit.Arcade.Catalog
   alias Qlarius.Tiqit.Arcade.Creators
+  alias Qlarius.Widgets.Theme
   alias QlariusWeb.Components.{AdminSidebar, AdminTopbar}
 
   @impl true
@@ -83,6 +84,7 @@ defmodule QlariusWeb.Creators.ContentGroupLive.Preview do
                 <iframe
                   src={content_group_iframe_url(@group)}
                   class="block h-[70vh] min-h-[600px] w-full rounded-b-2xl bg-base-200/40"
+                  style={"color-scheme: #{@group.id |> Theme.for_group(nil) |> Theme.color_scheme()};"}
                   title={"#{@group.title} preview"}
                 >
                 </iframe>

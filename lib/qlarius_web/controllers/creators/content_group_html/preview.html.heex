@@ -27,6 +27,7 @@
             <iframe
               src={content_group_iframe_url(@conn, @group)}
               class="w-full h-[600px] border border-base-300"
+              style={"color-scheme: #{@group.id |> Theme.for_group(nil) |> Theme.color_scheme()};"}
               title="Content Group Preview"
             >
             </iframe>

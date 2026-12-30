@@ -79,9 +79,14 @@
       "&sync_id=" +
       encodeURIComponent(pageSyncId());
 
+    // Browsers paint an opaque backdrop behind an iframe whose color-scheme
+    // differs from the page inside it. The widget reports its own scheme on
+    // load (`qadabra_widget_color_scheme`), which covers a creator's theme.
+    var colorScheme = "light dark";
     var forceTheme = gate.getAttribute("data-force-theme");
     if (forceTheme === "light" || forceTheme === "dark") {
       iframeUrl += "&force_theme=" + encodeURIComponent(forceTheme);
+      colorScheme = forceTheme;
     }
 
     console.log("[Tiqit Pass] Creating iframe with URL:", iframeUrl);
@@ -99,7 +104,7 @@
       "border: 0",
       "background: transparent",
       "z-index: 999998",
-      "color-scheme: normal"
+      "color-scheme: " + colorScheme
     ].join(";");
 
     document.body.appendChild(iframe);
@@ -115,6 +120,17 @@
       if (type === "tiqit_purchased" || type === "tiqit_already_active") {
         dismissOverlay(iframe);
         if (marker) revealGatedContent(marker);
+        return;
+      }
+
+      if (type === "qadabra_widget_color_scheme") {
+        var scheme = event.data.scheme;
+        if (
+          event.source === iframe.contentWindow &&
+          ["light", "dark", "light dark"].indexOf(scheme) !== -1
+        ) {
+          iframe.style.colorScheme = scheme;
+        }
         return;
       }
 

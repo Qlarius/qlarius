@@ -213,6 +213,21 @@ and `/widgets/arqade/creator/:id`. Script paths are
 `/sponster-tipjar-widget-ext-script.js` and
 `/tiqit-arqade-widget-script.js`. The page that embeds them supplies the host.
 
+The scripts set the iframe's `color-scheme`. A page that writes its own
+`<iframe>` around a widget path must set it too, or the browser paints an
+opaque box behind the widget. Match the widget's theme: `light` or `dark` when
+the creator, content group, or `force_theme` pins one, and `light dark` for
+`system`:
+
+```html
+<iframe src="https://qadabra.app/widgets/arqade/group/12"
+        style="width: 100%; height: 640px; border: 0; color-scheme: light dark"></iframe>
+```
+
+To follow later theme changes, listen for the widget's
+`{"type": "qadabra_widget_color_scheme", "scheme": "light"}` message and copy
+`scheme` to `iframe.style.colorScheme`.
+
 ## RSS
 
 `strip_patterns` remove those exact phrases from descriptions.

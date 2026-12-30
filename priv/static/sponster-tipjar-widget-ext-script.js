@@ -78,9 +78,20 @@
     "&sync_id=" +
     encodeURIComponent(syncId);
 
+  // Browsers paint an opaque backdrop behind an iframe whose color-scheme
+  // differs from the page inside it. The widget reports its own scheme on load
+  // (`qadabra_widget_color_scheme`), which covers a creator's pinned theme.
+  var colorScheme = "light dark";
   var forceTheme = widgetDiv.getAttribute("data-force-theme");
   if (forceTheme === "light" || forceTheme === "dark") {
     widgetSrc += "&force_theme=" + encodeURIComponent(forceTheme);
+    colorScheme = forceTheme;
+  }
+
+  function matchColorScheme(frame, scheme) {
+    if (["light", "dark", "light dark"].indexOf(scheme) !== -1) {
+      frame.style.colorScheme = scheme;
+    }
   }
 
   var iframe = document.createElement("iframe");
@@ -97,6 +108,7 @@
     "height: " + collapsedHeight,
     "border: 0",
     "background: transparent",
+    "color-scheme: " + colorScheme,
     "overflow: hidden",
     "z-index: 999999"
   ].join(";");
@@ -170,6 +182,7 @@
     if (e.source === iframe.contentWindow) {
       if (type === "sponster_widget_expand") expand();
       if (type === "sponster_widget_collapse") collapse();
+      if (type === "qadabra_widget_color_scheme") matchColorScheme(iframe, e.data.scheme);
 
       // Viewer-dependent collapsed height reported by the widget on mount
       // (60px authed, 80px anon). Apply immediately unless the drawer is

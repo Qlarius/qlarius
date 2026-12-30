@@ -123,6 +123,49 @@ defmodule QlariusWeb.Widgets.EmbedRoutesThemeTest do
     refute forced_html =~ ~s(data-theme="dark")
   end
 
+  test "widget pages declare the color scheme their host iframe has to match", %{
+    creator: creator,
+    recipient: recipient
+  } do
+    path = "/widgets/ads_ext/#{recipient.split_code}"
+
+    system = build_conn() |> get(path) |> html_response(200)
+    assert color_scheme_meta(system) == "light dark"
+    assert system =~ "qadabra_widget_color_scheme"
+
+    {:ok, _creator} = Creators.update_creator(creator, %{"ad_strip_theme" => "light"})
+
+    pinned = build_conn() |> get(path) |> html_response(200)
+    assert color_scheme_meta(pinned) == "light"
+
+    forced = build_conn() |> get(path <> "?force_theme=dark") |> html_response(200)
+    assert color_scheme_meta(forced) == "dark"
+  end
+
+  test "every embed script gives its iframe a color scheme and follows the widget's" do
+    for script <- ~w(
+          sponster-tipjar-widget-ext-script.js
+          tiqit-arqade-widget-script.js
+          tiqit-pass-widget-script.js
+          demosite/local_news/sponster-prod.js
+          demosite/local_news/sponster-local.js
+        ) do
+      source = :qlarius |> Application.app_dir("priv/static/#{script}") |> File.read!()
+
+      assert source =~ "light dark", "#{script} sets no default color-scheme"
+      assert source =~ "qadabra_widget_color_scheme", "#{script} ignores the widget's scheme"
+      refute source =~ "color-scheme: normal"
+    end
+  end
+
+  defp color_scheme_meta(html) do
+    html
+    |> LazyHTML.from_document()
+    |> LazyHTML.query(~s(meta[name="color-scheme"]))
+    |> LazyHTML.attribute("content")
+    |> List.first()
+  end
+
   test "non creator-scoped widget routes default to widget-system (but allow force_theme)",
        _context do
     discovery = get(build_conn(), "/widgets/arqade")

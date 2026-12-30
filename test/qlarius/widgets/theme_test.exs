@@ -147,6 +147,13 @@ defmodule Qlarius.Widgets.ThemeTest do
     refute changeset.valid?
   end
 
+  test "an iframe takes a pinned widget's scheme and otherwise allows both" do
+    assert Theme.color_scheme("light") == "light"
+    assert Theme.color_scheme("dark") == "dark"
+    assert Theme.color_scheme("system") == "light dark"
+    assert Theme.color_scheme(nil) == "light dark"
+  end
+
   test "a widget page pins the creator theme and an explicit force_theme wins", %{
     creator: creator,
     recipient: recipient,

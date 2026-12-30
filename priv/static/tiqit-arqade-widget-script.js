@@ -41,14 +41,27 @@
     return id;
   }
 
-  function forcedTheme(el) {
-    const theme = el && el.getAttribute('data-force-theme');
-    return theme === 'light' || theme === 'dark' ? `&force_theme=${theme}` : '';
+  function forcedTheme() {
+    const marker = document.getElementById('tiqit-paywall-hide-start');
+    const theme = marker && marker.getAttribute('data-force-theme');
+    return theme === 'light' || theme === 'dark' ? theme : null;
   }
 
   function widgetUrl(baseUrl, path) {
-    const marker = document.getElementById('tiqit-paywall-hide-start');
-    return `${baseUrl}${path}?host_url=${encodeURIComponent(document.URL)}&sync_id=${encodeURIComponent(pageSyncId())}${forcedTheme(marker)}`;
+    const theme = forcedTheme();
+    const themeParam = theme ? `&force_theme=${theme}` : '';
+    return `${baseUrl}${path}?host_url=${encodeURIComponent(document.URL)}&sync_id=${encodeURIComponent(pageSyncId())}${themeParam}`;
+  }
+
+  // Browsers paint an opaque backdrop behind an iframe whose color-scheme
+  // differs from the page inside it. The widget reports its own scheme on load
+  // (`qadabra_widget_color_scheme`), which covers a creator's pinned theme.
+  function matchColorScheme(source, scheme) {
+    if (!['light', 'dark', 'light dark'].includes(scheme)) return;
+    ['tiqit-arqade-purchase-iframe', 'tiqit-arqade-timer-iframe'].forEach(function (id) {
+      const iframe = document.getElementById(id);
+      if (iframe && iframe.contentWindow === source) iframe.style.colorScheme = scheme;
+    });
   }
 
   function initTiqitArqadeWidget() {
@@ -95,6 +108,7 @@
     purchaseIframe.style.width = '100%';
     purchaseIframe.style.height = '720px';
     purchaseIframe.style.border = 'none';
+    purchaseIframe.style.colorScheme = forcedTheme() || 'light dark';
     purchaseIframe.setAttribute('allow', 'fullscreen');
 
     paywallContainer.innerHTML = '';
@@ -121,6 +135,8 @@
         console.log('[Tiqit Arqade] Triggering activation for type:', data.type);
         activationInProgress = true;
         handleTiqitActivation(data, wrapper, paywallSection, baseUrl);
+      } else if (data.type === 'qadabra_widget_color_scheme') {
+        matchColorScheme(event.source, data.scheme);
       } else {
         console.log('[Tiqit Arqade] Ignoring message type:', data.type);
       }
@@ -186,6 +202,7 @@
     timerIframe.style.width = '100%';
     timerIframe.style.height = '80px';
     timerIframe.style.border = 'none';
+    timerIframe.style.colorScheme = forcedTheme() || 'light dark';
     timerIframe.setAttribute('scrolling', 'no');
     
     timerSection.appendChild(timerIframe);

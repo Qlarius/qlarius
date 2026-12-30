@@ -54,6 +54,14 @@ defmodule Qlarius.Widgets.Theme do
   def concrete(value) when value in @pinned, do: value
   def concrete(_), do: "light"
 
+  @doc """
+  CSS `color-scheme` for an iframe that shows a widget with this theme.
+
+  Browsers paint an opaque backdrop behind an iframe whose color scheme differs
+  from the page inside it, so the iframe has to carry the widget's own scheme.
+  """
+  def color_scheme(theme), do: pin(theme) || "light dark"
+
   def widget_attr("/widgets", theme), do: pin(theme)
   def widget_attr(_base_path, _theme), do: nil
 

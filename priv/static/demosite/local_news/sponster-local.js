@@ -18,8 +18,18 @@
   // animation finishes before the iframe shrinks and clips it.
   var COLLAPSE_DELAY_MS = 350;
 
+  // Browsers paint an opaque backdrop behind an iframe whose color-scheme
+  // differs from the page inside it. The widget reports its own scheme on load
+  // (`qadabra_widget_color_scheme`), which covers a creator's pinned theme.
+  function matchColorScheme(frame, scheme) {
+    if (["light", "dark", "light dark"].indexOf(scheme) !== -1) {
+      frame.style.colorScheme = scheme;
+    }
+  }
+
   var tip = document.getElementById("sponster-insta-tip-iframe");
   if (tip) {
+    matchColorScheme(tip, "light dark");
     var tipSplit = tip.getAttribute("data-split-code") || "daily_local";
     tip.src =
       qlariusOrigin + "/widgets/insta_tip?split_code=" + encodeURIComponent(tipSplit);
@@ -29,6 +39,7 @@
       if (data.type === "sponster_tipjar_height" && data.height > 0) {
         tip.style.height = Math.ceil(data.height) + "px";
       }
+      if (data.type === "qadabra_widget_color_scheme") matchColorScheme(tip, data.scheme);
     });
   }
 
@@ -65,9 +76,11 @@
     "&sync_id=" +
     encodeURIComponent(syncId);
 
+  var colorScheme = "light dark";
   var forceTheme = widgetDiv.getAttribute("data-force-theme");
   if (forceTheme === "light" || forceTheme === "dark") {
     widgetSrc += "&force_theme=" + encodeURIComponent(forceTheme);
+    colorScheme = forceTheme;
   }
 
   var iframe = document.createElement("iframe");
@@ -84,6 +97,7 @@
     "height: " + collapsedHeight,
     "border: 0",
     "background: transparent",
+    "color-scheme: " + colorScheme,
     "overflow: hidden",
     "z-index: 999999"
   ].join(";");
@@ -157,6 +171,7 @@
     if (e.source === iframe.contentWindow) {
       if (type === "sponster_widget_expand") expand();
       if (type === "sponster_widget_collapse") collapse();
+      if (type === "qadabra_widget_color_scheme") matchColorScheme(iframe, e.data.scheme);
 
       // Viewer-dependent collapsed height reported by the widget on mount
       // (60px authed, 80px anon). Apply immediately unless the drawer is

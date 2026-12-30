@@ -276,6 +276,19 @@
           return mode === "qlink" || mode === "widget" || mode === "forced";
         };
 
+        // Browsers paint an opaque backdrop behind an iframe whose
+        // color-scheme differs from the page inside it. The host cannot see a
+        // creator's theme, so report the scheme for the embed script to copy.
+        const reportColorScheme = () => {
+          if (!embedDocument || window.parent === window) return;
+          const scheme = themeIsPinned()
+            ? document.documentElement.getAttribute("data-theme")
+            : "light dark";
+          window.parent.postMessage({ type: "qadabra_widget_color_scheme", scheme }, "*");
+        };
+
+        reportColorScheme();
+
         // Every widget embed has the class. A pinned one also has mode
         // "widget" or "forced", and that pin wins over the device.
         const isWidgetSystem = () => {
@@ -311,7 +324,10 @@
             if (!current || current === "system") setTheme("system");
           });
 
-        window.addEventListener("phx:page-loading-stop", applyThemeForCurrentPath);
+        window.addEventListener("phx:page-loading-stop", () => {
+          applyThemeForCurrentPath();
+          reportColorScheme();
+        });
       })();
     </script>
   </head>
