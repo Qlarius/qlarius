@@ -1031,40 +1031,31 @@
     }
   }
 
-  /* Qlink embed cage: hard vertical cap from creator Height (px) (mirrors iframe). */
+  /* Qlink embed cage: as tall as its content, up to the creator's max height.
+     Every layer is a shrinkable flex column, so past the max only the episode
+     list scrolls. Percentage heights can't do this: the parent has no set height.
+     `!important` because the markup's utility classes outrank this layer. */
   .qlink-arqade-embed-cage {
     box-sizing: border-box;
   }
 
-  .qlink-arqade-embed-cage #arcade-pwa-detect {
-    height: 100% !important;
-    max-height: 100% !important;
-    min-height: 0 !important;
-    display: flex !important;
-    flex-direction: column !important;
-  }
-
-  .qlink-arqade-embed-cage #arcade-pwa-detect > div:not(.hidden) {
-    flex: 1 1 0% !important;
-    min-height: 0 !important;
-    max-height: 100% !important;
-    display: flex !important;
-    flex-direction: column !important;
-    overflow: hidden !important;
-  }
-
-  .qlink-arqade-embed-cage [data-arqade-inline-card="true"] {
-    flex: 1 1 0% !important;
-    height: 100% !important;
-    max-height: 100% !important;
-    min-height: 0 !important;
-  }
-
+  .qlink-arqade-embed-cage,
+  .qlink-arqade-embed-cage .qlink-arqade-embed-cage__inner,
+  .qlink-arqade-embed-cage .qlink-arqade-embed-cage__inner > div,
+  .qlink-arqade-embed-cage #arcade-pwa-detect,
+  .qlink-arqade-embed-cage #arcade-pwa-detect > div:not(.hidden),
+  .qlink-arqade-embed-cage [data-arqade-inline-card="true"],
+  .qlink-arqade-embed-cage [data-arqade-inline-card="true"] > div,
   .qlink-arqade-embed-cage [data-arqade-inline-card="true"] [data-arqade-split] {
-    flex: 1 1 0%;
-    min-height: 0;
-    display: flex;
+    display: flex !important;
+    flex: 0 1 auto !important;
     flex-direction: column;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  .qlink-arqade-embed-cage #arcade-pwa-detect > div:not(.hidden),
+  .qlink-arqade-embed-cage [data-arqade-inline-card="true"] [data-arqade-split] {
     overflow: hidden;
   }
 
@@ -1089,12 +1080,24 @@
   }
 
   .qlink-arqade-embed-cage [data-arqade-inline-card="true"] #arqade-episodes-scroll {
-    flex: 1 1 0% !important;
-    min-height: 0 !important;
-    max-height: 100% !important;
-    overflow-y: auto !important;
+    flex: 0 1 auto !important;
+    min-height: 0;
+    overflow-y: auto;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
+  }
+
+  /* Stacked: the list gives up its room first, and the selected piece only
+     shrinks (and scrolls) once the list is down to its minimum. */
+  @media (max-width: 767px) {
+    .qlink-arqade-embed-cage [data-arqade-inline-card="true"] [data-arqade-selected-pane] {
+      flex: 0 1 auto !important;
+    }
+
+    .qlink-arqade-embed-cage [data-arqade-inline-card="true"] [data-arqade-episodes-column] {
+      flex: 0 99999 auto !important;
+      min-height: 9rem !important;
+    }
   }
 
   /* Qlink inline arqade (mobile): fixed embed height from settings — only the episode list scrolls. */
@@ -1595,9 +1598,9 @@
     }
   }
 
-  /* Qlink blocks have a fixed height: fill it, and scroll when it is short. */
+  /* Qlink blocks fit the content up to their max height, then scroll. */
   .qlink-arqade-embed-cage #single-pwa-detect {
-    @apply flex h-full flex-col overflow-y-auto;
+    @apply flex min-h-0 flex-col overflow-y-auto;
   }
   .qlink-arqade-embed-cage #single-pwa-detect > :has(.arqade-single-frame--fill),
   .qlink-arqade-embed-cage #single-pwa-detect #arqade-root {

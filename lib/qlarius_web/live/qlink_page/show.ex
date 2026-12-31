@@ -761,7 +761,7 @@ defmodule QlariusWeb.QlinkPage.Show do
       style={
         if(@arqade_fullpane_active?,
           do: "min-height: #{@inline_arqade_height}px;",
-          else: "height: #{@inline_arqade_height}px; max-height: #{@inline_arqade_height}px;"
+          else: "max-height: #{@inline_arqade_height}px;"
         )
       }
     >
@@ -773,7 +773,7 @@ defmodule QlariusWeb.QlinkPage.Show do
         class={[
           "w-full",
           !@arqade_fullpane_active? &&
-            "qlink-arqade-embed-cage h-full min-h-0 flex flex-col overflow-hidden rounded-xl",
+            "qlink-arqade-embed-cage overflow-hidden rounded-xl",
           @arqade_fullpane_active? &&
             "arqade-fullpane-active fixed inset-x-0 top-0 bottom-0 z-[58] flex w-full flex-col overflow-hidden bg-base-100 shadow-2xl",
           @arqade_fullpane_shell_leaving? && "arqade-fullpane-leaving"
@@ -791,10 +791,9 @@ defmodule QlariusWeb.QlinkPage.Show do
           <.icon name="hero-x-mark" class="h-5 w-5" />
         </button>
         <div class={[
-          "qlink-arqade-embed-cage__inner h-full max-h-full min-h-0 flex flex-col",
-          !@arqade_fullpane_active? && "overflow-hidden",
+          "qlink-arqade-embed-cage__inner overflow-hidden",
           @arqade_fullpane_active? &&
-            "arqade-fullpane-active__motion relative min-h-0 flex-1 overflow-hidden"
+            "arqade-fullpane-active__motion relative flex h-full max-h-full min-h-0 flex-1 flex-col"
         ]}>
           {live_render(@socket, @inline_arqade_module,
             id: @inline_arqade_dom_id,
@@ -841,8 +840,9 @@ defmodule QlariusWeb.QlinkPage.Show do
 
   defp get_embed_value(_, _), do: nil
 
-  # Embed block "Height (px)" — stored on `embed_config["height"]` (forms may
-  # persist integers or strings). Used for iframe `height` / inline arqade shell.
+  # Embed block "Max height (px)" — stored on `embed_config["height"]` (forms may
+  # persist integers or strings). Inline arqade blocks fit their content up to it;
+  # iframes can't, so it is their height.
   defp iframe_embed_height_px(embed_config) when is_map(embed_config) do
     raw =
       get_embed_value(embed_config, "height") ||
@@ -892,8 +892,7 @@ defmodule QlariusWeb.QlinkPage.Show do
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
           referrerpolicy="strict-origin-when-cross-origin"
           allowfullscreen
-        >
-        </iframe>
+        ></iframe>
       </div>
     </div>
     """
@@ -920,8 +919,7 @@ defmodule QlariusWeb.QlinkPage.Show do
           allowtransparency="true"
           allow="encrypted-media"
           title={@link.title || "Spotify content"}
-        >
-        </iframe>
+        ></iframe>
       </div>
     </div>
     """
@@ -1030,8 +1028,7 @@ defmodule QlariusWeb.QlinkPage.Show do
         title={@link.title || "Embedded content"}
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
         allowfullscreen
-      >
-      </iframe>
+      ></iframe>
     </div>
     """
   end
