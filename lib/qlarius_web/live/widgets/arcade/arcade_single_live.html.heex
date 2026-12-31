@@ -208,20 +208,19 @@
                 data-widget-content
                 data-theme={Qlarius.Widgets.Theme.widget_attr(@base_path, @force_theme)}
               >
-                <div class="bg-base-200 border-t border-base-300 px-4 py-3">
-                  <div class="flex flex-row items-center justify-between max-w-4xl mx-auto">
-                    <div class="flex items-center gap-2">
-                      <span class="text-md text-base-content/60">Accessed via </span>
+                <div class="tiqit-access-bar">
+                  <div class="tiqit-access-bar__row">
+                    <div class="tiqit-access-bar__via">
+                      <span class="tiqit-access-bar__words">Accessed via</span>
                       <img
                         src="/images/Tiqit_logo_color_horiz.svg"
                         alt="Tiqit"
-                        class="h-8 w-auto"
+                        class="h-7 w-auto shrink-0"
                       />
                     </div>
-                    <QlariusWeb.Components.TiqitExpirationCountdown.badge
-                      expires_at={@tiqit.expires_at}
-                      class="badge-outline badge-md px-2 py-3 rounded-lg"
-                    />
+                    <QlariusWeb.Components.TiqitExpirationCountdown.badge expires_at={
+                      @tiqit.expires_at
+                    } />
                   </div>
                 </div>
               </div>

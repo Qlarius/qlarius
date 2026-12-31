@@ -185,6 +185,32 @@ defmodule QlariusWeb.Widgets.ArqadePlayThemeTest do
     end
   end
 
+  test "the unlocked single piece shows the time left", %{conn: conn, piece: piece} do
+    {:ok, view, _html} = live(conn, "/widgets/arqade/#{piece.id}")
+
+    assert has_element?(view, ".tiqit-access-bar .tiqit-countdown", "left")
+  end
+
+  test "a lifetime tiqit unlocks every page, with no countdown", %{
+    conn: conn,
+    group: group,
+    piece: piece,
+    scope: scope
+  } do
+    Tiqit
+    |> Repo.get_by!(me_file_id: scope.user.me_file.id, content_piece_id: piece.id)
+    |> Ecto.Changeset.change(expires_at: nil)
+    |> Repo.update!()
+
+    {:ok, single, _html} = live(conn, "/widgets/arqade/#{piece.id}")
+    assert has_element?(single, ".tiqit-access-bar .tiqit-countdown", "Lifetime access")
+
+    {:ok, list, _html} = live(conn, "/widgets/arqade/group/#{group.id}?content_id=#{piece.id}")
+    assert has_element?(list, ".tiqit-countdown", "Lifetime access")
+
+    assert conn |> get("/widgets/content/#{piece.id}") |> html_response(200) =~ "Lifetime access"
+  end
+
   defp assert_widget_system(conn, path) do
     html = html_response(get(conn, path), 200)
     assert html =~ ~s(data-theme-mode="widget-system")

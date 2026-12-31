@@ -1481,6 +1481,22 @@ Hooks.AnimateTrait = {
   },
 }
 
+const COUNTDOWN_ENDING_SECONDS = 30 * 60
+
+// Same text as `format_remaining/1` in countdown.ex, which renders the first value.
+function formatRemaining(seconds){
+  const d = Math.floor(seconds / 86400)
+  const h = Math.floor((seconds % 86400) / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  const s = seconds % 60
+  const join = (units) => units.filter(([n]) => n > 0).map(([n, unit]) => `${n}${unit}`).join(' ')
+
+  if (d > 0) return join([[d, 'd'], [h, 'h']])
+  if (h > 0) return join([[h, 'h'], [m, 'm']])
+  if (m >= 10) return `${m}m`
+  return join([[m, 'm'], [s, 's']])
+}
+
 function setupCountdown(el, forceReset = false){
   // Always clear existing timer first
   if (el._countdownTimeout) {
@@ -1499,57 +1515,19 @@ function setupCountdown(el, forceReset = false){
   
   if (!display || isNaN(expiresAt)) return
 
+  const { countdownPrefix = '', countdownSuffix = '', countdownExpired = 'expired' } = el.dataset
+
   function update(){
-    const now = Date.now()
-    const distance = expiresAt - now
-    if (distance <= 0){
-      display.textContent = 'expired'
-      return
-    }
-    const format = el.dataset.countdownFormat || 'friendly'
-    if (format === 'hms') {
-      const totalH = Math.floor(distance / (1000 * 60 * 60))
-      const m = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60))
-      const s = Math.floor((distance % (1000 * 60)) / 1000)
-      display.textContent = [
-        String(totalH).padStart(2, '0'),
-        String(m).padStart(2, '0'),
-        String(s).padStart(2, '0')
-      ].join(':')
-    } else if (format === 'hm') {
-      const totalH = Math.floor(distance / (1000 * 60 * 60))
-      const m = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60))
-      display.textContent = `${String(totalH).padStart(2, '0')}:${String(m).padStart(2, '0')}`
-    } else if (format === 'hm_prose') {
-      const totalH = Math.floor(distance / (1000 * 60 * 60))
-      const m = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60))
-      if (totalH > 0 && m > 0) {
-        display.textContent = `${totalH} hrs and ${m} min`
-      } else if (totalH > 0) {
-        display.textContent = `${totalH} ${totalH === 1 ? 'hr' : 'hrs'}`
-      } else if (m > 0) {
-        display.textContent = `${m} min`
-      } else {
-        const s = Math.floor((distance % (1000 * 60)) / 1000)
-        display.textContent = `${s} ${s === 1 ? 'sec' : 'secs'}`
-      }
-    } else if (format === 'ms') {
-      const totalM = Math.floor(distance / (1000 * 60))
-      const s = Math.floor((distance % (1000 * 60)) / 1000)
-      display.textContent = `${String(totalM).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-    } else {
-      const d = Math.floor(distance / (1000*60*60*24))
-      const h = Math.floor((distance % (1000*60*60*24)) / (1000*60*60))
-      const m = Math.floor((distance % (1000*60*60)) / (1000*60))
-      const s = Math.floor((distance % (1000*60)) / 1000)
-      const parts = []
-      if (d > 0) parts.push(`${d} ${d===1?'day':'days'}`)
-      if (h > 0 || d > 0) parts.push(`${h} ${h===1?'hr':'hrs'}`)
-      if (d < 1) parts.push(`${m} ${m===1?'min':'mins'}`)
-      if (d < 1 && h < 1 && m < 10) parts.push(`${s} ${s===1?'sec':'secs'}`)
-      display.textContent = parts.join(', ')
-    }
-    el._countdownTimeout = setTimeout(update, 1000)
+    const seconds = Math.floor((expiresAt - Date.now()) / 1000)
+    const text = seconds > 0
+      ? `${countdownPrefix}${formatRemaining(seconds)}${countdownSuffix}`
+      : countdownExpired
+
+    // Only touch the page when the text changes: embedded widgets re-measure
+    // their height on every DOM change.
+    if (display.textContent !== text) display.textContent = text
+    el.classList.toggle('is-ending', seconds > 0 && seconds < COUNTDOWN_ENDING_SECONDS)
+    if (seconds > 0) el._countdownTimeout = setTimeout(update, 1000)
   }
 
   el.dataset.countdownInitialized = '1'

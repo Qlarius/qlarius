@@ -145,7 +145,7 @@ defmodule QlariusWeb.GiftWelcomeTest do
                "Open"
              )
 
-      assert has_element?(view, "#home-received-gift-expires", "Expires in")
+      assert has_element?(view, "#home-received-gift-expires", "left")
     end
 
     test "has no gift card without a claimed gift", %{conn: conn} do

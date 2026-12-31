@@ -613,7 +613,7 @@ defmodule QlariusWeb.Widgets.Arcade.ArcadeSingleLive do
     push_event(socket, "send-post-message", %{
       type: event_type,
       piece_id: socket.assigns.piece.id,
-      expires_at: tiqit.expires_at |> DateTime.to_iso8601()
+      expires_at: tiqit.expires_at && DateTime.to_iso8601(tiqit.expires_at)
     })
   end
 

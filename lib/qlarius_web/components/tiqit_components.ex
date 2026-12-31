@@ -107,8 +107,8 @@ defmodule QlariusWeb.TiqitComponents do
       </span>
       <QlariusWeb.Components.TiqitExpirationCountdown.text
         expires_at={@undo_deadline}
-        format={:hms}
-        class="text-[10px] font-normal leading-tight text-base-content/60"
+        suffix=" left"
+        class="text-xs font-normal leading-tight text-base-content/60"
       />
     </button>
     """
@@ -238,8 +238,7 @@ defmodule QlariusWeb.TiqitComponents do
       <:stub :if={!@gift_read_only}>
         <p class="tiqit-stub__meta" title={"Gifted " <> format_purchased_at(@gift.inserted_at, @user)}>
           Gifted {format_stub_date(@gift.inserted_at, @user)} ·
-          <span class="tabular-amount">{@amount_label}</span>
-          prepaid
+          <span class="tabular-amount">{@amount_label}</span> prepaid
         </p>
       </:stub>
       <:tail :if={!@gift_read_only && @revokable?}>
@@ -300,8 +299,10 @@ defmodule QlariusWeb.TiqitComponents do
               <b>Active</b>
               ·
               <%= if @tiqit.expires_at do %>
-                expires in
-                <QlariusWeb.Components.TiqitExpirationCountdown.text expires_at={@tiqit.expires_at} />
+                <QlariusWeb.Components.TiqitExpirationCountdown.text
+                  expires_at={@tiqit.expires_at}
+                  suffix=" left"
+                />
               <% else %>
                 lifetime access
               <% end %>
@@ -320,8 +321,11 @@ defmodule QlariusWeb.TiqitComponents do
               ·
               <%= if @fleet_at_deadline &&
                      DateTime.compare(@fleet_at_deadline, DateTime.utc_now()) == :gt do %>
-                auto-fleets in
-                <QlariusWeb.Components.TiqitExpirationCountdown.text expires_at={@fleet_at_deadline} />
+                <QlariusWeb.Components.TiqitExpirationCountdown.text
+                  expires_at={@fleet_at_deadline}
+                  prefix="auto-fleets in "
+                  expired="AutoFleet pending"
+                />
               <% else %>
                 AutoFleet pending
               <% end %>
@@ -582,8 +586,11 @@ defmodule QlariusWeb.TiqitComponents do
           withdrawn, refunded
         <% _ -> %>
           <%= if @claim_ends_at && !@read_only do %>
-            claim ends in
-            <QlariusWeb.Components.TiqitExpirationCountdown.text expires_at={@claim_ends_at} />
+            <QlariusWeb.Components.TiqitExpirationCountdown.text
+              expires_at={@claim_ends_at}
+              prefix="claim ends in "
+              expired="awaiting pickup"
+            />
           <% else %>
             awaiting pickup
           <% end %>
@@ -1004,8 +1011,7 @@ defmodule QlariusWeb.TiqitComponents do
                 <span>
                   Limited refunds require a permanent counter linking you to this creator.
                   The content you purchased is not tracked, but the association to
-                  <strong>{@undo_context.creator_name}</strong>
-                  cannot be removed.
+                  <strong>{@undo_context.creator_name}</strong> cannot be removed.
                 </span>
               </div>
             <% else %>
@@ -1048,8 +1054,10 @@ defmodule QlariusWeb.TiqitComponents do
       class="tiqit-stub__meta"
       title={"Purchased " <> format_purchased_at(@tiqit.purchased_at, @user)}
     >
-      Bought {format_stub_date(@tiqit.purchased_at, @user)}<span :if={@tiqit.price}>
-        · <span class="tabular-amount">{format_gift_amount(@tiqit.price)}</span></span>
+      Bought {format_stub_date(@tiqit.purchased_at, @user)}
+      <span :if={@tiqit.price}>
+        · <span class="tabular-amount">{format_gift_amount(@tiqit.price)}</span>
+      </span>
     </p>
     """
   end

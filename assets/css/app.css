@@ -1477,6 +1477,55 @@
     @apply shrink-0 rounded-full bg-base-200 px-2 py-0.5 text-[11px] font-semibold text-base-content/60;
   }
 
+  /* Time left on a tiqit (TiqitExpirationCountdown.badge). It sizes to its text
+     and never wraps. Squarer than a button, like the wallet and +$ amounts, since
+     it can't be tapped. Amber for the last 30 minutes. Mixed from base-content, so
+     it follows light, dark and pinned embeds without `dark:` rules. */
+  .tiqit-countdown {
+    @apply inline-flex w-fit shrink-0 items-center border font-medium leading-none whitespace-nowrap;
+    color: color-mix(in oklab, var(--color-base-content) 80%, transparent);
+    background-color: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+    border-color: color-mix(in oklab, var(--color-base-content) 14%, transparent);
+  }
+  .tiqit-countdown--sm {
+    @apply gap-1 rounded-md px-2 py-1 text-xs;
+  }
+  .tiqit-countdown--md {
+    @apply gap-1.5 rounded-lg px-2.5 py-1.5 text-sm;
+  }
+  .tiqit-countdown-text {
+    @apply whitespace-nowrap;
+  }
+  .tiqit-countdown.is-ending,
+  .tiqit-status .tiqit-countdown-text.is-ending {
+    color: color-mix(in oklab, var(--color-warning) 65%, var(--color-base-content));
+  }
+  .tiqit-countdown.is-ending {
+    background-color: color-mix(in oklab, var(--color-warning) 14%, transparent);
+    border-color: color-mix(in oklab, var(--color-warning) 38%, transparent);
+  }
+
+  /* Bar over unlocked content, and all a host page shows in its 80px timer
+     iframe. Always one line: the words go first when it gets narrow. */
+  .tiqit-access-bar {
+    @apply border-t border-base-300 bg-base-200 px-4 py-3;
+    container: tiqit-access-bar / inline-size;
+  }
+  .tiqit-access-bar__row {
+    @apply mx-auto flex max-w-4xl items-center justify-between gap-3;
+  }
+  .tiqit-access-bar__via {
+    @apply flex min-w-0 items-center gap-2;
+  }
+  .tiqit-access-bar__words {
+    @apply text-sm whitespace-nowrap text-base-content/60;
+  }
+  @container tiqit-access-bar (max-width: 20rem) {
+    .tiqit-access-bar__words {
+      @apply hidden;
+    }
+  }
+
   /* Tiqit Up credit on purchase options and confirm steps. Orange, because green
      pills mean wallet money. Mixing with base-content keeps the text readable in
      light, dark and forced-light embeds without `dark:` rules. */

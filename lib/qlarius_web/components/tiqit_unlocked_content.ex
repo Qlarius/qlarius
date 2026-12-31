@@ -44,10 +44,7 @@ defmodule QlariusWeb.Components.TiqitUnlockedContent do
         </div>
       </div>
 
-      <QlariusWeb.Components.TiqitExpirationCountdown.badge
-        expires_at={@tiqit.expires_at}
-        class="badge-outline badge-md px-2 py-3 rounded-lg"
-      />
+      <QlariusWeb.Components.TiqitExpirationCountdown.badge expires_at={@tiqit.expires_at} />
     </div>
     """
   end
@@ -89,8 +86,7 @@ defmodule QlariusWeb.Components.TiqitUnlockedContent do
         data-tiqit-id={@tiqit.id}
         data-piece-id={@piece.id}
         data-position-seconds={@resume_seconds}
-      >
-      </audio>
+      ></audio>
       <p :if={@resume_label} data-playback-cue class="px-3 py-2 text-sm text-base-content/70">
         Resumed at {@resume_label} ·
         <button type="button" data-playback-restart class="underline">Start over</button>
@@ -134,8 +130,7 @@ defmodule QlariusWeb.Components.TiqitUnlockedContent do
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
         referrerpolicy="strict-origin-when-cross-origin"
         allowfullscreen
-      >
-      </iframe>
+      ></iframe>
     </div>
     """
   end

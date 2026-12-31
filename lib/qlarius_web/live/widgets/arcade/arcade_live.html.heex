@@ -634,8 +634,8 @@
                           <div data-arqade-cta-ready="true">
                             <%= cond do %>
                               <% @tiqit -> %>
-                                <div class="flex w-full flex-col items-stretch gap-3">
-                                  <div class="mb-3 flex w-full flex-row items-center gap-2">
+                                <div class="mb-4 flex w-full flex-col items-stretch gap-4">
+                                  <div class="flex w-full flex-row items-center gap-2">
                                     <button
                                       type="button"
                                       phx-click="play-piece"
@@ -651,7 +651,8 @@
                                   </div>
                                   <QlariusWeb.Components.TiqitExpirationCountdown.badge
                                     expires_at={@tiqit.expires_at}
-                                    class="badge-outline mx-auto badge-xs px-2 py-3 rounded-lg"
+                                    size={:sm}
+                                    class="mx-auto"
                                   />
                                 </div>
                               <% selected_gift_pending? -> %>

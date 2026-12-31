@@ -55,7 +55,7 @@ defmodule QlariusWeb.TiqitComponentsTest do
       assert html =~ ~s(data-status="active")
       assert html =~ "tiqit-status__dot is-live"
       assert html =~ "<b>Active</b>"
-      assert html =~ "expires in"
+      assert html =~ ~r/data-countdown-display[^>]*>\d+[dhm][^<]* left</
       assert html =~ ~r/Bought \w{3} \d+/
       assert html =~ "$0.10"
       assert html =~ ~s(href="/content/41")
@@ -70,7 +70,7 @@ defmodule QlariusWeb.TiqitComponentsTest do
       assert html =~ "tiqit-status__dot is-warn"
       assert html =~ "<b>Fleeting</b>"
       assert html =~ "auto-fleets in"
-      refute html =~ "expires in"
+      refute html =~ " left<"
       # Open is quieter once access has lapsed
       assert html =~ "tiqit-stub-btn--open"
       refute html =~ "is-primary"
@@ -90,7 +90,7 @@ defmodule QlariusWeb.TiqitComponentsTest do
       html = render_tiqit(tiqit(%{expires_at: nil}))
 
       assert html =~ "lifetime access"
-      refute html =~ "expires in"
+      refute html =~ "data-countdown-root"
     end
   end
 

@@ -300,9 +300,8 @@ defmodule QlariusWeb.Widgets.TiqitPassLive do
                 You're in — {@catalog_label} Access active
               </p>
               <QlariusWeb.Components.TiqitExpirationCountdown.badge
-                :if={@tiqit && @tiqit.expires_at}
+                :if={@tiqit}
                 expires_at={@tiqit.expires_at}
-                class="badge-outline badge-md px-2 py-3 rounded-lg"
               />
             </div>
           <% else %>

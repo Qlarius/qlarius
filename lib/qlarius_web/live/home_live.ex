@@ -409,7 +409,8 @@ defmodule QlariusWeb.HomeLive do
                   :if={@received_gift.expires_at}
                   id="home-received-gift-expires"
                   expires_at={@received_gift.expires_at}
-                  class="badge-outline badge-xs mt-1.5 rounded-lg px-2 py-3"
+                  size={:sm}
+                  class="mt-1.5"
                 />
               </div>
               <.link navigate={@received_gift.path} class="btn btn-primary rounded-full shrink-0">
