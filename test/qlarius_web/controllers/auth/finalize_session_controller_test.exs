@@ -1,5 +1,5 @@
 defmodule QlariusWeb.Auth.FinalizeSessionControllerTest do
-  use QlariusWeb.ConnCase, async: true
+  use QlariusWeb.ConnCase, async: false
 
   import Qlarius.WidgetAuthFixtures
 

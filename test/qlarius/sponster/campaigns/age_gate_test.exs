@@ -1,11 +1,20 @@
 defmodule Qlarius.Sponster.Campaigns.AgeGateTest do
-  use Qlarius.DataCase, async: true
+  use Qlarius.DataCase, async: false
 
   alias Qlarius.AdCategoryFixtures
   alias Qlarius.Repo
   alias Qlarius.Sponster.Ads.AdCategory
   alias Qlarius.Sponster.Campaigns
-  alias Qlarius.Sponster.Campaigns.{AgeGate, AudienceBuilder, Campaign, MediaRun, MediaSequence, Targets}
+
+  alias Qlarius.Sponster.Campaigns.{
+    AgeGate,
+    AudienceBuilder,
+    Campaign,
+    MediaRun,
+    MediaSequence,
+    Targets
+  }
+
   alias Qlarius.Sponster.Marketing
   alias Qlarius.TargetingFixtures
   alias Qlarius.YouData.Traits.Trait
@@ -153,6 +162,7 @@ defmodule Qlarius.Sponster.Campaigns.AgeGateTest do
 
       assert details.age_min == 21
       assert details.reason == :non_compliant_bands
+
       assert [%{band_label: "Bullseye", issue: :underage_traits, underage_ages: [18, 19, 20]}] =
                details.offending_bands
 
@@ -444,7 +454,9 @@ defmodule Qlarius.Sponster.Campaigns.AgeGateTest do
         |> Repo.insert!()
 
       assert {:error, {:age_gate_violation, _}} = Campaigns.refresh_campaign_offers(legacy)
-      assert {:error, {:age_gate_violation, _}} = Campaigns.update_campaign_details(legacy, %{"title" => "Renamed"})
+
+      assert {:error, {:age_gate_violation, _}} =
+               Campaigns.update_campaign_details(legacy, %{"title" => "Renamed"})
 
       {:ok, deactivated} = Campaigns.deactivate_campaign(legacy)
       assert {:error, {:age_gate_violation, _}} = Campaigns.reactivate_campaign(deactivated)

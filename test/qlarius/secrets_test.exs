@@ -3,17 +3,19 @@ defmodule Qlarius.SecretsTest do
 
   alias Qlarius.Secrets
 
-  setup do
-    on_exit(fn ->
-      for key <- ~w(
-        QLARIUS_USE_AWS_SSM GIGALIXIR_APP_NAME DYNO AWS_REGION
-        TWILIO_ACCOUNT_SID CLOAK_KEY
-      ) do
-        System.delete_env(key)
-      end
-    end)
+  @env_keys ~w(
+    QLARIUS_USE_AWS_SSM GIGALIXIR_APP_NAME DYNO AWS_REGION
+    TWILIO_ACCOUNT_SID CLOAK_KEY
+  )
 
-    :ok
+  setup do
+    original = System.get_env() |> Map.take(@env_keys)
+    Enum.each(@env_keys, &System.delete_env/1)
+
+    on_exit(fn ->
+      Enum.each(@env_keys, &System.delete_env/1)
+      System.put_env(original)
+    end)
   end
 
   describe "aws_ssm_enabled?/0" do

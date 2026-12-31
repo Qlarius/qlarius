@@ -1,93 +1,34 @@
 defmodule Qlarius.AccountsFixtures do
   @moduledoc """
-  This module defines test helpers for creating
-  entities via the `Qlarius.Accounts` context.
+  Users as `Qlarius.Accounts.register_new_user/3` creates them, without tags.
+
+  Use `Qlarius.WidgetAuthFixtures.registered_user_fixture/1` when a test needs
+  the sex and age tags. That one inserts traits with fixed IDs, so tests using
+  it can't be async.
   """
-
-  def unique_user_email, do: "user#{System.unique_integer()}@example.com"
-  def valid_user_password, do: "hello world!"
-
-  def valid_user_attributes(attrs \\ %{}) do
-    Enum.into(attrs, %{
-      email: unique_user_email(),
-      password: valid_user_password()
-    })
-  end
 
   import Ecto.Query
 
   alias Qlarius.Accounts
-  alias Qlarius.Accounts.Scope
+  alias Qlarius.Accounts.{Scope, UserToken}
+  alias Qlarius.Repo
 
-  def extract_user_token(fun) do
-    {:ok, captured_email} = fun.(&"[TOKEN]#{&1}[TOKEN]")
-    [_, token | _] = String.split(captured_email.text_body, "[TOKEN]")
-    token
-  end
+  def unique_user_alias, do: "user-#{System.unique_integer([:positive])}"
 
-  def unconfirmed_user_fixture(attrs \\ %{}) do
-    {:ok, user} =
-      attrs
-      |> valid_user_attributes()
-      |> Accounts.register_user()
-
-    user
+  def valid_user_attributes(attrs \\ %{}) do
+    Enum.into(attrs, %{alias: unique_user_alias(), date_of_birth: ~D[1990-01-01]})
   end
 
   def user_fixture(attrs \\ %{}) do
-    user = unconfirmed_user_fixture(attrs)
-
-    token =
-      extract_user_token(fn url ->
-        Accounts.deliver_login_instructions(user, url)
-      end)
-
-    {:ok, user, _expired_tokens} = Accounts.login_user_by_magic_link(token)
-
+    {:ok, %{user: user}} = attrs |> valid_user_attributes() |> Accounts.register_new_user()
     user
   end
 
-  def user_scope_fixture do
-    user = user_fixture()
-    user_scope_fixture(user)
-  end
-
-  def user_scope_fixture(user) do
-    Scope.for_user(user)
-  end
-
-  def set_password(user) do
-    {:ok, user, _expired_tokens} =
-      Accounts.update_user_password(user, %{password: valid_user_password()})
-
-    user
-  end
+  def user_scope_fixture(user \\ user_fixture()), do: Scope.for_user(user)
 
   def override_token_inserted_at(token, inserted_at) when is_binary(token) do
-    Qlarius.Repo.update_all(
-      from(t in Accounts.UserToken,
-        where: t.token == ^token
-      ),
+    Repo.update_all(from(t in UserToken, where: t.token == ^token),
       set: [inserted_at: inserted_at]
     )
-  end
-
-  def generate_user_magic_link_token(user) do
-    {encoded_token, user_token} = Accounts.UserToken.build_email_token(user, "login")
-    Qlarius.Repo.insert!(user_token)
-    {encoded_token, user_token.token}
-  end
-
-  @doc """
-  Generate a marketer.
-  """
-  def marketer_fixture(scope, attrs \\ %{}) do
-    attrs =
-      Enum.into(attrs, %{
-        name: "some name"
-      })
-
-    {:ok, marketer} = Qlarius.Accounts.create_marketer(scope, attrs)
-    marketer
   end
 end

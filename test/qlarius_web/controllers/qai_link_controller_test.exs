@@ -1,5 +1,5 @@
 defmodule QlariusWeb.QaiLinkControllerTest do
-  use QlariusWeb.ConnCase, async: true
+  use QlariusWeb.ConnCase, async: false
 
   alias Qlarius.Accounts
   alias Qlarius.Accounts.UserToken
@@ -138,7 +138,8 @@ defmodule QlariusWeb.QaiLinkControllerTest do
             {"/go/referrals", "/referrals", "Referrals — Qadabra",
              "/images/og/brand-qadabra-crowd.png"},
             {"/go/home", "/home", "Qadabra", "/images/og/default.png"},
-            {"/go/connect", "/connect?return_to=/text/qai", "Sign in or Create Account — Qadabra", "/images/og/connect.png"}
+            {"/go/connect", "/connect?return_to=/text/qai", "Sign in or Create Account — Qadabra",
+             "/images/og/connect.png"}
           ],
           ua <- [@browser_ua, @imessage_ua] do
         conn = build_conn() |> put_req_header("user-agent", ua) |> get(path)

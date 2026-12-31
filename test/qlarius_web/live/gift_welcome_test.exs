@@ -1,5 +1,5 @@
 defmodule QlariusWeb.GiftWelcomeTest do
-  use QlariusWeb.ConnCase, async: true
+  use QlariusWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
 

@@ -27,12 +27,22 @@ defmodule Mix.Tasks.Qlarius.CleanupDraftOffersTest do
     assert Repo.get(Offer, draft_offer.id)
     assert Repo.get(Offer, launched_offer.id)
 
+    draft_offers =
+      Repo.aggregate(
+        from(o in Offer,
+          join: c in Campaign,
+          on: c.id == o.campaign_id,
+          where: is_nil(c.launched_at)
+        ),
+        :count
+      )
+
     confirm =
       capture_io(fn ->
         Mix.Task.rerun("qlarius.cleanup_draft_offers", ["--confirm"])
       end)
 
-    assert confirm =~ "Deleted offers: 1"
+    assert confirm =~ "Deleted offers: #{draft_offers}"
     assert is_nil(Repo.get(Offer, draft_offer.id))
     assert Repo.get(Offer, launched_offer.id)
   end

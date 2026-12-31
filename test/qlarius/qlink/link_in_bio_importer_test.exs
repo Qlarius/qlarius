@@ -7,7 +7,7 @@ defmodule Qlarius.Qlink.LinkInBioImporterTest do
   alias Qlarius.Qlink.LinkInBio.ParseHelpers
   alias Qlarius.Qlink.LinkInBioImporter
 
-  import Qlarius.AccountsFixtures, only: [valid_user_password: 0]
+  import Qlarius.AccountsFixtures, only: [user_fixture: 0]
 
   test "creates named sections first, nests links, and puts Tip Jar in Support" do
     creator = creator_with_recipient!()
@@ -55,12 +55,7 @@ defmodule Qlarius.Qlink.LinkInBioImporterTest do
   end
 
   defp creator_with_recipient! do
-    {:ok, %{user: user}} =
-      Qlarius.Accounts.register_new_user(%{
-        email: "libio-#{System.unique_integer([:positive])}@example.com",
-        password: valid_user_password(),
-        alias: "libio-user-#{System.unique_integer([:positive])}"
-      })
+    user = user_fixture()
 
     {:ok, creator} =
       Creators.create_creator(%{

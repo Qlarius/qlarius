@@ -40,8 +40,7 @@ defmodule QlariusWeb.Plugs.InAppBrowserDetectionTest do
 
     conn =
       :get
-      |> conn("/")
-      |> put_req_header("host", "qlinkin.bio")
+      |> conn("https://qlinkin.bio/")
       |> put_req_header("user-agent", ua)
       |> init_test_session(%{})
       |> InAppBrowserDetection.call([])
@@ -56,8 +55,7 @@ defmodule QlariusWeb.Plugs.InAppBrowserDetectionTest do
 
     conn =
       :get
-      |> conn("/")
-      |> put_req_header("host", "qlinkin.bio")
+      |> conn("https://qlinkin.bio/")
       |> put_req_header("user-agent", ua)
       |> init_test_session(%{})
       |> InAppBrowserDetection.call([])
@@ -71,8 +69,7 @@ defmodule QlariusWeb.Plugs.InAppBrowserDetectionTest do
 
     conn =
       :get
-      |> conn("/")
-      |> put_req_header("host", "qlinkin.bio")
+      |> conn("https://qlinkin.bio/")
       |> put_req_header("user-agent", ua)
       |> put_req_header("referer", "https://x.com/i/status/123")
       |> init_test_session(%{})
@@ -149,6 +146,9 @@ defmodule QlariusWeb.Plugs.InAppBrowserDetectionTest do
       })
       |> put_req_header("user-agent", ua)
       |> fetch_session()
+      # Seeding the session above marks it for writing; clear that so the
+      # check below only sees what the plug does.
+      |> put_private(:plug_session_info, nil)
       |> InAppBrowserDetection.call([])
 
     assert conn.assigns.in_app_browser == nil

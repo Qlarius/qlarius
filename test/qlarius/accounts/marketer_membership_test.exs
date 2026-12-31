@@ -1,23 +1,11 @@
 defmodule Qlarius.Accounts.MarketerMembershipTest do
   use Qlarius.DataCase, async: true
 
-  alias Qlarius.Accounts
+  import Qlarius.AccountsFixtures, only: [user_fixture: 0, user_fixture: 1]
+
   alias Qlarius.Accounts.{Authz, Marketer, Marketers, Scope, UserProxy}
   alias Qlarius.Creators
   alias Qlarius.Repo
-
-  # Built locally rather than via `Qlarius.AccountsFixtures`, whose `user_fixture`
-  # still calls the removed `Accounts.register_user/1`.
-  defp user_fixture(attrs \\ %{}) do
-    attrs =
-      Enum.into(attrs, %{
-        alias: "user-#{System.unique_integer([:positive])}",
-        date_of_birth: ~D[1990-01-01]
-      })
-
-    {:ok, %{user: user}} = Accounts.register_new_user(attrs)
-    user
-  end
 
   defp marketer!(business_name) do
     Repo.insert!(Marketer.changeset(%Marketer{}, %{business_name: business_name}))

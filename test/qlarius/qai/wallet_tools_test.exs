@@ -1,5 +1,5 @@
 defmodule Qlarius.Qai.WalletToolsTest do
-  use Qlarius.DataCase, async: true
+  use Qlarius.DataCase, async: false
 
   alias Qlarius.Accounts
   alias Qlarius.AdCategoryFixtures

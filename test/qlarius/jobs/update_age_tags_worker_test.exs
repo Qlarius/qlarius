@@ -1,5 +1,5 @@
 defmodule Qlarius.Jobs.UpdateAgeTagsWorkerTest do
-  use Qlarius.DataCase, async: true
+  use Qlarius.DataCase, async: false
   use Oban.Testing, repo: Qlarius.Repo
 
   import Ecto.Query

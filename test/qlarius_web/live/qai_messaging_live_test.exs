@@ -134,7 +134,7 @@ defmodule QlariusWeb.QaiMessagingLiveTest do
       {:ok, view, html} = live(conn, ~p"/text/qai")
 
       assert html =~ "Message Qai"
-      assert html =~ "I&#39;m Qai, your Qadabra AI concierge."
+      assert html =~ "I&#39;m Qai, your Personal AI concierge for all things Qadabra."
       assert html =~ "Yo%20Qai"
       assert html =~ "<svg"
       refute html =~ "qadabra.app"

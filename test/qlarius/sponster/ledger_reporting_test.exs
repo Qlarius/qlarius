@@ -33,16 +33,17 @@ defmodule Qlarius.Sponster.LedgerReportingDataTest do
 
   alias Qlarius.Sponster.LedgerReporting
   alias Qlarius.Sponster.AdEvent
-  alias Qlarius.Sponster.Ads.{MediaPiece, MediaPieceType}
-  alias Qlarius.Sponster.Campaigns.Campaign
-  alias Qlarius.Accounts.Marketer
+  alias Qlarius.Sponster.Ads.MediaPieceType
+  alias Qlarius.Accounts
   alias Qlarius.AccountsFixtures
+  alias Qlarius.TargetingFixtures
   alias Qlarius.Wallets.LedgerHeader
   alias Qlarius.Repo
 
   describe "summary_stats/2" do
-    test "empty database returns zeroed metrics" do
-      stats = LedgerReporting.summary_stats(nil, nil)
+    test "a period without events returns zeroed metrics" do
+      stats =
+        LedgerReporting.summary_stats(~N[2000-01-01 00:00:00], ~N[2000-01-02 00:00:00])
 
       assert stats.ad_events == 0
       assert stats.payable_events == 0
@@ -51,24 +52,31 @@ defmodule Qlarius.Sponster.LedgerReportingDataTest do
 
     test "aggregates payable ad events" do
       {start_at, end_at} = LedgerReporting.period_to_range("30d")
+      before = LedgerReporting.summary_stats(start_at, end_at)
+
       insert_payable_ad_event!(Decimal.new("0.10"))
 
       stats = LedgerReporting.summary_stats(start_at, end_at)
 
-      assert stats.ad_events == 1
-      assert stats.payable_events == 1
-      assert Decimal.equal?(stats.sponster_revenue, Decimal.new("0.10"))
+      assert stats.ad_events == before.ad_events + 1
+      assert stats.payable_events == before.payable_events + 1
+
+      assert Decimal.equal?(
+               stats.sponster_revenue,
+               Decimal.add(before.sponster_revenue, Decimal.new("0.10"))
+             )
     end
   end
 
   describe "revenue_by_ad_unit_type/2" do
     test "groups revenue by media piece type name" do
       {start_at, end_at} = LedgerReporting.period_to_range("30d")
-      insert_payable_ad_event!(Decimal.new("0.25"), media_piece_type_name: "video_ad")
+      type_name = "video_ad_#{System.unique_integer([:positive])}"
+      insert_payable_ad_event!(Decimal.new("0.25"), media_piece_type_name: type_name)
 
-      [row] = LedgerReporting.revenue_by_ad_unit_type(start_at, end_at)
+      rows = LedgerReporting.revenue_by_ad_unit_type(start_at, end_at)
 
-      assert row.ad_unit_type == "video_ad"
+      assert [row] = Enum.filter(rows, &(&1.ad_unit_type == type_name))
       assert row.events == 1
       assert Decimal.equal?(row.revenue, Decimal.new("0.25"))
     end
@@ -94,33 +102,14 @@ defmodule Qlarius.Sponster.LedgerReportingDataTest do
           existing
       end
 
-    user = AccountsFixtures.user_fixture()
-    me_file = user.me_file
+    me_file = Accounts.get_me_file_by_user_id(AccountsFixtures.user_fixture().id)
 
-    marketer =
-      %Marketer{}
-      |> Marketer.changeset(%{business_name: "Test Marketer #{System.unique_integer()}"})
-      |> Repo.insert!()
-
-    campaign =
-      %Campaign{}
-      |> Campaign.changeset(%{
-        marketer_id: marketer.id,
-        title: "Test Campaign",
-        is_payable: true,
-        is_throttled: false
-      })
-      |> Repo.insert!()
+    marketer = TargetingFixtures.marketer_fixture()
+    target = TargetingFixtures.target_fixture(%{marketer_id: marketer.id}, [[]])
+    %{campaign: campaign, piece: piece} = TargetingFixtures.live_campaign_fixture(target)
 
     media_piece =
-      %MediaPiece{}
-      |> MediaPiece.changeset(%{
-        title: "Test Ad",
-        media_piece_type_id: mpt.id,
-        marketer_id: marketer.id,
-        active: true
-      })
-      |> Repo.insert!()
+      piece |> Ecto.Changeset.change(media_piece_type_id: mpt.id) |> Repo.update!()
 
     case Repo.get(LedgerHeader, 1) do
       nil ->

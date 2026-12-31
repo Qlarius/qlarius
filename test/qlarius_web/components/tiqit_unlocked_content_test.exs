@@ -1,5 +1,5 @@
 defmodule QlariusWeb.Components.TiqitUnlockedContentTest do
-  use ExUnit.Case, async: true
+  use Qlarius.DataCase, async: true
 
   import Phoenix.LiveViewTest
 
@@ -7,7 +7,7 @@ defmodule QlariusWeb.Components.TiqitUnlockedContentTest do
   alias QlariusWeb.Components.TiqitUnlockedContent
 
   @group %ContentGroup{id: 1, title: "Shane and Sally", catalog: %Catalog{id: 1, creator_id: 1}}
-  @tiqit %{expires_at: DateTime.add(DateTime.utc_now(), 3600)}
+  @tiqit %{id: 1, me_file_id: nil, expires_at: DateTime.add(DateTime.utc_now(), 3600)}
 
   test "audio pieces get an audio player instead of the YouTube embed" do
     piece = %ContentPiece{
@@ -21,7 +21,7 @@ defmodule QlariusWeb.Components.TiqitUnlockedContentTest do
 
     assert html =~ ~s(<audio)
     assert html =~ ~s(src="https://audio.example.com/e1.mp3")
-    assert html =~ ~s(preload="none")
+    assert html =~ ~s(preload="metadata")
     refute html =~ "YouTubePoster"
   end
 

@@ -1,9 +1,9 @@
 defmodule Qlarius.WidgetAuthFixtures do
   @moduledoc """
   A fully registered user (sex/age traits + MeFile) for widget auth tests.
-  `Qlarius.AccountsFixtures.user_fixture/0` predates the mobile-number
-  registration flow and no longer works; `Accounts.register_new_user/1`
-  needs the two seed traits to exist.
+  The traits have fixed IDs, so tests using this can't be async: parallel
+  transactions inserting the same rows deadlock. Use
+  `Qlarius.AccountsFixtures.user_fixture/1` when the tags don't matter.
   """
 
   alias Qlarius.Accounts

@@ -1,25 +1,12 @@
 defmodule Qlarius.Sponster.CrossOrgCloneTest do
   use Qlarius.DataCase, async: true
 
+  import Qlarius.AccountsFixtures, only: [user_fixture: 0, user_fixture: 1]
   import Qlarius.TargetingFixtures
 
-  alias Qlarius.Accounts
   alias Qlarius.Accounts.{Authz, Marketers, Scope, UserProxy}
   alias Qlarius.Creators
   alias Qlarius.Sponster.Campaigns.{Campaign, Target, Targets, TraitGroup}
-
-  # Built locally rather than via `Qlarius.AccountsFixtures`, whose `user_fixture`
-  # still calls the removed `Accounts.register_user/1`.
-  defp user_fixture(attrs \\ %{}) do
-    attrs =
-      Enum.into(attrs, %{
-        alias: "user-#{System.unique_integer([:positive])}",
-        date_of_birth: ~D[1990-01-01]
-      })
-
-    {:ok, %{user: user}} = Accounts.register_new_user(attrs)
-    user
-  end
 
   defp admin_user, do: user_fixture(%{role: "admin"})
 

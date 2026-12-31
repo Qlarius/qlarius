@@ -1,5 +1,5 @@
 defmodule QlariusWeb.Auth.PopupDoneControllerTest do
-  use QlariusWeb.ConnCase, async: true
+  use QlariusWeb.ConnCase, async: false
 
   import Qlarius.WidgetAuthFixtures
 

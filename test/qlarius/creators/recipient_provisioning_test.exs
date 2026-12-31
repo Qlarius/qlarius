@@ -7,11 +7,11 @@ defmodule Qlarius.Creators.RecipientProvisioningTest do
   alias Qlarius.Repo
   alias Qlarius.Sponster.Recipient
 
-  import Qlarius.AccountsFixtures, only: [valid_user_password: 0]
+  import Qlarius.AccountsFixtures, only: [user_fixture: 0, user_fixture: 1]
 
   describe "ensure_recipient_for_creator/2" do
     test "creates and links a recipient for a creator with an owner user" do
-      user = register_user!()
+      user = user_fixture()
 
       {:ok, creator} = Creators.create_creator(%{"name" => "Test Creator"})
       {:ok, _membership} = Creators.create_creator_membership(creator.id, user.id, :owner)
@@ -33,20 +33,22 @@ defmodule Qlarius.Creators.RecipientProvisioningTest do
     end
 
     test "returns existing recipient when already linked" do
-      user = register_user!()
+      user = user_fixture()
 
-      {:ok, creator} =
-        Creators.create_creator_with_user(%{"name" => "Linked Creator"}, user.id)
+      {:ok, creator} = Creators.create_creator(%{"name" => "Linked Creator"})
+      {:ok, _membership} = Creators.create_creator_membership(creator.id, user.id, :owner)
+      {:ok, existing} = RecipientProvisioning.ensure_recipient_for_creator(creator)
 
-      creator = Repo.preload(creator, :recipient)
-      existing = creator.recipient
+      linked = Repo.get!(Creator, creator.id)
 
-      assert {:ok, ^existing} = RecipientProvisioning.ensure_recipient_for_creator(creator)
+      assert {:ok, %Recipient{id: id}} =
+               RecipientProvisioning.ensure_recipient_for_creator(linked)
+
+      assert id == existing.id
     end
 
     test "provisions using platform admin when creator has no owner user" do
-      admin = register_user!()
-      admin = %{admin | role: "admin"} |> Repo.update!()
+      admin = user_fixture(%{role: "admin"})
 
       {:ok, creator} = Creators.create_creator(%{"name" => "Orphan Creator"})
 
@@ -56,15 +58,5 @@ defmodule Qlarius.Creators.RecipientProvisioningTest do
       assert recipient.user_id == admin.id
       assert Repo.get!(Creator, creator.id).recipient_id == recipient.id
     end
-  end
-
-  defp register_user! do
-    {:ok, user} =
-      Qlarius.Accounts.register_new_user(%{
-        email: "recipient-test-#{System.unique_integer()}@example.com",
-        password: valid_user_password()
-      })
-
-    user
   end
 end

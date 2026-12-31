@@ -1,5 +1,5 @@
 defmodule QlariusWeb.ZipSkipLiveTest do
-  use QlariusWeb.ConnCase, async: true
+  use QlariusWeb.ConnCase, async: false
 
   import Ecto.Query
   import Phoenix.LiveViewTest

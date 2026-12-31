@@ -5,7 +5,7 @@ defmodule QlariusWeb.Widgets.CookielessMountTest do
   every `/widgets/*` route has to cope with `current_scope: nil`, and a
   token-backed authed mount has to hand the client a renewable token.
   """
-  use QlariusWeb.ConnCase, async: true
+  use QlariusWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
   import Qlarius.WidgetAuthFixtures

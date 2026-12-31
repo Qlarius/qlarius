@@ -17,8 +17,6 @@ defmodule Qlarius.Sponster.CampaignDetailsTest do
     campaign = campaign_fixture()
     offer = offer_fixture(campaign)
 
-    ends = NaiveDateTime.new!(~D[2026-12-01], ~T[00:00:00])
-
     assert {:ok, updated} =
              Campaigns.update_campaign_details(campaign, %{
                "title" => "Spring Shoes",
@@ -29,7 +27,7 @@ defmodule Qlarius.Sponster.CampaignDetailsTest do
              })
 
     assert updated.title == "Spring Shoes"
-    assert updated.end_date == ends
+    assert updated.end_date == ~N[2026-12-01 23:59:59]
     assert updated.is_payable
     assert updated.is_throttled
     assert updated.target_id == campaign.target_id
