@@ -9,7 +9,7 @@ defmodule QlariusWeb.Widgets.ContentHTML do
       class="min-h-screen bg-base-100"
       data-theme={Qlarius.Widgets.Theme.widget_attr(@base_path, @force_theme)}
     >
-      <div class="container mx-auto px-4 py-4 max-w-4xl">
+      <div class="container mx-auto px-4 py-4 max-w-4xl" data-widget-content>
         <div class="mb-3">
           <.back navigate={@return_to}>
             To full {String.capitalize(to_string(@content.content_group.catalog.piece_type))} arqade

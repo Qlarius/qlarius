@@ -64,6 +64,18 @@
     });
   }
 
+  // The widget reports its content height (`qadabra_widget_height`) as it loads,
+  // when a dialog opens or closes, and after moving to another page. Only the
+  // purchase iframe follows it: the timer iframe stays 80px to show just the bar.
+  function fitHeight(source, height) {
+    const iframe = document.getElementById('tiqit-arqade-purchase-iframe');
+    if (!iframe || iframe.contentWindow !== source) return;
+    if (typeof height !== 'number' || !Number.isFinite(height) || height <= 0) return;
+    iframe.style.height = `${Math.ceil(height)}px`;
+    // Embed markup reserves space for the iframe before it loads.
+    if (iframe.parentNode) iframe.parentNode.style.minHeight = '0';
+  }
+
   function initTiqitArqadeWidget() {
     console.log('[Tiqit Arqade] Initializing widget...');
     const marker = document.getElementById('tiqit-paywall-hide-start');
@@ -106,6 +118,7 @@
     purchaseIframe.id = 'tiqit-arqade-purchase-iframe';
     purchaseIframe.src = iframeUrl;
     purchaseIframe.style.width = '100%';
+    // Until the widget reports its height.
     purchaseIframe.style.height = '720px';
     purchaseIframe.style.border = 'none';
     purchaseIframe.style.colorScheme = forcedTheme() || 'light dark';
@@ -137,6 +150,8 @@
         handleTiqitActivation(data, wrapper, paywallSection, baseUrl);
       } else if (data.type === 'qadabra_widget_color_scheme') {
         matchColorScheme(event.source, data.scheme);
+      } else if (data.type === 'qadabra_widget_height') {
+        fitHeight(event.source, data.height);
       } else {
         console.log('[Tiqit Arqade] Ignoring message type:', data.type);
       }

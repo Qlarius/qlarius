@@ -228,6 +228,26 @@ To follow later theme changes, listen for the widget's
 `{"type": "qadabra_widget_color_scheme", "scheme": "light"}` message and copy
 `scheme` to `iframe.style.colorScheme`.
 
+The Arqade and tip jar widgets also report how tall their content is, as
+`{"type": "qadabra_widget_height", "height": 412}`, whenever it changes. The
+Arqade script fits its iframe to it. A hand-written iframe can do the same; start
+at 720px, which is also what the group, catalog, and creator pages report because
+they scroll inside the iframe:
+
+```html
+<script>
+  window.addEventListener("message", (event) => {
+    if (event.origin !== "https://qadabra.app") return
+    if (event.data?.type !== "qadabra_widget_height") return
+    const height = Number(event.data.height)
+    if (!(height > 0)) return
+    for (const iframe of document.querySelectorAll("iframe")) {
+      if (iframe.contentWindow === event.source) iframe.style.height = `${height}px`
+    }
+  })
+</script>
+```
+
 ## RSS
 
 `strip_patterns` remove those exact phrases from descriptions.

@@ -883,8 +883,8 @@ defmodule QlariusWeb.CoreComponents do
       class="relative z-[150] hidden"
     >
       <.backdrop id={"#{@id}-bg"} />
-      
-    <!-- Modal Container -->
+
+      <!-- Modal Container -->
       <!--
         Bottom sheet on mobile, centered dialog from `md`. Content sets the
         width (`w-fit`); `max-w-[min(56rem,96%)]` only caps wide forms. Pass
@@ -926,8 +926,8 @@ defmodule QlariusWeb.CoreComponents do
                   <.icon name="hero-x-mark" class="w-5 h-5" />
                 </button>
               </div>
-              
-    <!-- Modal Content -->
+
+              <!-- Modal Content -->
               <div id={"#{@id}-content"} class="p-0">
                 {render_slot(@inner_block)}
               </div>
@@ -1206,6 +1206,10 @@ defmodule QlariusWeb.CoreComponents do
     doc:
       "md+ (768px+): min(available, viewport*frac - 80) for max-width, e.g. 0.5 in a 50/50 two-column row"
 
+  attr :floating_height_cap, :integer,
+    default: nil,
+    doc: "tallest the panel may get, in px; it still shrinks to fit the space it has"
+
   attr :use_floating_size, :boolean,
     default: true,
     doc:
@@ -1233,6 +1237,7 @@ defmodule QlariusWeb.CoreComponents do
       data-floating-width-cap-frac-md={
         if @floating_width_cap_frac_md, do: to_string(@floating_width_cap_frac_md)
       }
+      data-floating-height-cap={@floating_height_cap}
       data-popover-use-floating-size={if @use_floating_size, do: "true", else: "false"}
       class={@root_class}
     >

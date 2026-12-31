@@ -1,6 +1,7 @@
 <div
   id="arcade-pwa-detect"
   phx-hook="PWADetect"
+  data-widget-height={@base_path == "/widgets" && "720"}
   class={[
     (@embed_card? || @full_viewport_embed?) && "flex h-full min-h-0 max-h-full flex-1 flex-col",
     @base_path == "" && !@inline? && "flex min-h-0 flex-col"

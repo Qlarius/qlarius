@@ -47,6 +47,7 @@ import {
   widgetSocketPath,
   widgetToken
 } from "./widget_socket"
+import { reportWidgetHeight } from "./widget_height"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 let Hooks = {}
@@ -1970,6 +1971,8 @@ Hooks.TipjarAutoHeight = {
       if (height === this.lastHeight) return
       this.lastHeight = height
       window.parent.postMessage({ type: "sponster_tipjar_height", height }, "*")
+      // The name every other widget uses; the one above is for existing embeds.
+      window.parent.postMessage({ type: "qadabra_widget_height", height }, "*")
     }
     this.post = () => {
       clearTimeout(this.timer)
@@ -2990,6 +2993,8 @@ Hooks.Popover = {
             if (h === 0 && typeof window !== "undefined") {
               h = Math.max(0, Math.min(240, window.innerHeight * 0.35 - 8))
             }
+            const heightCap = parseInt(this.el.dataset.floatingHeightCap, 10)
+            if (heightCap > 0) h = Math.min(h, heightCap)
             if (w > 0) elements.floating.style.maxWidth = `${w}px`
             else elements.floating.style.removeProperty("max-width")
             elements.floating.style.maxHeight = `${h}px`
@@ -3893,6 +3898,7 @@ window.addEventListener("phx:close-modal", (e) => {
 installReloadGuard(liveSocket)
 listenForSessionTokens(liveSocket)
 listenForRefusedStoredToken()
+reportWidgetHeight()
 listenForParentExtensionHint(({authed}) => {
   if (authed) syncExtensionWithSessionDebounced({reset: true})
 })

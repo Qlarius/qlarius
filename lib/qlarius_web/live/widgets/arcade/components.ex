@@ -1067,7 +1067,12 @@ defmodule QlariusWeb.Widgets.Arcade.Components do
   """
   def arcade_single_page_skeleton(assigns) do
     ~H"""
-    <div class="flex flex-col gap-6" aria-busy="true" aria-label="Loading content">
+    <div
+      class="flex flex-col gap-6"
+      aria-busy="true"
+      aria-label="Loading content"
+      data-widget-loading
+    >
       <div :if={@show_header} class="skeleton h-8 w-56"></div>
       <div class={["arqade-single-frame", @fill? && "arqade-single-frame--fill"]}>
         <div class="arqade-single">
@@ -1155,6 +1160,8 @@ defmodule QlariusWeb.Widgets.Arcade.Components do
         {render_slot(@inner_block)}
         {render_slot(@modals)}
         {render_slot(@floating_actions)}
+        <%!-- List pages scroll inside the iframe; see widget_height.js --%>
+        <div :if={@base_path == "/widgets"} hidden data-widget-height="720"></div>
     <% end %>
     """
   end
@@ -1418,10 +1425,10 @@ defmodule QlariusWeb.Widgets.Arcade.Components do
         placement="top"
         position_strategy="fixed"
         trigger_type="click"
-        use_floating_size={false}
+        floating_height_cap={288}
         root_class={"absolute left-0 right-0 bottom-0 z-20 w-full min-w-0 flex justify-end items-end pointer-events-none #{@toggle_class}"}
         trigger_class="group inline-flex shrink-0 pointer-events-auto"
-        class="w-[min(22rem,calc(100vw-1.5rem))] max-h-[min(70vh,18rem)] px-3 py-2.5 shadow-xl flex flex-col min-h-0"
+        class="w-[min(22rem,calc(100vw-1.5rem))] px-3 py-2.5 shadow-xl flex flex-col min-h-0"
       >
         <:trigger>
           <button
@@ -1455,7 +1462,7 @@ defmodule QlariusWeb.Widgets.Arcade.Components do
   """
   def single_piece_layout(assigns) do
     ~H"""
-    <div class="arqade-single">
+    <div class="arqade-single" data-widget-content>
       <div class="arqade-single__grid">
         <div class="arqade-single__art">
           <img src={content_image_url(@piece, @group)} alt={@piece.title} decoding="async" />

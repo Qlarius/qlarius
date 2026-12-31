@@ -1,6 +1,8 @@
 defmodule QlariusWeb.Widgets.EmbedRoutesThemeTest do
   use QlariusWeb.ConnCase, async: true
 
+  import Phoenix.LiveViewTest
+
   alias Qlarius.Accounts
   alias Qlarius.Creators
   alias Qlarius.Repo
@@ -156,6 +158,45 @@ defmodule QlariusWeb.Widgets.EmbedRoutesThemeTest do
       assert source =~ "qadabra_widget_color_scheme", "#{script} ignores the widget's scheme"
       refute source =~ "color-scheme: normal"
     end
+  end
+
+  test "the single piece page reports its content, not the frame that fills the iframe", %{
+    piece: piece
+  } do
+    path = "/widgets/arqade/#{piece.id}"
+    assert build_conn() |> get(path) |> html_response(200) =~ "data-widget-loading"
+
+    {:ok, view, _html} = live(build_conn(), path)
+    refute has_element?(view, "[data-widget-loading]")
+    assert has_element?(view, ".arqade-single[data-widget-content]")
+    refute has_element?(view, ".arqade-single-frame[data-widget-content]")
+  end
+
+  test "list pages, which scroll inside the iframe, declare a fixed height", %{
+    creator: creator,
+    catalog: catalog,
+    group: group
+  } do
+    for path <- [
+          "/widgets/arqade",
+          "/widgets/arqade/creator/#{creator.id}",
+          "/widgets/arqade/catalog/#{catalog.id}",
+          "/widgets/arqade/group/#{group.id}"
+        ] do
+      html = build_conn() |> get(path) |> html_response(200)
+      assert html =~ ~s(data-widget-height="720"), "#{path} declares no height"
+    end
+  end
+
+  test "the arqade embed script fits its iframe to the reported height" do
+    source =
+      :qlarius
+      |> Application.app_dir("priv/static/tiqit-arqade-widget-script.js")
+      |> File.read!()
+
+    assert source =~ "qadabra_widget_height"
+    assert source =~ "purchaseIframe.style.height = '720px'"
+    assert source =~ "timerIframe.style.height = '80px'"
   end
 
   defp color_scheme_meta(html) do
