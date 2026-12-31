@@ -140,20 +140,19 @@
               ]} />
             <% end %>
           <% end %>
-          <div class="flex flex-col gap-1">
-            <%= if !assigns[:options_modal] && assigns[:purchase_intent] != :gift do %>
-              <div class="divider m-1"></div>
-              <div class="flex flex-col items-center gap-2 text-center">
-                <p class="text-sm text-base-content/60">Want to binge? Full catalog access?</p>
-                <button phx-click="show-options" class="btn-widget btn-md rounded-full px-5">
-                  All Tiqit options
-                </button>
-              </div>
-            <% end %>
+          <div
+            :if={!assigns[:options_modal] && assigns[:purchase_intent] != :gift}
+            class="flex flex-col gap-1"
+          >
+            <div class="divider m-1"></div>
+            <div class="flex flex-col items-center gap-2 text-center">
+              <p class="text-sm text-base-content/60">Want to binge? Full catalog access?</p>
+              <button phx-click="show-options" class="btn-widget btn-md rounded-full px-5">
+                All Tiqit options
+              </button>
+            </div>
           </div>
-          <div class="flex justify-center">
-            <img src="/images/TIQIT_logo_color_square.svg" alt="Tiqit" class="h-8 w-auto" />
-          </div>
+          <.access_via_tiqit />
         </.body>
       </.modal>
 
@@ -340,9 +339,7 @@
               <.link navigate="/referrals" class="link">See referral details.</.link>
             </.footnote>
 
-            <div :if={is_nil(@share_gift_result)} class="flex justify-center">
-              <img src="/images/TIQIT_logo_color_square.svg" alt="Tiqit" class="h-8 w-auto" />
-            </div>
+            <.access_via_tiqit :if={is_nil(@share_gift_result)} />
           </div>
         </.body>
       </.modal>

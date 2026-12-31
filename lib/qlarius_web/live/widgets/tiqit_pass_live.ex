@@ -501,9 +501,7 @@ defmodule QlariusWeb.Widgets.TiqitPassLive do
               </button>
             </div>
           <% end %>
-          <div class="mt-2 flex justify-center">
-            <img src="/images/TIQIT_logo_color_square.svg" alt="Tiqit" class="h-8 w-auto" />
-          </div>
+          <.access_via_tiqit />
         </div>
       </.modal>
 

@@ -142,11 +142,13 @@ The Arqade group and single-piece pages (`widgets/arcade/`) render in the app, a
 - **⋯** is a circle the height of Buy (56px). Its menu (Full purchase options, Share, Gift) is compact rows with hairline dividers (`.arqade-menu`, `.arqade-menu-row`).
 - **Gutters:** the Buy row uses the hero's side gutter (16px; 12px in Qlink / full-screen embeds), and the list column is 16px on phones, so artwork, Buy and rows share one edge. Desktop overrides use `md:!…`, because `app.css` emits base spacing utilities twice and the later copy beats plain `md:` variants.
 - **Description:** three lines with a "Show full" chip floating over the end of the last line, so it costs no height. Phones keep vertical space for the episode list: no extra lines or gaps in the hero.
+- **Single piece page** (`single_piece_layout/1`, `.arqade-single`): the layout follows the widget's own width through container queries, since a Qlink block can be narrow on a wide screen. Under 480px: small artwork beside the title, everything else full width below, from the top. From 480px: artwork left (180px, 260px from 768px, 340px from 1024px) and one left-aligned column, centered vertically when there is room. Title three lines; description three, five from 768px, with the same Show full chip (`piece_description/1`). In widgets and Qlink the page fills the frame's height and scrolls if it is short.
 - **Episode rows:** details (Ep, length, date) are 12px at 60%; dates read "Oct 9, 2020". Prices are 13px semibold with tabular figures in a hairline chip (`.badge-arqade-episode-cell`), and the Buy label and purchase options prices are tabular too.
 
 ### Widget dialogs
 
 - **One filled main action** per dialog: Confirm • $0.10, Confirm gift, Create share link, Copy invitation, Tip, Done all use `.btn-widget-solid` (the shared kit's `primary_button` in `GiftModalComponents`); Cancel and secondary actions stay quiet. "All Tiqit options" is a neutral `.btn-widget` under its one-line question.
+- **Dialog footer:** purchase, gift and Tiqit Pass dialogs close with the one-line "Access via [horizontal Tiqit logo]" (`access_via_tiqit/1`), the same line as the single piece page.
 - **Content titles** on the purchase and gift cards stop at three lines with an ellipsis.
 - **Sentence case** titles ("Confirm tip", "Purchase options"); Tiqit stays capitalised as a name.
 - **Amounts** use tabular figures. The tip confirm shows the wallet pill without its icon (`wallet_balance icon?={false}`) and "After tip" as a dashed pill of the same height; copy says "attention sales", never "earned".

@@ -1506,6 +1506,109 @@
     @apply ml-auto shrink-0 text-base font-bold leading-none tabular-amount;
   }
 
+  /* Single piece page (ArcadeSingleLive): publisher widget, Qlink, app, Tiqit.
+     Container queries, because a Qlink block can be narrow on a wide screen.
+     Under 30rem: small artwork beside the title, the rest full width below.
+     From 30rem: artwork left, everything else in one left-aligned column. */
+  .arqade-single-frame {
+    @apply flex w-full flex-col bg-base-100 text-base-content;
+    container: arqade-single / inline-size;
+  }
+  .arqade-single-frame--fill {
+    min-height: 100svh;
+  }
+  .arqade-single {
+    @apply w-full;
+  }
+  .arqade-single__grid {
+    @apply mx-auto grid w-full gap-4 p-4 text-left;
+    max-width: 66rem;
+    grid-template-columns: clamp(5.5rem, 30%, 8rem) minmax(0, 1fr);
+    grid-template-areas: "art title" "body body";
+  }
+  .arqade-single__art {
+    grid-area: art;
+  }
+  .arqade-single__art img {
+    @apply block h-auto w-full rounded-lg object-contain;
+    max-height: 30rem;
+  }
+  .arqade-single__title {
+    @apply line-clamp-3 self-center text-xl font-bold leading-snug text-base-content;
+    grid-area: title;
+    overflow-wrap: anywhere;
+  }
+  .arqade-single__body {
+    @apply flex min-w-0 flex-col gap-4;
+    grid-area: body;
+  }
+  .arqade-single__description {
+    @apply line-clamp-3 text-sm leading-relaxed;
+  }
+  .arqade-single__brand {
+    @apply justify-center;
+  }
+
+  @container arqade-single (min-width: 30rem) {
+    .arqade-single {
+      @apply my-auto;
+    }
+    .arqade-single__grid {
+      @apply gap-x-6 gap-y-3 p-6;
+      grid-template-columns: 11.25rem minmax(0, 1fr);
+      grid-template-rows: auto 1fr;
+      grid-template-areas: "art title" "art body";
+    }
+    .arqade-single__title {
+      @apply self-start text-2xl leading-tight;
+    }
+    .arqade-single__wallet .wallet-strip-tray__row,
+    .arqade-single__wallet > div,
+    .arqade-single__brand {
+      @apply justify-start;
+    }
+  }
+
+  @container arqade-single (min-width: 48rem) {
+    .arqade-single__grid {
+      @apply gap-x-8 p-8;
+      grid-template-columns: 16.25rem minmax(0, 1fr);
+    }
+    .arqade-single__title {
+      @apply text-3xl leading-tight;
+    }
+    .arqade-single__description {
+      @apply line-clamp-5;
+    }
+    .arqade-single__toggle--narrow {
+      @apply hidden;
+    }
+  }
+
+  @container arqade-single (min-width: 64rem) {
+    .arqade-single__grid {
+      @apply gap-x-10;
+      grid-template-columns: 21.25rem minmax(0, 1fr);
+    }
+    .arqade-single__description {
+      @apply text-base leading-relaxed;
+    }
+  }
+
+  /* Qlink blocks have a fixed height: fill it, and scroll when it is short. */
+  .qlink-arqade-embed-cage #single-pwa-detect {
+    @apply flex h-full flex-col overflow-y-auto;
+  }
+  .qlink-arqade-embed-cage #single-pwa-detect > :has(.arqade-single-frame--fill),
+  .qlink-arqade-embed-cage #single-pwa-detect #arqade-root {
+    @apply flex flex-col;
+    flex: 1 0 auto;
+  }
+  .qlink-arqade-embed-cage .arqade-single-frame--fill {
+    flex: 1 0 auto;
+    min-height: 0;
+  }
+
   /* +$ offer amounts on ad units and video modals; shorter than the wallet pill
      so they don't read as a button inside a tappable card. */
   .offer-amount-pill {

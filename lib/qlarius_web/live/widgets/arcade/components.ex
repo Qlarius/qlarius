@@ -1060,6 +1060,7 @@ defmodule QlariusWeb.Widgets.Arcade.Components do
   end
 
   attr :show_header, :boolean, default: true
+  attr :fill?, :boolean, default: false
 
   @doc """
   Single-piece placeholder: title, artwork, copy, and CTA.
@@ -1068,13 +1069,24 @@ defmodule QlariusWeb.Widgets.Arcade.Components do
     ~H"""
     <div class="flex flex-col gap-6" aria-busy="true" aria-label="Loading content">
       <div :if={@show_header} class="skeleton h-8 w-56"></div>
-      <div class="flex flex-col md:!flex-row gap-6 items-center md:items-start p-6">
-        <div class="skeleton h-40 w-40 rounded-lg shrink-0"></div>
-        <div class="flex-1 w-full flex flex-col gap-3">
-          <div class="skeleton h-8 w-3/4"></div>
-          <div class="skeleton h-4 w-full"></div>
-          <div class="skeleton h-4 w-2/3"></div>
-          <div class="skeleton h-14 w-full rounded-full mt-2"></div>
+      <div class={["arqade-single-frame", @fill? && "arqade-single-frame--fill"]}>
+        <div class="arqade-single">
+          <div class="arqade-single__grid">
+            <div class="arqade-single__art">
+              <div class="skeleton aspect-square w-full rounded-lg"></div>
+            </div>
+            <div class="arqade-single__title">
+              <div class="skeleton h-8 w-3/4"></div>
+            </div>
+            <div class="arqade-single__body">
+              <div class="flex flex-col gap-2">
+                <div class="skeleton h-4 w-full"></div>
+                <div class="skeleton h-4 w-full"></div>
+                <div class="skeleton h-4 w-2/3"></div>
+              </div>
+              <div class="skeleton h-14 w-full rounded-full"></div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -1353,50 +1365,114 @@ defmodule QlariusWeb.Widgets.Arcade.Components do
           </span>
         <% end %>
       </div>
-      <%= if piece_list_description(@piece.description) != "" do %>
-        <div class="relative w-full min-w-0 flex flex-col shrink-0">
-          <p
-            data-arqade-selected-description
-            class={[
-              "text-xs text-base-content/70 [overflow-wrap:anywhere] break-words w-full shrink-0",
-              @description_clamp_class
-            ]}
-            style="line-height: 1.15rem;"
+      <.piece_description
+        id={"arcade-selected-desc-#{@piece.id}-#{@id_suffix}"}
+        description={@piece.description}
+        line_clamp={@description_line_clamp}
+        class={["text-xs leading-[1.15rem]", @description_clamp_class]}
+      />
+    </div>
+    """
+  end
+
+  attr :class, :any, default: "justify-center"
+
+  @doc "\"Access via Tiqit\" line that closes the single piece page and the purchase dialogs."
+  def access_via_tiqit(assigns) do
+    ~H"""
+    <div class={["flex items-center gap-1", @class]}>
+      <span class="text-xs text-base-content/40">Access via</span>
+      <img src="/images/Tiqit_logo_color_horiz.svg" alt="Tiqit" class="h-6 w-auto" />
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :description, :string, default: nil
+  attr :line_clamp, :integer, default: 3
+  attr :class, :any, default: nil, doc: "text size and line clamp for the preview"
+  attr :toggle_class, :string, default: nil
+
+  @doc """
+  Clamped description with a "Show full" chip over the end of its last line.
+  The full text opens in a popover, so the page around it never moves.
+  """
+  def piece_description(assigns) do
+    ~H"""
+    <div
+      :if={piece_list_description(@description) != ""}
+      class="relative w-full min-w-0 flex flex-col shrink-0"
+    >
+      <p
+        data-arqade-selected-description
+        class={[
+          "text-base-content/70 [overflow-wrap:anywhere] break-words w-full shrink-0",
+          @class
+        ]}
+      >
+        {description_preview_text(@description)}
+      </p>
+      <.popover
+        :if={description_exceeds_preview?(@description, @line_clamp)}
+        id={@id}
+        placement="top"
+        position_strategy="fixed"
+        trigger_type="click"
+        use_floating_size={false}
+        root_class={"absolute left-0 right-0 bottom-0 z-20 w-full min-w-0 flex justify-end items-end pointer-events-none #{@toggle_class}"}
+        trigger_class="group inline-flex shrink-0 pointer-events-auto"
+        class="w-[min(22rem,calc(100vw-1.5rem))] max-h-[min(70vh,18rem)] px-3 py-2.5 shadow-xl flex flex-col min-h-0"
+      >
+        <:trigger>
+          <button
+            type="button"
+            class="btn btn-xs h-auto min-h-0 !bg-widget-100 !text-widget-800 !border-widget-300 px-2 py-0.5 font-medium no-underline hover:no-underline hover:!bg-widget-200 hover:!text-widget-900 hover:!border-widget-400 rounded-full whitespace-nowrap shadow-sm"
           >
-            {description_preview_text(@piece.description)}
-          </p>
-          <%= if description_exceeds_preview?(@piece.description, @description_line_clamp) do %>
-            <.popover
-              id={"arcade-selected-desc-#{@piece.id}-#{@id_suffix}"}
-              placement="top"
-              position_strategy="fixed"
-              trigger_type="click"
-              use_floating_size={false}
-              root_class="absolute left-0 right-0 bottom-0 z-20 w-full min-w-0 flex justify-end items-end pointer-events-none"
-              trigger_class="group inline-flex shrink-0 pointer-events-auto"
-              class="w-[min(22rem,calc(100vw-1.5rem))] max-h-[min(70vh,18rem)] px-3 py-2.5 shadow-xl flex flex-col min-h-0"
-            >
-              <:trigger>
-                <button
-                  type="button"
-                  class="btn btn-xs h-auto min-h-0 !bg-widget-100 !text-widget-800 !border-widget-300 px-2 py-0.5 font-medium no-underline hover:no-underline hover:!bg-widget-200 hover:!text-widget-900 hover:!border-widget-400 rounded-full whitespace-nowrap shadow-sm"
-                >
-                  <span data-popover-toggle-label="show">Show full</span>
-                  <span data-popover-toggle-label="hide" class="hidden">Hide full</span>
-                </button>
-              </:trigger>
-              <:content>
-                <p
-                  class="p-2 sm:p-2.5 min-h-0 flex-1 overflow-y-auto text-sm sm:text-[15px] text-base-content/90 leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]"
-                  style="line-height: 1.35rem;"
-                >
-                  {piece_list_description(@piece.description)}
-                </p>
-              </:content>
-            </.popover>
-          <% end %>
+            <span data-popover-toggle-label="show">Show full</span>
+            <span data-popover-toggle-label="hide" class="hidden">Hide full</span>
+          </button>
+        </:trigger>
+        <:content>
+          <%!-- One line: `whitespace-pre-line` would show a line break here as a blank first line. --%>
+          <p
+            class="p-2 sm:p-2.5 min-h-0 flex-1 overflow-y-auto text-sm sm:text-[15px] text-base-content/90 leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]"
+            style="line-height: 1.35rem;"
+            phx-no-format
+          >{piece_list_description(@description)}</p>
+        </:content>
+      </.popover>
+    </div>
+    """
+  end
+
+  attr :piece, :map, required: true
+  attr :group, :map, required: true
+  slot :inner_block, required: true, doc: "actions under the description"
+
+  @doc """
+  Artwork, title, description and actions for one piece. The layout follows the
+  widget's own width (`.arqade-single` in app.css), not the browser window's.
+  """
+  def single_piece_layout(assigns) do
+    ~H"""
+    <div class="arqade-single">
+      <div class="arqade-single__grid">
+        <div class="arqade-single__art">
+          <img src={content_image_url(@piece, @group)} alt={@piece.title} decoding="async" />
         </div>
-      <% end %>
+        <h2 class="arqade-single__title">{@piece.title}</h2>
+        <div class="arqade-single__body">
+          <.piece_description
+            id={"arqade-single-desc-#{@piece.id}"}
+            description={@piece.description}
+            class="arqade-single__description"
+            toggle_class={
+              if fits_wide_description?(@piece.description), do: "arqade-single__toggle--narrow"
+            }
+          />
+          {render_slot(@inner_block)}
+        </div>
+      </div>
     </div>
     """
   end
@@ -1433,6 +1509,10 @@ defmodule QlariusWeb.Widgets.Arcade.Components do
   end
 
   defp description_preview_char_limit(_), do: 120
+
+  # The wide single-piece layout shows five lines, which hold about 280 characters.
+  defp fits_wide_description?(description),
+    do: String.length(piece_list_description(description)) <= 280
 
   defp description_preview_text(description) do
     description
