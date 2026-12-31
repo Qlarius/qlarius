@@ -98,18 +98,19 @@ defmodule Qlarius.Browsers.InAppClassifier do
   def classify(_), do: nil
 
   @doc """
-  When UA classification fails, infer X/Twitter from `Referer` (common when the
-  in-app webview sends a generic Safari-like UA without a Twitter token).
+  When the UA is unknown or only a generic webview, infer X or Reddit from
+  `Referer` (their in-app webviews often send a UA without an app token).
   """
   @spec classify_with_referer(String.t(), String.t() | nil) :: result() | nil
   def classify_with_referer(user_agent, referer) when is_binary(user_agent) do
     case classify(user_agent) do
-      %{} = result ->
+      %{family: family} = result when family != :in_app_webview ->
         result
 
-      nil ->
+      generic_or_nil ->
         infer_twitter_from_referer(user_agent, referer) ||
-          infer_reddit_from_referer(user_agent, referer)
+          infer_reddit_from_referer(user_agent, referer) ||
+          generic_or_nil
     end
   end
 
@@ -220,13 +221,19 @@ defmodule Qlarius.Browsers.InAppClassifier do
 
   defp infer_reddit_from_referer(_, _), do: nil
 
-  defp reddit_referer?(ref) do
-    String.contains?(ref, "reddit.com") or String.contains?(ref, "redd.it/")
-  end
+  defp reddit_referer?(ref), do: referer_host_in?(ref, ~w(reddit.com redd.it))
 
-  defp x_referer?(ref) do
-    String.contains?(ref, "x.com") or String.contains?(ref, "twitter.com") or
-      String.contains?(ref, "t.co/")
+  defp x_referer?(ref), do: referer_host_in?(ref, ~w(x.com twitter.com t.co))
+
+  # Compares whole hosts: a substring check would read netflix.com as x.com.
+  defp referer_host_in?(ref, domains) do
+    case URI.parse(ref) do
+      %URI{host: host} when is_binary(host) ->
+        Enum.any?(domains, &(host == &1 or String.ends_with?(host, "." <> &1)))
+
+      _ ->
+        false
+    end
   end
 
   defp generic_android_webview?(ua) do

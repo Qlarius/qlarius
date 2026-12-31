@@ -142,6 +142,25 @@ defmodule Qlarius.Browsers.InAppClassifierTest do
              )
   end
 
+  test "classify_with_referer keeps the generic result for other sites" do
+    ua =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22G100"
+
+    for referer <- [nil, "", "https://www.netflix.com/", "https://example.com/?u=x.com"] do
+      assert %{family: :in_app_webview} = InAppClassifier.classify_with_referer(ua, referer)
+    end
+
+    assert %{family: :twitter} = InAppClassifier.classify_with_referer(ua, "https://t.co/abc")
+  end
+
+  test "classify_with_referer trusts an app named in the UA over the referer" do
+    ua =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 289.0.0.15.76"
+
+    assert %{family: :instagram} =
+             InAppClassifier.classify_with_referer(ua, "https://x.com/some/status/123")
+  end
+
   test "escape_directions_style uses OS-specific toolbar hints for X and Reddit" do
     assert InAppClassifier.escape_directions_style(:twitter, :ios) == :ios_browser_icon
     assert InAppClassifier.escape_directions_style(:twitter, :android) == :android_browser_menu
