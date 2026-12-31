@@ -1442,7 +1442,22 @@
     @apply cursor-not-allowed opacity-50 hover:bg-transparent;
   }
 
-  /* Wallet strip "+ $x.xx" top-up popover */
+  /* Wallet strip "+ $x.xx" top-up popover. In dark the card behind it is also
+     base-100 and shadows barely show, so the panel is lifted a step with a light
+     edge. The Popover hook sets data-theme on the arrow, which resets the
+     tokens there, so it needs them too. */
+  .topup-popover,
+  .topup-popover > [data-popover-arrow] {
+    @variant dark {
+      --color-base-100: oklch(37% 0.018 252.42);
+      --color-base-300: oklch(50% 0.02 252.42);
+    }
+  }
+  .topup-popover {
+    @variant dark {
+      box-shadow: 0 12px 32px rgb(0 0 0 / 0.55) !important;
+    }
+  }
   .topup-menu__title {
     @apply px-2.5 pt-1.5 pb-2 text-center text-base font-semibold uppercase tracking-wide text-base-content/50;
   }

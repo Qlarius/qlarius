@@ -583,7 +583,7 @@ defmodule QlariusWeb.Widgets.Arcade.Components do
           position_strategy="fixed"
           trigger_type="click"
           use_floating_size={false}
-          class="w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl! p-2 shadow-xl"
+          class="topup-popover w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl! p-2 shadow-xl"
         >
           <:trigger>
             <button class={[
