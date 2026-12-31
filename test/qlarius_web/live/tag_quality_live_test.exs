@@ -633,11 +633,11 @@ defmodule QlariusWeb.TagQualityLiveTest do
   end
 
   defp conflict_advice(:red) do
-    "Most marketers will be skeptical of this tag and may skip targeting it, so fewer ads will match you."
+    "Many marketers may be skeptical of this tag and exclude it from their audience builds and sponsorship offers."
   end
 
   defp conflict_advice(:yellow) do
-    "Some marketers may have low confidence in this tag and skip targeting it, so fewer ads may match you."
+    "Some marketers may have low confidence in this tag and exclude it from their audience builds and sponsorship offers."
   end
 
   defp confirm_hint do
