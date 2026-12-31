@@ -2042,13 +2042,13 @@
   .wallet-balance-pill,
   .topup-row__amount,
   .offer-amount-pill {
-    @apply bg-sponster-200/70 text-sponster-900;
-    @apply dark:bg-sponster-800/80 dark:text-sponster-100;
+    @apply border border-sponster-400/50 bg-sponster-200/70 text-sponster-900;
+    @apply dark:border-sponster-500/50 dark:bg-sponster-800/80 dark:text-sponster-100;
   }
 
   /* `dark:` still matches inside a light card on a dark page (`force_light`). */
   html[data-theme="dark"] [data-theme="light"] .offer-amount-pill {
-    @apply bg-sponster-200/70 text-sponster-900;
+    @apply border-sponster-400/50 bg-sponster-200/70 text-sponster-900;
   }
 
   /* Wallet balance pill — shared across announcer bar, arqade strip, headers. */
@@ -2791,8 +2791,8 @@
 
   /* MeFile header tag count pill — mirrors `.wallet-balance-pill` in YouData palette. */
   .tag-count-pill {
-    @apply inline-flex h-10 w-auto shrink-0 flex-row items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-youdata-200/70 px-3 text-base tabular-amount text-youdata-900;
-    @apply dark:bg-youdata-800/80 dark:text-youdata-100;
+    @apply inline-flex h-10 w-auto shrink-0 flex-row items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-youdata-400/50 bg-youdata-200/70 px-3 text-base tabular-amount text-youdata-900;
+    @apply dark:border-youdata-500/50 dark:bg-youdata-800/80 dark:text-youdata-100;
   }
 
   a.tag-count-pill {
