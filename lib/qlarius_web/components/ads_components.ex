@@ -905,7 +905,7 @@ defmodule QlariusWeb.Components.AdsComponents do
 
   # One video card matching 3-tap's card frame, padding, and hierarchy: green
   # payout top-left, muted duration + rate top-right, category middle,
-  # indicators bottom-left, green chevron bottom-right.
+  # indicators bottom-left, green play icon bottom-right.
   def video_offer_list_item(assigns) do
     ~H"""
     <li
@@ -986,7 +986,7 @@ defmodule QlariusWeb.Components.AdsComponents do
               />
             </div>
             <div class="shrink-0 text-green-600">
-              <.icon name="hero-chevron-double-right" class="h-6 w-6" />
+              <.icon name="hero-play-circle" class="size-7" />
             </div>
           </div>
         </div>

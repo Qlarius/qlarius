@@ -113,6 +113,8 @@ defmodule QlariusWeb.AdsLiveTest do
       assert html =~ "+$0.30"
       assert html =~ "offer-amount-pill"
       assert html =~ "hero-film"
+      assert html =~ "hero-play-circle"
+      refute html =~ "hero-chevron-double-right"
       assert html =~ ":30"
       assert html =~ "w-px bg-base-content/20"
       assert html =~ "$0.010/sec"
