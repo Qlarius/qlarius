@@ -57,6 +57,8 @@
               balance={@balance}
               tiqit_up_group_credit={@tiqit_up_group_credit}
               tiqit_up_catalog_credit={@tiqit_up_catalog_credit}
+              tiqit_up_group_count={@tiqit_up_group_count}
+              tiqit_up_catalog_count={@tiqit_up_catalog_count}
               active_tiqit_classes={Arcade.active_tiqit_classes(@current_scope, @selected_piece)}
             />
           <% else %>
@@ -129,17 +131,13 @@
             </div>
             <%= if assigns[:purchase_intent] != :gift && assigns[:selected_tiqit_class_credit] &&
                     Decimal.gt?(assigns.selected_tiqit_class_credit, 0) do %>
-              <div class="alert bg-widget-100 border border-widget-300 mt-2 py-2 justify-center">
-                <span class="text-sm flex items-center gap-1">
-                  <.icon name="hero-sparkles-solid" class="h-4 w-4 text-widget-700" />
-                  TiqitUp discount of {format_usd(@selected_tiqit_class_credit)} applied. ( {@selected_tiqit_class_active_count} active {if @selected_tiqit_class_active_count ==
-                                                                                                                                              1,
-                                                                                                                                            do:
-                                                                                                                                              "tiqit",
-                                                                                                                                            else:
-                                                                                                                                              "tiqits"})
-                </span>
-              </div>
+              <.tiqit_up_credit rows={[
+                %{
+                  label: nil,
+                  credit: @selected_tiqit_class_credit,
+                  count: @selected_tiqit_class_active_count
+                }
+              ]} />
             <% end %>
           <% end %>
           <div class="flex flex-col gap-1">

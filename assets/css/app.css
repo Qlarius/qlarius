@@ -1474,6 +1474,38 @@
     @apply shrink-0 rounded-full bg-base-200 px-2 py-0.5 text-[11px] font-semibold text-base-content/60;
   }
 
+  /* Tiqit Up credit on purchase options and confirm steps. Orange, because green
+     pills mean wallet money. Mixing with base-content keeps the text readable in
+     light, dark and forced-light embeds without `dark:` rules. */
+  .tiqit-up-credit {
+    @apply flex w-full flex-col gap-2 rounded-lg px-4 py-3 text-left text-sm text-base-content;
+    background-color: color-mix(in oklab, var(--color-tiqit-500) 16%, transparent);
+  }
+  .tiqit-up-credit__row {
+    @apply flex w-full items-center gap-2;
+  }
+  .tiqit-up-credit__row--scope {
+    @apply pl-7;
+  }
+  .tiqit-up-credit__body {
+    @apply flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1;
+  }
+  .tiqit-up-credit__title {
+    @apply font-semibold;
+  }
+  .tiqit-up-credit__icon,
+  .tiqit-up-credit__count,
+  .tiqit-up-credit__amount {
+    color: color-mix(in oklab, var(--color-tiqit-600) 50%, var(--color-base-content));
+  }
+  .tiqit-up-credit__count {
+    @apply shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-xs font-semibold leading-none;
+    background-color: color-mix(in oklab, var(--color-tiqit-500) 20%, transparent);
+  }
+  .tiqit-up-credit__amount {
+    @apply ml-auto shrink-0 text-base font-bold leading-none tabular-amount;
+  }
+
   /* +$ offer amounts on ad units and video modals; shorter than the wallet pill
      so they don't read as a button inside a tappable card. */
   .offer-amount-pill {

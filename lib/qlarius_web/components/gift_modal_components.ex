@@ -229,7 +229,7 @@ defmodule QlariusWeb.Components.GiftModalComponents do
           <p :if={@subtitle} class="text-sm leading-snug text-base-content/60">
             {@subtitle}
           </p>
-          <h3 class="text-xl font-bold leading-snug text-widget-900 [overflow-wrap:anywhere] md:text-2xl">
+          <h3 class="line-clamp-3 text-xl font-bold leading-snug text-widget-900 [overflow-wrap:anywhere] md:text-2xl">
             {@title}
           </h3>
           <p :if={@includes} class="text-sm text-base-content/70">

@@ -33,11 +33,11 @@
                 <div class="min-w-0 flex-1 text-left space-y-1">
                   <%= if desc.scope == :piece do %>
                     <p class="text-sm text-base-content/60">{@group.title}</p>
-                    <h3 class="text-xl font-bold leading-snug text-base-content [overflow-wrap:anywhere] md:text-2xl">
+                    <h3 class="line-clamp-3 text-xl font-bold leading-snug text-base-content [overflow-wrap:anywhere] md:text-2xl">
                       {@piece.title}
                     </h3>
                   <% else %>
-                    <h3 class="text-xl font-bold leading-snug text-base-content [overflow-wrap:anywhere] md:text-2xl">
+                    <h3 class="line-clamp-3 text-xl font-bold leading-snug text-base-content [overflow-wrap:anywhere] md:text-2xl">
                       {if desc.scope == :catalog, do: @group.catalog.name, else: @group.title}
                     </h3>
                   <% end %>
@@ -50,6 +50,8 @@
               balance={@balance}
               tiqit_up_group_credit={@tiqit_up_group_credit}
               tiqit_up_catalog_credit={@tiqit_up_catalog_credit}
+              tiqit_up_group_count={@tiqit_up_group_count}
+              tiqit_up_catalog_count={@tiqit_up_catalog_count}
               active_tiqit_classes={Arcade.active_tiqit_classes(@current_scope, @piece)}
             />
           <% else %>
@@ -65,11 +67,11 @@
                 <div class="min-w-0 flex-1 text-left space-y-1">
                   <%= if desc.scope == :piece do %>
                     <p class="text-sm text-base-content/60">{@group.title}</p>
-                    <h3 class="text-xl font-bold leading-snug text-base-content [overflow-wrap:anywhere] md:text-2xl">
+                    <h3 class="line-clamp-3 text-xl font-bold leading-snug text-base-content [overflow-wrap:anywhere] md:text-2xl">
                       {@piece.title}
                     </h3>
                   <% else %>
-                    <h3 class="text-xl font-bold leading-snug text-base-content [overflow-wrap:anywhere] md:text-2xl">
+                    <h3 class="line-clamp-3 text-xl font-bold leading-snug text-base-content [overflow-wrap:anywhere] md:text-2xl">
                       {if desc.scope == :catalog, do: @group.catalog.name, else: @group.title}
                     </h3>
                   <% end %>
@@ -113,17 +115,13 @@
             </div>
             <%= if assigns[:selected_tiqit_class_credit] &&
                     Decimal.gt?(assigns.selected_tiqit_class_credit, 0) do %>
-              <div class="alert bg-widget-100 border border-widget-300 mt-2 py-2 justify-center">
-                <span class="text-sm flex items-center gap-1">
-                  <.icon name="hero-sparkles-solid" class="h-4 w-4 text-widget-700" />
-                  TiqitUp discount of {format_usd(@selected_tiqit_class_credit)} applied. ( {@selected_tiqit_class_active_count} active {if @selected_tiqit_class_active_count ==
-                                                                                                                                              1,
-                                                                                                                                            do:
-                                                                                                                                              "tiqit",
-                                                                                                                                            else:
-                                                                                                                                              "tiqits"})
-                </span>
-              </div>
+              <.tiqit_up_credit rows={[
+                %{
+                  label: nil,
+                  credit: @selected_tiqit_class_credit,
+                  count: @selected_tiqit_class_active_count
+                }
+              ]} />
             <% end %>
           <% end %>
           <div class="flex flex-col gap-1">

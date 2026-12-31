@@ -48,6 +48,8 @@ defmodule QlariusWeb.Widgets.Arcade.Components do
   attr :group, ContentGroup, required: true
   attr :tiqit_up_group_credit, :any, default: nil
   attr :tiqit_up_catalog_credit, :any, default: nil
+  attr :tiqit_up_group_count, :integer, default: 0
+  attr :tiqit_up_catalog_count, :integer, default: 0
   attr :select_event, :string, default: "select-tiqit-class"
   attr :selected_class_id, :integer, default: nil
   attr :apply_tiqit_up?, :boolean, default: true
@@ -76,16 +78,30 @@ defmodule QlariusWeb.Widgets.Arcade.Components do
     show_group? = Enum.any?(group.tiqit_classes)
     show_catalog? = Enum.any?(catalog.tiqit_classes)
 
-    show_discount_notice? =
-      (show_group? and Decimal.gt?(group_credit, 0)) or
-        (show_catalog? and Decimal.gt?(catalog_credit, 0))
+    tiqit_up_credits =
+      [
+        show_group? &&
+          %{
+            label: "Entire #{catalog.group_type}",
+            credit: group_credit,
+            count: assigns.tiqit_up_group_count
+          },
+        show_catalog? &&
+          %{
+            label: "Entire #{catalog.type}",
+            credit: catalog_credit,
+            count: assigns.tiqit_up_catalog_count
+          }
+      ]
+      |> Enum.filter(& &1)
+      |> tiqit_up_credit_rows()
 
     assigns =
       assign(assigns,
         catalog: catalog,
         group_credit: group_credit,
         catalog_credit: catalog_credit,
-        show_discount_notice?: show_discount_notice?,
+        tiqit_up_credits: tiqit_up_credits,
         durations: durations,
         group: group,
         piece: piece,
@@ -212,18 +228,66 @@ defmodule QlariusWeb.Widgets.Arcade.Components do
             </tr>
           </tbody>
         </table>
-        <%= if @show_discount_notice? do %>
-          <div class="alert bg-widget-100 border-widget-300 py-2 px-4 rounded-lg flex flex-col items-center gap-2 mt-4 justify-center text-center">
-            <div class="flex items-center justify-center gap-2 w-full">
-              <.icon name="hero-arrow-trending-up" class="w-5 h-5 text-widget-700 shrink-0" />
-              <span class="text-sm font-medium text-base-content">
-                Discounts applied to credit for active tiqits
-              </span>
-            </div>
-          </div>
-        <% end %>
+        <.tiqit_up_credit :if={@tiqit_up_credits != []} rows={@tiqit_up_credits} class="mt-4" />
       </div>
     </div>
+    """
+  end
+
+  # The series and catalog columns can carry different credits, so a single
+  # total is only shown when it is true for every column on screen.
+  defp tiqit_up_credit_rows(columns) do
+    case Enum.uniq_by(columns, &{Decimal.normalize(&1.credit), &1.count}) do
+      [same] -> [%{same | label: nil}]
+      _different -> columns
+    end
+    |> Enum.filter(&Decimal.gt?(&1.credit, 0))
+  end
+
+  attr :rows, :list,
+    required: true,
+    doc: "maps with `:credit`, `:count` and a `:label`, which is nil when one total covers all"
+
+  attr :class, :any, default: nil
+
+  @doc "Tiqit Up credit taken off a purchase, and how many active tiqits it comes from."
+  def tiqit_up_credit(assigns) do
+    ~H"""
+    <div class={["tiqit-up-credit", @class]}>
+      <%= case @rows do %>
+        <% [%{label: nil} = row] -> %>
+          <div class="tiqit-up-credit__row">
+            <.icon name="hero-ticket" class="tiqit-up-credit__icon size-5 shrink-0" />
+            <div class="tiqit-up-credit__body">
+              <span class="tiqit-up-credit__title">Tiqit Up credit</span>
+              <.tiqit_up_credit_count count={row.count} />
+            </div>
+            <span class="tiqit-up-credit__amount">−{format_usd(row.credit)}</span>
+          </div>
+        <% rows -> %>
+          <div class="tiqit-up-credit__row">
+            <.icon name="hero-ticket" class="tiqit-up-credit__icon size-5 shrink-0" />
+            <span class="tiqit-up-credit__title">Tiqit Up credit</span>
+          </div>
+          <div :for={row <- rows} class="tiqit-up-credit__row tiqit-up-credit__row--scope">
+            <div class="tiqit-up-credit__body">
+              <span>{row.label}</span>
+              <.tiqit_up_credit_count count={row.count} />
+            </div>
+            <span class="tiqit-up-credit__amount">−{format_usd(row.credit)}</span>
+          </div>
+      <% end %>
+    </div>
+    """
+  end
+
+  attr :count, :integer, required: true
+
+  defp tiqit_up_credit_count(assigns) do
+    ~H"""
+    <span :if={@count > 0} class="tiqit-up-credit__count">
+      {@count} active {pluralize(@count, "tiqit")}
+    </span>
     """
   end
 

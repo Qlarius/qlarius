@@ -77,13 +77,13 @@ Convenience wrapper returning only the `credit` Decimal value.
 - **Catalog column** passes `tiqit_up_catalog_credit` to each price cell.
 - Active (affordable) prices show the original price with strikethrough and the discounted price.
 - Disabled (unaffordable) prices are styled with a faded primary color.
-- A "Tiqit Up discounts applied to credit active tiqits" notice appears below the table only when the grid includes a group or catalog pricing column and that column has credit greater than `$0.00` (piece-only grids omit the notice even if the user has credit elsewhere).
+- A "Tiqit Up credit" strip (`tiqit_up_credit`) below the table shows the credit and how many active tiqits it comes from, e.g. "Tiqit Up credit · 2 active tiqits · −$0.90". When the series and catalog columns have different credits, each gets its own labelled row. The strip is Tiqit orange because green pills mean wallet money. It appears only when the grid includes a group or catalog pricing column and that column has credit greater than `$0.00` (piece-only grids omit the notice even if the user has credit elsewhere).
 
 ### Confirmation Modal
 
 When a user selects a tiqit class to purchase:
 - The button shows the discounted price (not the original).
-- If a discount applies, a notice reads: _"Price includes Tiqit Up discount of $X.XX for N active tiqit(s)."_
+- If a discount applies, the same "Tiqit Up credit" strip shows the amount and tiqit count. Tiqit Pass uses it too.
 - The correct credit (group vs. catalog) is selected based on the tiqit class's scope at the moment of selection.
 
 ---

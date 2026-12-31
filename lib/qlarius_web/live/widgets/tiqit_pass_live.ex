@@ -481,12 +481,13 @@ defmodule QlariusWeb.Widgets.TiqitPassLive do
               </span>
             </button>
             <%= if Decimal.gt?(@selected_tiqit_class_credit, 0) do %>
-              <div class="alert mt-2 justify-center border border-widget-300 bg-widget-100 py-2">
-                <span class="flex items-center gap-1 text-sm">
-                  <.icon name="hero-sparkles-solid" class="h-4 w-4 text-widget-700" />
-                  TiqitUp discount of {format_usd(@selected_tiqit_class_credit)} applied.
-                </span>
-              </div>
+              <.tiqit_up_credit rows={[
+                %{
+                  label: nil,
+                  credit: @selected_tiqit_class_credit,
+                  count: @selected_tiqit_class_active_count
+                }
+              ]} />
             <% end %>
             <div class="divider m-1"></div>
             <div class="flex flex-row items-center justify-center gap-2">

@@ -147,6 +147,7 @@ The Arqade group and single-piece pages (`widgets/arcade/`) render in the app, a
 ### Widget dialogs
 
 - **One filled main action** per dialog: Confirm • $0.10, Confirm gift, Create share link, Copy invitation, Tip, Done all use `.btn-widget-solid` (the shared kit's `primary_button` in `GiftModalComponents`); Cancel and secondary actions stay quiet. "All Tiqit options" is a neutral `.btn-widget` under its one-line question.
+- **Content titles** on the purchase and gift cards stop at three lines with an ellipsis.
 - **Sentence case** titles ("Confirm tip", "Purchase options"); Tiqit stays capitalised as a name.
 - **Amounts** use tabular figures. The tip confirm shows the wallet pill without its icon (`wallet_balance icon?={false}`) and "After tip" as a dashed pill of the same height; copy says "attention sales", never "earned".
 - **Close button:** dialogs that open on a content card get extra top padding (`!pt-12`) so the × doesn't sit on the card.
